@@ -6,7 +6,8 @@ import { memberships, userSessions } from '../db/app-schema'
 import { readCookie } from './routes'
 import { hashSessionToken, SESSION_COOKIE_NAME } from './service'
 
-const DEV_HEADER_AUTH = process.env.NODE_ENV !== 'production' && process.env.ALLOW_DEV_HEADER_AUTH !== 'false'
+// Opt-in only: the legacy x-user-id header lets any caller impersonate any user, so it must be enabled explicitly and never in production.
+const devHeaderAuthEnabled = () => process.env.NODE_ENV !== 'production' && process.env.ALLOW_DEV_HEADER_AUTH === 'true'
 
 export type AppRole = 'owner' | 'admin' | 'manager' | 'sales' | 'finance' | 'hr' | 'employee' | 'client'
 
@@ -68,7 +69,7 @@ export async function requireAuthentication(req: Request, res: Response, next: N
       }
     }
 
-    if (DEV_HEADER_AUTH) {
+    if (devHeaderAuthEnabled()) {
       const userId = req.header('x-user-id')?.trim()
       if (userId) {
         req.auth = { userId }

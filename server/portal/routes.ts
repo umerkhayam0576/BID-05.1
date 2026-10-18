@@ -64,9 +64,11 @@ portalRoutes.post('/entities', async (req, res) => {
 })
 
 portalRoutes.post('/demo/reset', async (req, res) => {
+  // Destructive: must never run against production data.
+  if (process.env.NODE_ENV === 'production') return res.status(403).json({ error: 'Demo reset is disabled in production' })
   try {
     await db.delete(portalEntities).where(eq(portalEntities.userId, userId(req)))
-    res.json({ ok: true, mode: process.env.NODE_ENV === 'production' ? 'disabled' : 'demo-reset' })
+    res.json({ ok: true, mode: 'demo-reset' })
   } catch (error) {
     console.error('[portal] reset failed', error)
     res.status(500).json({ error: 'Unable to reset demo data' })
