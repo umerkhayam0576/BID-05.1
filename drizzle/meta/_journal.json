@@ -8,6 +8,55 @@
       "when": 1790098045865,
       "tag": "0000_uneven_rawhide_kid",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1792139148595,
+      "tag": "0001_add_workspace_tax_id",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1792145400000,
+      "tag": "0002_hr_permission_scopes",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1792155900000,
+      "tag": "0003_employee_compensation_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1792160100000,
+      "tag": "0004_hr_leave_attendance",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1792163400000,
+      "tag": "0005_hr_payroll_drafts",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1792167000000,
+      "tag": "0006_hr_employee_self_service",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1792170600000,
+      "tag": "0007_hr_payroll_lifecycle_self_clock",
+      "breakpoints": true
     }
   ]
 }
