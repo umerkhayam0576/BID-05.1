@@ -1,3 +1,4 @@
+import 'express-async-errors' // route handlers that throw asynchronously reach the error handler instead of crashing the process
 import 'dotenv/config'
 import express from 'express'
 import path from 'path'
@@ -6,11 +7,23 @@ import { authRoutes } from './server/auth/routes'
 import { financeRoutes } from './server/finance/routes'
 import { stripeRoutes } from './server/stripe/routes'
 import { portalRoutes } from './server/portal/routes'
+import { sanitizeServerErrors } from './server/middleware/safeErrors'
 import { workspaceRoutes } from './server/workspace/routes'
+import { communicationRoutes } from './server/communications/routes'
+import { groupRoutes } from './server/groups/routes'
+import { projectRoutes } from './server/projects/routes'
+import { projectOpsRoutes } from './server/projects/operations'
+import { salesRoutes } from './server/sales/routes'
+import { telephonyRoutes, telephonyWebhookRoutes } from './server/telephony/routes'
+import { commissionRoutes } from './server/commissions/routes'
+import { timeRoutes } from './server/time/routes'
+import { systemRoutes } from './server/jobs/routes'
+import { startScheduler } from './server/jobs/scheduler'
 import { requireAuthentication } from './server/auth/middleware'
 import { entityRoutes } from './server/entity/routes'
 import { personalFinanceRoutes } from './server/personal-finance/routes'
 import { ownershipLegalRoutes } from './server/ownership-legal/routes'
+import { validateStorageConfiguration } from './server/projects/fileStorage'
 
 export function createApp() {
   const app = express()
@@ -36,7 +49,12 @@ export function createApp() {
     next()
   })
 
-  app.use(express.json({ limit: '8mb' }))
+  // rawBody is kept for provider webhook signature verification (HMAC is computed over the exact bytes).
+  app.use(express.json({
+    limit: '8mb',
+    verify: (req, _res, buf) => { (req as express.Request & { rawBody?: Buffer }).rawBody = buf },
+  }))
+  app.use(sanitizeServerErrors)
   app.use('/uploads', express.static(path.join(process.cwd(), 'uploads')))
 
   app.use('/api/auth', authRoutes)
@@ -49,14 +67,36 @@ export function createApp() {
   // The x-user-id header remains supported only in non-production development when explicitly enabled.
   app.use('/api/portal', requireAuthentication, portalRoutes)
   app.use('/api/workspace', requireAuthentication, workspaceRoutes)
+  app.use('/api/comms', requireAuthentication, communicationRoutes)
+  app.use('/api/groups', requireAuthentication, groupRoutes)
+  // Operations first: fixed paths such as /workload must not be read as a project id by the main router.
+  app.use('/api/projects', requireAuthentication, projectOpsRoutes)
+  app.use('/api/projects', requireAuthentication, projectRoutes)
+  app.use('/api/sales', requireAuthentication, salesRoutes)
+  app.use('/api/telephony', requireAuthentication, telephonyRoutes)
+  app.use('/api/commissions', requireAuthentication, commissionRoutes)
+  app.use('/api/time', requireAuthentication, timeRoutes)
+  app.use('/api/system', requireAuthentication, systemRoutes)
+  // Public by design: authenticated by secret URL token and provider signature, never by session.
+  app.use('/api/telephony-webhooks', telephonyWebhookRoutes)
   app.use('/api/finance', requireAuthentication, financeRoutes)
 
   app.get('/api/health', (_req, res) => res.json({ ok: true, service: 'bid-exact-erp', status: 'online' }))
+
+  // Final error handler: log the real error, never return stack traces or internals.
+  app.use((error: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (res.headersSent) return next(error)
+    const status = Number(error?.status ?? error?.statusCode)
+    if (status >= 400 && status < 500) return res.status(status).json({ error: error?.message || 'Bad request' })
+    console.error(`[server] unhandled error on ${req.method} ${req.originalUrl}:`, error)
+    return res.status(500).json({ error: 'Internal server error' })
+  })
 
   return app
 }
 
 export async function startServer() {
+  if (process.env.NODE_ENV === 'production') validateStorageConfiguration()
   const app = createApp()
   const PORT = Number(process.env.PORT || 3000)
 
@@ -76,6 +116,7 @@ export async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`[server] running on http://0.0.0.0:${PORT}`)
+    startScheduler()
   })
 
   return app

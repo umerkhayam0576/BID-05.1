@@ -135,6 +135,23 @@ export const CompanyRemindersView: React.FC<CompanyRemindersViewProps> = ({
     });
   }, [reminders, selectedCategory, selectedPriority, selectedStatus, searchQuery]);
 
+  const timelineGroups = useMemo(() => {
+    const groups = new Map<string, CompanyReminderItem[]>();
+    filteredReminders.forEach((reminder) => {
+      const remindersForDate = groups.get(reminder.dueDate) ?? [];
+      remindersForDate.push(reminder);
+      groups.set(reminder.dueDate, remindersForDate);
+    });
+    return Array.from(groups.entries()).sort(([left], [right]) => left.localeCompare(right));
+  }, [filteredReminders]);
+
+  const today = new Date();
+  const todayKey = [
+    today.getFullYear(),
+    String(today.getMonth() + 1).padStart(2, '0'),
+    String(today.getDate()).padStart(2, '0'),
+  ].join('-');
+
   // Key KPI metrics
   const stats = useMemo(() => {
     const total = reminders.length;
@@ -924,13 +941,8 @@ ${reminders
       ) : viewMode === 'timeline' ? (
         /* AGENDA / TIMELINE GROUPED VIEW */
         <div className="space-y-6">
-          {['2024-09-20', '2024-09-21', '2024-09-23', '2024-09-26', '2024-09-30', '2024-10-01', '2024-10-15'].map(
-            (dateKey) => {
-              const dayReminders = filteredReminders.filter((r) => r.dueDate === dateKey);
-              if (dayReminders.length === 0) return null;
-
-              const isToday = dateKey === '2024-09-20';
-
+          {timelineGroups.map(([dateKey, dayReminders]) => {
+              const isToday = dateKey === todayKey;
               return (
                 <div key={dateKey} className="space-y-3">
                   <div className="flex items-center gap-2 border-b border-[#222a3d] pb-2">
@@ -1026,8 +1038,7 @@ ${reminders
                   </div>
                 </div>
               );
-            }
-          )}
+            })}
         </div>
       ) : (
         /* DENSE TABLE AUDIT LEDGER VIEW */

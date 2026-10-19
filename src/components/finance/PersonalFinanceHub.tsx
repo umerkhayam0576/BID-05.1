@@ -19,6 +19,7 @@ import { WealthTopHeader } from '../wealth/WealthTopHeader';
 import { WealthCommandDashboard } from '../wealth/WealthCommandDashboard';
 import { CompanyWorkspaceView } from '../wealth/CompanyWorkspaceView';
 import { MultiCompanyPortfolioView } from '../wealth/MultiCompanyPortfolioView';
+import { GroupCommandCenter } from '../wealth/GroupCommandCenter';
 import { CapTableView } from '../wealth/CapTableView';
 import { WealthSecondaryViews } from '../wealth/WealthSecondaryViews';
 
@@ -42,6 +43,28 @@ interface PersonalFinanceHubProps {
   activeWorkspace: 'personal-finance' | 'pre-con-estimating';
   onLogout: () => void;
 }
+
+const EMPTY_WORKSPACE_PRESENTATION: Omit<CompanyEntity, 'id' | 'name'> = {
+  industry: 'Services',
+  role: 'Member',
+  roleType: 'passive',
+  roleBadge: 'MEMBER',
+  statusBadge: 'ACTIVE',
+  legalOwnershipPercent: 0,
+  ownershipType: 'Other',
+  profitSharePercent: 0,
+  profitTierDescription: 'Workspace profit share',
+  companyNetProfit: 0,
+  attributedProfit: 0,
+  distributionsReceived: 0,
+  distributionsPending: 0,
+  contributedCapital: 0,
+  enterpriseValuation: 0,
+  equityPositionValue: 0,
+  icon: 'building',
+  color: 'primary',
+  capTable: [],
+};
 
 export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
   onSwitchWorkspace,
@@ -134,11 +157,22 @@ export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
             const netProfit = existing?.companyNetProfit ?? 0;
 
             return {
-              ...(existing || INITIAL_COMPANIES[0]),
+              ...(existing || {
+                ...EMPTY_WORKSPACE_PRESENTATION,
+                id: 'workspace-' + entity.id,
+                name: entity.name,
+              }),
               id: existing?.id || 'workspace-' + entity.id,
               workspaceId: entity.id,
               name: entity.name,
-              industry: entity.industryType || existing?.industry || 'Services',
+              industry: {
+                services: 'Services',
+                construction_management: 'Construction Management',
+                agriculture: 'Agriculture',
+                logistics: 'Logistics',
+                manufacturing: 'Manufacturing',
+                other: 'Other',
+              }[entity.industryType || ''] || existing?.industry || 'Services',
               role: entity.membershipRole || existing?.role || 'Member',
               legalOwnershipPercent: ownershipPercent,
               profitSharePercent,
@@ -148,7 +182,13 @@ export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
               attributedProfit: (netProfit * profitSharePercent) / 100,
               statusBadge: existing?.statusBadge || 'ACTIVE',
               roleBadge: existing?.roleBadge || (entity.membershipRole || 'MEMBER').toUpperCase(),
-              ownershipType: existing?.ownershipType || entity.legalStructure || 'Other',
+              ownershipType: {
+                llc: 'Limited Liability Company (LLC)',
+                corporation: 'Corporation',
+                partnership: 'Partnership',
+                sole_proprietorship: 'Sole Proprietorship',
+                other: 'Other',
+              }[entity.legalStructure || ''] || existing?.ownershipType || 'Other',
               profitTierDescription: existing?.profitTierDescription || 'Workspace profit share',
               distributionsReceived: existing?.distributionsReceived ?? 0,
               distributionsPending: existing?.distributionsPending ?? 0,
@@ -446,6 +486,8 @@ export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
               onDeleteCompany={handleDeleteCompany}
               privacyMode={privacyMode}
             />
+          ) : activeTab === 'group-command-center' ? (
+            <GroupCommandCenter companies={companies} privacyMode={privacyMode} />
           ) : activeTab === 'ownership-and-cap-tables' ? (
             <CapTableView
               companies={companies}

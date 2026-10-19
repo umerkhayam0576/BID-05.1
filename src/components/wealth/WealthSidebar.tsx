@@ -147,6 +147,22 @@ export const WealthSidebar: React.FC<WealthSidebarProps> = ({
                 type="button"
                 onClick={() => {
                   handleSelectEntity(null);
+                  handleSelectTab('group-command-center');
+                }}
+                className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded transition-colors text-left text-sm ${
+                  activeEntityId === null && activeTab === 'group-command-center'
+                    ? 'bg-[#10b981] text-[#003824] font-semibold'
+                    : 'text-[#bbcabf] hover:bg-[#171f33] hover:text-[#dae2fd]'
+                }`}
+              >
+                <span className="material-symbols-outlined text-sm">hub</span>
+                <span className="truncate">Group Command Center</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  handleSelectEntity(null);
                   handleSelectTab('ownership-and-cap-tables');
                 }}
                 className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded transition-colors text-left text-sm ${

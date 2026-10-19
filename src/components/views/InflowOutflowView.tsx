@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
+import { MonthPrecisionFilter, formatMonthKeyToLabel } from '../common/MonthPrecisionFilter';
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -37,6 +38,7 @@ export const InflowOutflowView: React.FC<InflowOutflowViewProps> = ({
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedFilter, setSelectedFilter] = useState<'all' | 'inflow' | 'outflow'>('all');
+  const [selectedMonth, setSelectedMonth] = useState('all');
   const [isModalOpen, setIsModalOpen] = useState(false);
 
   // New Transaction Form State
@@ -49,26 +51,77 @@ export const InflowOutflowView: React.FC<InflowOutflowViewProps> = ({
   const [formPaymentMethod, setFormPaymentMethod] = useState('ACH Credit');
   const [formReference, setFormReference] = useState('');
 
-  // Calculations
-  const totalInflows = transactions
-    .filter((t) => t.type === 'inflow')
-    .reduce((sum, t) => sum + t.amount, 0);
+  // Extract distinct available months from transactions
+  const availableMonths = useMemo(() => {
+    const set = new Set<string>();
+    transactions.forEach((t) => {
+      if (t.date && t.date.length >= 7) {
+        set.add(t.date.slice(0, 7));
+      }
+    });
+    return Array.from(set).sort().reverse();
+  }, [transactions]);
 
-  const totalOutflows = transactions
-    .filter((t) => t.type === 'outflow')
-    .reduce((sum, t) => sum + t.amount, 0);
+  // Filter transactions strictly by chosen month
+  const monthTransactions = useMemo(() => {
+    return transactions.filter((t) => {
+      if (selectedMonth !== 'all' && !t.date.startsWith(selectedMonth)) {
+        return false;
+      }
+      return true;
+    });
+  }, [transactions, selectedMonth]);
+
+  // Calculations for current selected month (or all-time)
+  const totalInflows = useMemo(() => {
+    return monthTransactions
+      .filter((t) => t.type === 'inflow')
+      .reduce((sum, t) => sum + t.amount, 0);
+  }, [monthTransactions]);
+
+  const totalOutflows = useMemo(() => {
+    return monthTransactions
+      .filter((t) => t.type === 'outflow')
+      .reduce((sum, t) => sum + t.amount, 0);
+  }, [monthTransactions]);
+
+  const inflowCategories = useMemo(() => {
+    const amountsByCategory = new Map<string, number>();
+    monthTransactions
+      .filter((transaction) => transaction.type === 'inflow')
+      .forEach((transaction) => {
+        const category = transaction.category || 'Uncategorized';
+        amountsByCategory.set(category, (amountsByCategory.get(category) ?? 0) + transaction.amount);
+      });
+    return Array.from(amountsByCategory, ([label, amount]) => ({ label, amount }))
+      .sort((left, right) => right.amount - left.amount);
+  }, [monthTransactions]);
+
+  const outflowCategories = useMemo(() => {
+    const amountsByCategory = new Map<string, number>();
+    monthTransactions
+      .filter((transaction) => transaction.type === 'outflow')
+      .forEach((transaction) => {
+        const category = transaction.category || 'Uncategorized';
+        amountsByCategory.set(category, (amountsByCategory.get(category) ?? 0) + transaction.amount);
+      });
+    return Array.from(amountsByCategory, ([label, amount]) => ({ label, amount }))
+      .sort((left, right) => right.amount - left.amount);
+  }, [monthTransactions]);
 
   const netCashFlow = totalInflows - totalOutflows;
 
-  const filteredTransactions = transactions.filter((t) => {
-    const matchesSearch =
-      t.description.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      t.counterparty.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      t.category.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      t.id.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesFilter = selectedFilter === 'all' ? true : t.type === selectedFilter;
-    return matchesSearch && matchesFilter;
-  });
+  const filteredTransactions = useMemo(() => {
+    return monthTransactions.filter((t) => {
+      const matchesSearch =
+        t.description.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        t.counterparty.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        t.category.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        t.id.toLowerCase().includes(searchTerm.toLowerCase());
+      const matchesFilter = selectedFilter === 'all' ? true : t.type === selectedFilter;
+      return matchesSearch && matchesFilter;
+    });
+  }, [monthTransactions, searchTerm, selectedFilter]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -100,7 +153,7 @@ export const InflowOutflowView: React.FC<InflowOutflowViewProps> = ({
 
   const exportCsv = () => {
     const headers = 'Transaction ID,Date,Description,Type,Category,Counterparty,Amount,Account,Status\n';
-    const rows = transactions
+    const rows = filteredTransactions
       .map(
         (t) =>
           `"${t.id}","${t.date}","${t.description.replace(/"/g, '""')}","${t.type.toUpperCase()}","${t.category}","${t.counterparty}",${t.amount},"${t.account}","${t.status}"`
@@ -110,7 +163,8 @@ export const InflowOutflowView: React.FC<InflowOutflowViewProps> = ({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `BidExact_CashFlow_Ledger_${new Date().toISOString().slice(0, 10)}.csv`);
+    const period = selectedMonth === 'all' ? 'AllTime' : selectedMonth;
+    link.setAttribute('download', `BidExact_CashFlow_Ledger_${period}_${new Date().toISOString().slice(0, 10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -136,6 +190,12 @@ export const InflowOutflowView: React.FC<InflowOutflowViewProps> = ({
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
+          <MonthPrecisionFilter
+            selectedMonth={selectedMonth}
+            onSelectMonth={setSelectedMonth}
+            availableMonths={availableMonths}
+            labelPrefix="Month"
+          />
           <button
             onClick={exportCsv}
             className="h-9 px-3.5 bg-[#171f33] hover:bg-[#222a3d] border border-[#2d3449] rounded-md text-xs font-mono text-[#dae2fd] font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
@@ -159,7 +219,7 @@ export const InflowOutflowView: React.FC<InflowOutflowViewProps> = ({
         <div className="bg-[#131b2e] border border-[#222a3d] rounded-lg p-4">
           <div className="flex items-center justify-between mb-1">
             <span className="text-xs font-mono text-[#86948a] uppercase font-semibold">
-              Total Cash Inflows
+              Cash Inflows ({selectedMonth === 'all' ? 'All Time' : formatMonthKeyToLabel(selectedMonth)})
             </span>
             <div className="p-1 rounded bg-[#4edea3]/10 text-[#4edea3]">
               <ArrowUpRight className="w-3.5 h-3.5" />
@@ -177,7 +237,7 @@ export const InflowOutflowView: React.FC<InflowOutflowViewProps> = ({
         <div className="bg-[#131b2e] border border-[#222a3d] rounded-lg p-4">
           <div className="flex items-center justify-between mb-1">
             <span className="text-xs font-mono text-[#86948a] uppercase font-semibold">
-              Total Cash Outflows
+              Cash Outflows ({selectedMonth === 'all' ? 'All Time' : formatMonthKeyToLabel(selectedMonth)})
             </span>
             <div className="p-1 rounded bg-[#ff7886]/10 text-[#ffb4ab]">
               <ArrowDownRight className="w-3.5 h-3.5" />
@@ -195,7 +255,7 @@ export const InflowOutflowView: React.FC<InflowOutflowViewProps> = ({
         <div className="bg-[#131b2e] border border-[#222a3d] rounded-lg p-4">
           <div className="flex items-center justify-between mb-1">
             <span className="text-xs font-mono text-[#86948a] uppercase font-semibold">
-              Net Cash Flow
+              Net Cash Flow ({selectedMonth === 'all' ? 'All Time' : formatMonthKeyToLabel(selectedMonth)})
             </span>
             <div className={`p-1 rounded ${netCashFlow >= 0 ? 'bg-[#4edea3]/10 text-[#4edea3]' : 'bg-[#ff7886]/10 text-[#ffb4ab]'}`}>
               <TrendingUp className="w-3.5 h-3.5" />
@@ -292,15 +352,12 @@ export const InflowOutflowView: React.FC<InflowOutflowViewProps> = ({
           </div>
 
           <div className="space-y-3">
-            {[
-              { label: 'Client Milestone Progress Billings', amount: 204000, color: 'bg-[#4edea3]' },
-              { label: 'General Contractor Advance Retainers', amount: 163500, color: 'bg-[#4edea3]/80' },
-              { label: 'BIM & VDC Consulting Peer Reviews', amount: 62000, color: 'bg-[#4edea3]/60' },
-              { label: 'High-Yield Treasury Yield Accrual', amount: 1293, color: 'bg-[#4edea3]/40' },
-            ].map((item, idx) => {
+            {inflowCategories.length === 0 ? (
+              <p className="text-xs text-[#86948a]">No cash inflows recorded for this period.</p>
+            ) : inflowCategories.map((item) => {
               const pct = totalInflows > 0 ? (item.amount / totalInflows) * 100 : 0;
               return (
-                <div key={idx} className="space-y-1">
+                <div key={item.label} className="space-y-1">
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-[#dae2fd]">{item.label}</span>
                     <span className="font-mono font-semibold text-white">
@@ -308,7 +365,7 @@ export const InflowOutflowView: React.FC<InflowOutflowViewProps> = ({
                     </span>
                   </div>
                   <div className="w-full h-1.5 bg-[#0b1326] rounded-full overflow-hidden">
-                    <div className={`h-full ${item.color} rounded-full`} style={{ width: `${pct}%` }} />
+                    <div className="h-full bg-[#4edea3] rounded-full" style={{ width: `${pct}%` }} />
                   </div>
                 </div>
               );
@@ -332,16 +389,12 @@ export const InflowOutflowView: React.FC<InflowOutflowViewProps> = ({
           </div>
 
           <div className="space-y-3">
-            {[
-              { label: 'Employee Salaries & Direct Deposit Payroll', amount: 68420, color: 'bg-[#ff7886]' },
-              { label: 'Partner Profit Distributions & Draws', amount: 40000, color: 'bg-[#ff7886]/80' },
-              { label: 'Emergency Reserve Fund Auto-Sweep (10%)', amount: 23050, color: 'bg-[#ffb4ab]' },
-              { label: 'Software Infrastructure & Autodesk Licenses', amount: 14500, color: 'bg-[#ff7886]/60' },
-              { label: 'Loan Principal & Interest Debt Service', amount: 9800, color: 'bg-[#ff7886]/40' },
-            ].map((item, idx) => {
+            {outflowCategories.length === 0 ? (
+              <p className="text-xs text-[#86948a]">No cash outflows recorded for this period.</p>
+            ) : outflowCategories.map((item) => {
               const pct = totalOutflows > 0 ? (item.amount / totalOutflows) * 100 : 0;
               return (
-                <div key={idx} className="space-y-1">
+                <div key={item.label} className="space-y-1">
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-[#dae2fd]">{item.label}</span>
                     <span className="font-mono font-semibold text-white">
@@ -349,7 +402,7 @@ export const InflowOutflowView: React.FC<InflowOutflowViewProps> = ({
                     </span>
                   </div>
                   <div className="w-full h-1.5 bg-[#0b1326] rounded-full overflow-hidden">
-                    <div className={`h-full ${item.color} rounded-full`} style={{ width: `${pct}%` }} />
+                    <div className="h-full bg-[#ff7886] rounded-full" style={{ width: `${pct}%` }} />
                   </div>
                 </div>
               );
@@ -382,7 +435,7 @@ export const InflowOutflowView: React.FC<InflowOutflowViewProps> = ({
                   : 'text-[#86948a] hover:text-white'
               }`}
             >
-              All ({transactions.length})
+              All ({monthTransactions.length})
             </button>
             <button
               onClick={() => setSelectedFilter('inflow')}

@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { CompanyDataImportPanel } from './CompanyDataImportPanel';
 import { AddCompanyExpenseModal, type CompanyExpense } from './AddCompanyExpenseModal';
+import { MonthPrecisionFilter, formatMonthKeyToLabel } from '../common/MonthPrecisionFilter';
 import type { PayrollRunItem, ConnectedBankAccount } from '../../types';
 import type { OutsourcedProjectAssignment } from '../OutsourcedProjectModal';
 import { SecretKeysIntegrationsPanel } from '../integrations/SecretKeysIntegrationsPanel';
@@ -20,14 +21,86 @@ import {
   FileSpreadsheet,
   KeyRound,
   ExternalLink,
+  Calendar,
 } from 'lucide-react';
 
 interface CompanyFinanceGlViewProps {
   onSwitchToPersonalFinance: () => void;
   payrollRuns: PayrollRunItem[];
   outsourcedAssignments: OutsourcedProjectAssignment[];
+  workspaceId: string | null;
   connectedAccounts?: ConnectedBankAccount[];
   onNavigateTab?: (tab: any) => void;
+}
+
+interface PersistedCompanyExpense {
+  id: string;
+  category: string;
+  description: string;
+  amount: string | number;
+  currency: string;
+  expenseDate: string;
+  status: string;
+  notes?: string | null;
+}
+
+type CompanyExpenseMetadata = Pick<
+  CompanyExpense,
+  'vendor' | 'department' | 'project' | 'account' | 'taxTreatment' | 'approval' | 'paymentStatus' | 'receiptName'
+>;
+
+function readCompanyExpenseMetadata(notes: string | null | undefined): Partial<CompanyExpenseMetadata> {
+  if (!notes) return {};
+
+  try {
+    const parsed: unknown = JSON.parse(notes);
+    if (!parsed || typeof parsed !== 'object' || !('companyExpense' in parsed)) return {};
+
+    const metadata = parsed.companyExpense;
+    if (!metadata || typeof metadata !== 'object') return {};
+
+    const values = metadata as Record<string, unknown>;
+    const result: Partial<CompanyExpenseMetadata> = {};
+    const stringFields: (keyof CompanyExpenseMetadata)[] = [
+      'vendor',
+      'department',
+      'project',
+      'account',
+      'taxTreatment',
+      'approval',
+      'paymentStatus',
+      'receiptName',
+    ];
+
+    for (const field of stringFields) {
+      const value = values[field];
+      if (typeof value === 'string') result[field] = value;
+    }
+
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+function toCompanyExpense(row: PersistedCompanyExpense): CompanyExpense {
+  const metadata = readCompanyExpenseMetadata(row.notes);
+  return {
+    id: row.id,
+    date: row.expenseDate,
+    vendor: metadata.vendor || 'Company expense',
+    description: row.description,
+    category: row.category,
+    department: metadata.department || '',
+    project: metadata.project || '',
+    amount: Number(row.amount),
+    currency: row.currency,
+    account: metadata.account || '',
+    taxTreatment: metadata.taxTreatment || '',
+    approval: metadata.approval || (row.status === 'approved' ? 'Approved' : 'Pending Approval'),
+    paymentStatus: metadata.paymentStatus || (row.status === 'paid' ? 'Paid' : 'Unpaid'),
+    receiptName: metadata.receiptName,
+  };
 }
 
 interface GlTransaction {
@@ -115,15 +188,119 @@ export const CompanyFinanceGlView: React.FC<CompanyFinanceGlViewProps> = ({
   onSwitchToPersonalFinance,
   payrollRuns,
   outsourcedAssignments,
+  workspaceId,
   connectedAccounts = [],
   onNavigateTab,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedFilter, setSelectedFilter] = useState<'all' | 'credit' | 'debit'>('all');
+  const [selectedMonth, setSelectedMonth] = useState('all');
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isExpenseOpen, setIsExpenseOpen] = useState(false);
   const [isKeysPanelOpen, setIsKeysPanelOpen] = useState(false);
   const [expenses, setExpenses] = useState<CompanyExpense[]>([]);
+  const [isLoadingExpenses, setIsLoadingExpenses] = useState(false);
+  const [expenseLoadError, setExpenseLoadError] = useState('');
+  const expenseLoadVersion = useRef(0);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadExpenses = async () => {
+      if (!workspaceId) {
+        setExpenses([]);
+        setExpenseLoadError('Company workspace is not available. Saved expenses cannot be loaded.');
+        setIsLoadingExpenses(false);
+        return;
+      }
+
+      setIsLoadingExpenses(true);
+      setExpenseLoadError('');
+      const loadVersion = ++expenseLoadVersion.current;
+
+      try {
+        const response = await fetch(
+          `/api/finance/company/expenses?workspaceId=${encodeURIComponent(workspaceId)}`,
+          {
+            credentials: 'include',
+            headers: { Accept: 'application/json' },
+          },
+        );
+        const payload: unknown = await response.json();
+        if (!response.ok) {
+          const message = payload && typeof payload === 'object' && 'error' in payload
+            ? String(payload.error)
+            : `Expense request failed (${response.status}).`;
+          throw new Error(message);
+        }
+        if (!Array.isArray(payload)) {
+          throw new Error('The expenses response was not in the expected format.');
+        }
+
+        const loadedExpenses = payload.map((row) => toCompanyExpense(row as PersistedCompanyExpense));
+        if (!cancelled && loadVersion === expenseLoadVersion.current) setExpenses(loadedExpenses);
+      } catch (error) {
+        if (!cancelled && loadVersion === expenseLoadVersion.current) {
+          setExpenseLoadError(error instanceof Error ? error.message : 'Unable to load saved expenses.');
+        }
+      } finally {
+        if (!cancelled && loadVersion === expenseLoadVersion.current) setIsLoadingExpenses(false);
+      }
+    };
+
+    void loadExpenses();
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceId]);
+
+  const handleAddExpense = async (expense: Omit<CompanyExpense, 'id'>) => {
+    if (!workspaceId) {
+      throw new Error('Company workspace is not available. The expense was not saved.');
+    }
+
+    const response = await fetch('/api/finance/company/expenses', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        workspaceId,
+        category: expense.category,
+        description: expense.description,
+        amount: expense.amount,
+        currency: expense.currency,
+        expenseDate: expense.date,
+        notes: JSON.stringify({
+          companyExpense: {
+            vendor: expense.vendor,
+            department: expense.department,
+            project: expense.project,
+            account: expense.account,
+            taxTreatment: expense.taxTreatment,
+            approval: expense.approval,
+            paymentStatus: expense.paymentStatus,
+            receiptName: expense.receiptName,
+          },
+        }),
+      }),
+    });
+
+    const payload: unknown = await response.json();
+    if (!response.ok) {
+      const message = payload && typeof payload === 'object' && 'error' in payload
+        ? String(payload.error)
+        : `Expense save failed (${response.status}).`;
+      throw new Error(message);
+    }
+    if (!payload || typeof payload !== 'object' || !('id' in payload)) {
+      throw new Error('The saved expense response was not in the expected format.');
+    }
+
+    const savedExpense = toCompanyExpense(payload as PersistedCompanyExpense);
+    expenseLoadVersion.current += 1;
+    setExpenses((current) => [savedExpense, ...current.filter((item) => item.id !== savedExpense.id)]);
+    setExpenseLoadError('');
+  };
 
   const payrollExpenses = payrollRuns.map((run): GlTransaction => ({
     id: `PAYROLL-EXP-${run.id}`,
@@ -149,17 +326,83 @@ export const CompanyFinanceGlView: React.FC<CompanyFinanceGlViewProps> = ({
     status: assignment.status === 'Approved' ? 'Pending' : 'Pending',
   }));
 
-  const ledgerTransactions = [...payrollExpenses, ...outsourcedExpenses, ...expenses.map((expense): GlTransaction => ({ id: expense.id, date: expense.date, description: `${expense.vendor} - ${expense.description}`, category: expense.category, account: expense.account, type: 'debit', amount: expense.amount, currency: expense.currency || 'PKR', status: expense.paymentStatus === 'Paid' ? 'Reconciled' : 'Pending' })), ...INITIAL_TRANSACTIONS];
+  const ledgerTransactions = useMemo(() => [
+    ...payrollExpenses,
+    ...outsourcedExpenses,
+    ...expenses.map((expense): GlTransaction => ({
+      id: expense.id,
+      date: expense.date,
+      description: `${expense.vendor} - ${expense.description}`,
+      category: expense.category,
+      account: expense.account,
+      type: 'debit',
+      amount: expense.amount,
+      currency: expense.currency || 'PKR',
+      status: expense.paymentStatus === 'Paid' ? 'Reconciled' : 'Pending',
+    })),
+    ...INITIAL_TRANSACTIONS,
+  ], [payrollExpenses, outsourcedExpenses, expenses]);
 
-  const filteredTransactions = ledgerTransactions.filter((t) => {
-    const matchesSearch =
-      t.description.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      t.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      t.category.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesType =
-      selectedFilter === 'all' ? true : t.type === selectedFilter;
-    return matchesSearch && matchesType;
-  });
+  // Extract all distinct YYYY-MM from transactions
+  const availableMonths = useMemo(() => {
+    const set = new Set<string>();
+    ledgerTransactions.forEach((t) => {
+      if (t.date && t.date.length >= 7) {
+        set.add(t.date.slice(0, 7));
+      }
+    });
+    return Array.from(set).sort().reverse();
+  }, [ledgerTransactions]);
+
+  // Filter transactions strictly by chosen month
+  const monthFilteredTransactions = useMemo(() => {
+    return ledgerTransactions.filter((t) => {
+      if (selectedMonth !== 'all' && !t.date.startsWith(selectedMonth)) {
+        return false;
+      }
+      return true;
+    });
+  }, [ledgerTransactions, selectedMonth]);
+
+  const filteredTransactions = useMemo(() => {
+    return monthFilteredTransactions.filter((t) => {
+      const matchesSearch =
+        t.description.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        t.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        t.category.toLowerCase().includes(searchTerm.toLowerCase());
+      const matchesType =
+        selectedFilter === 'all' ? true : t.type === selectedFilter;
+      return matchesSearch && matchesType;
+    });
+  }, [monthFilteredTransactions, searchTerm, selectedFilter]);
+
+  // Month-wise financial precision calculations
+  const monthlyMetrics = useMemo(() => {
+    const currencyTotals: Record<string, { inflow: number; outflow: number }> = {};
+    const categoryTotals: Record<string, Record<string, number>> = {};
+
+    monthFilteredTransactions.forEach((t) => {
+      const currencyTotalsForCode = currencyTotals[t.currency] ??= { inflow: 0, outflow: 0 };
+      if (t.type === 'credit') {
+        currencyTotalsForCode.inflow += t.amount;
+      } else {
+        currencyTotalsForCode.outflow += t.amount;
+        const category = t.category || 'Other Operating Expense';
+        const categoriesForCurrency = categoryTotals[t.currency] ??= {};
+        categoriesForCurrency[category] = (categoriesForCurrency[category] || 0) + t.amount;
+      }
+    });
+
+    const totals = Object.entries(currencyTotals).map(([currency, amounts]) => ({
+      currency,
+      ...amounts,
+      netCash: amounts.inflow - amounts.outflow,
+    }));
+    const categories = Object.entries(categoryTotals).flatMap(([currency, categoriesForCurrency]) =>
+      Object.entries(categoriesForCurrency).map(([category, amount]) => ({ category, currency, amount })),
+    );
+    return { currencyTotals: totals, categoryTotals: categories };
+  }, [monthFilteredTransactions]);
 
   return (
     <>
@@ -182,6 +425,12 @@ export const CompanyFinanceGlView: React.FC<CompanyFinanceGlViewProps> = ({
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
+          <MonthPrecisionFilter
+            selectedMonth={selectedMonth}
+            onSelectMonth={setSelectedMonth}
+            availableMonths={availableMonths}
+            labelPrefix="Month"
+          />
           <button
             onClick={() => setIsKeysPanelOpen((prev) => !prev)}
             className={`h-9 px-3.5 border rounded-md text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm ${
@@ -331,6 +580,82 @@ export const CompanyFinanceGlView: React.FC<CompanyFinanceGlViewProps> = ({
         </div>
       </div>
 
+      {/* Month-Wise Precision Financial Breakdown Banner */}
+      <div className="bg-[#131b2e] border border-[#222a3d] rounded-lg p-4 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#222a3d] pb-3">
+          <div className="flex items-center gap-2">
+            <Calendar className="w-4 h-4 text-[#4edea3]" />
+            <span className="font-mono text-xs font-bold text-white uppercase tracking-wider">
+              {formatMonthKeyToLabel(selectedMonth)} — Precision Financial Summary
+            </span>
+            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#4edea3]/15 text-[#4edea3] font-bold">
+              {monthFilteredTransactions.length} Transactions
+            </span>
+          </div>
+          {selectedMonth !== 'all' && (
+            <button
+              onClick={() => setSelectedMonth('all')}
+              className="text-[11px] font-mono text-[#86948a] hover:text-[#4edea3] underline self-start sm:self-auto cursor-pointer"
+            >
+              Reset to All-Time View
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="bg-[#0b1326] border border-[#222a3d] rounded-md p-3">
+            <div className="text-[10px] font-mono text-[#86948a] uppercase">Monthly Revenue / Inflows</div>
+            <div className="mt-1 space-y-1">
+              {monthlyMetrics.currencyTotals.length === 0 ? <span className="text-sm text-[#86948a]">No transactions</span> : monthlyMetrics.currencyTotals.map(({ currency, inflow }) => (
+                <div key={currency} className="flex items-center justify-between gap-2 font-mono text-sm font-bold text-[#4edea3]">
+                  <span>{currency}</span>
+                  <span>{new Intl.NumberFormat(undefined, { style: 'currency', currency, currencyDisplay: 'code' }).format(inflow)}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="bg-[#0b1326] border border-[#222a3d] rounded-md p-3">
+            <div className="text-[10px] font-mono text-[#86948a] uppercase">Monthly Operating Expenses</div>
+            <div className="mt-1 space-y-1">
+              {monthlyMetrics.currencyTotals.length === 0 ? <span className="text-sm text-[#86948a]">No transactions</span> : monthlyMetrics.currencyTotals.map(({ currency, outflow }) => (
+                <div key={currency} className="flex items-center justify-between gap-2 font-mono text-sm font-bold text-[#ffb4ab]">
+                  <span>{currency}</span>
+                  <span>{new Intl.NumberFormat(undefined, { style: 'currency', currency, currencyDisplay: 'code' }).format(outflow)}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="bg-[#0b1326] border border-[#222a3d] rounded-md p-3">
+            <div className="text-[10px] font-mono text-[#86948a] uppercase">Net Monthly Cash Flow</div>
+            <div className="mt-1 space-y-1">
+              {monthlyMetrics.currencyTotals.length === 0 ? <span className="text-sm text-[#86948a]">No transactions</span> : monthlyMetrics.currencyTotals.map(({ currency, netCash }) => (
+                <div key={currency} className={`flex items-center justify-between gap-2 font-mono text-sm font-bold ${netCash >= 0 ? 'text-[#4edea3]' : 'text-[#ffb4ab]'}`}>
+                  <span>{currency}</span>
+                  <span>{new Intl.NumberFormat(undefined, { style: 'currency', currency, currencyDisplay: 'code' }).format(netCash)}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Monthly Expense Categories Breakdown */}
+        {monthlyMetrics.categoryTotals.length > 0 && (
+          <div className="pt-2">
+            <div className="text-[10px] font-mono text-[#86948a] uppercase mb-1.5 font-bold">
+              Expenses by Category ({formatMonthKeyToLabel(selectedMonth)}):
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {monthlyMetrics.categoryTotals.map(({ category, currency, amount }) => (
+                <div key={`${category}-${currency}`} className="flex items-center gap-1.5 bg-[#0b1326] border border-[#222a3d] px-2.5 py-1 rounded text-xs font-mono">
+                  <span className="text-[#bbcabf] truncate max-w-[200px]">{category} ({currency}):</span>
+                  <span className="text-[#ffb4ab] font-bold">{new Intl.NumberFormat(undefined, { style: 'currency', currency, currencyDisplay: 'code' }).format(amount)}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
       {/* General Ledger Table Container */}
       <div className="bg-[#131b2e] border border-[#222a3d] rounded-lg overflow-hidden">
         {/* Filter Controls */}
@@ -355,7 +680,7 @@ export const CompanyFinanceGlView: React.FC<CompanyFinanceGlViewProps> = ({
                   : 'text-[#86948a] hover:text-white'
               }`}
             >
-              All Entries ({ledgerTransactions.length})
+              All Entries ({filteredTransactions.length})
             </button>
             <button
               onClick={() => setSelectedFilter('credit')}
@@ -381,6 +706,16 @@ export const CompanyFinanceGlView: React.FC<CompanyFinanceGlViewProps> = ({
         </div>
 
         {/* Ledger Table */}
+        {expenseLoadError && (
+          <p role="alert" className="mb-3 text-xs text-[#ffb4ab]">
+            Saved expenses could not be loaded: {expenseLoadError}
+          </p>
+        )}
+        {isLoadingExpenses && (
+          <p role="status" className="mb-3 text-xs text-[#86948a]">
+            Loading saved expenses…
+          </p>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full text-left font-mono text-xs">
             <thead className="bg-[#0b1326] text-[#86948a] uppercase text-[10px] tracking-wider border-b border-[#222a3d]">
@@ -429,7 +764,7 @@ export const CompanyFinanceGlView: React.FC<CompanyFinanceGlViewProps> = ({
         </div>
       </div>
     </div>
-    <AddCompanyExpenseModal isOpen={isExpenseOpen} onClose={() => setIsExpenseOpen(false)} onAdd={(expense) => setExpenses((current) => [expense, ...current])} />
+    <AddCompanyExpenseModal isOpen={isExpenseOpen} onClose={() => setIsExpenseOpen(false)} onAdd={handleAddExpense} />
     {isImportOpen && <CompanyDataImportPanel onClose={() => setIsImportOpen(false)} />}
     </>
   );

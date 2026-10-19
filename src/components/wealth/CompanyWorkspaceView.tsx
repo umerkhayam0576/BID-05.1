@@ -2,7 +2,13 @@ import React, { useEffect, useState } from 'react';
 import { CompanyEntity, LedgerEvent, CapTableMember } from '../../types/wealth';
 import { CompanyDataImportPanel } from '../views/CompanyDataImportPanel';
 import { PeopleManagement } from './PeopleManagement';
+import { WorkspaceEmployeeDirectory } from './WorkspaceEmployeeDirectory';
+import { WorkspaceHrTimeManagement } from './WorkspaceHrTimeManagement';
+import { WorkspacePayrollDrafts } from './WorkspacePayrollDrafts';
 import { OrganizationSettings } from './OrganizationSettings';
+import { OwnerSalesHub } from '../employee/live/OwnerSalesHub';
+import { OwnerProjectOps } from '../projects/OwnerProjectOps';
+import { SystemHealthPanel } from './SystemHealthPanel';
 
 interface CompanyWorkspaceViewProps {
   company: CompanyEntity;
@@ -28,6 +34,9 @@ type CompanyTabId =
   | 'projects'
   | 'documents'
   | 'ownership-legal'
+  | 'sales'
+  | 'project-ops'
+  | 'system-health'
   | 'people'
   | 'settings-organization';
 
@@ -58,6 +67,9 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
   const [membershipRole, setMembershipRole] = useState<string | null>(null);
   const [membershipLoading, setMembershipLoading] = useState(true);
   const [membershipError, setMembershipError] = useState<string | null>(null);
+  const [companyTaxId, setCompanyTaxId] = useState<string | null>(null);
+  const [taxIdLoading, setTaxIdLoading] = useState(false);
+  const [taxIdLoadError, setTaxIdLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -77,6 +89,34 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
       }
     };
     loadMembershipContext();
+    return () => { cancelled = true; };
+  }, [company.workspaceId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadTaxId = async () => {
+      if (!company.workspaceId) {
+        setCompanyTaxId(null);
+        setTaxIdLoadError(null);
+        return;
+      }
+      setTaxIdLoading(true);
+      setTaxIdLoadError(null);
+      try {
+        const response = await fetch(`/api/entities/${encodeURIComponent(company.workspaceId)}`, { credentials: 'include' });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || 'Unable to load company tax identifier');
+        if (!cancelled) setCompanyTaxId(typeof payload.entity?.taxId === 'string' ? payload.entity.taxId : null);
+      } catch (error) {
+        if (!cancelled) {
+          setCompanyTaxId(null);
+          setTaxIdLoadError(error instanceof Error ? error.message : 'Unable to load company tax identifier');
+        }
+      } finally {
+        if (!cancelled) setTaxIdLoading(false);
+      }
+    };
+    void loadTaxId();
     return () => { cancelled = true; };
   }, [company.workspaceId]);
 
@@ -125,7 +165,7 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
   const [newMemberVoting, setNewMemberVoting] = useState<boolean>(true);
 
   const mask = (val: string | number) => {
-    if (privacyMode) return '$â€¢â€¢â€¢â€¢â€¢â€¢';
+    if (privacyMode) return '$••••••';
     if (typeof val === 'number') {
       return `$${val.toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
     }
@@ -170,17 +210,20 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
   };
 
   if (membershipLoading) {
-    return <div className="min-h-screen bg-[#060e20] text-[#dae2fd] flex items-center justify-center p-6"><div className="rounded-2xl border border-[#222a3d] bg-[#0d1728] p-8 text-center"><p className="text-xs font-mono uppercase tracking-widest text-[#4edea3]">Company access</p><h2 className="mt-2 text-xl font-semibold text-white">Checking your workspace permissionsâ€¦</h2><p className="mt-2 text-sm text-[#86948a]">Please wait while we resolve your company role.</p></div></div>;
+    return <div className="min-h-screen bg-[#060e20] text-[#dae2fd] flex items-center justify-center p-6"><div className="rounded-2xl border border-[#222a3d] bg-[#0d1728] p-8 text-center"><p className="text-xs font-mono uppercase tracking-widest text-[#4edea3]">Company access</p><h2 className="mt-2 text-xl font-semibold text-white">Checking your workspace permissions…</h2><p className="mt-2 text-sm text-[#86948a]">Please wait while we resolve your company role.</p></div></div>;
   }
 
   if (membershipError) {
     return <div className="min-h-screen bg-[#060e20] text-[#dae2fd] flex items-center justify-center p-6"><div className="max-w-lg rounded-2xl border border-red-400/20 bg-[#0d1728] p-8 text-center"><p className="text-xs font-mono uppercase tracking-widest text-red-300">Access check failed</p><h2 className="mt-2 text-xl font-semibold text-white">Company workspace unavailable</h2><p className="mt-2 text-sm text-[#86948a]">{membershipError}</p><button type="button" onClick={onReturnToConsolidated} className="mt-6 rounded-lg border border-[#2b3851] px-4 py-2 text-xs font-semibold text-white">Return to Personal Wealth Hub</button></div></div>;
   }
 
-  if (membershipRole === 'employee' || membershipRole === 'client') {
-    const isEmployee = membershipRole === 'employee';
+  if (membershipRole === 'employee' || membershipRole === 'member' || membershipRole === 'client') {
+    const isEmployee = membershipRole === 'employee' || membershipRole === 'member';
     return <div className="min-h-screen bg-[#060e20] text-[#dae2fd] flex flex-col antialiased"><header className="border-b border-[#222a3d] bg-[#060e20]/95 px-5 py-4 shadow-lg"><div className="flex flex-wrap items-center justify-between gap-4"><div><p className="text-[10px] font-mono uppercase tracking-[0.2em] text-[#4edea3]">{isEmployee ? 'Employee workspace' : 'Client workspace'}</p><h1 className="mt-1 text-xl font-semibold text-white">{company.name}</h1><p className="mt-1 text-xs text-[#86948a]">{isEmployee ? 'Only assigned work will be available here.' : 'Only your assigned projects and client information will be available here.'}</p></div><button type="button" onClick={onReturnToConsolidated} className="rounded-lg border border-[#2b3851] px-4 py-2 text-xs font-semibold text-white">Return to Personal Wealth Hub</button></div></header><main className="flex-1 p-6 lg:p-10"><div className="mx-auto max-w-4xl rounded-2xl border border-[#222a3d] bg-[#0d1728] p-8 shadow-xl"><div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#4edea3]/10 text-[#4edea3]"><span className="material-symbols-outlined">{isEmployee ? 'badge' : 'business'}</span></div><h2 className="mt-5 text-2xl font-semibold text-white">{isEmployee ? 'Employee access is active' : 'Client access is active'}</h2><p className="mt-2 max-w-2xl text-sm leading-6 text-[#9aa7ba]">Your account is connected to this company, but company administration, ownership, finance, internal people data, and unassigned projects are restricted. Project access will be granted separately by an authorized company user.</p><div className="mt-6 grid gap-3 sm:grid-cols-2"><div className="rounded-xl border border-[#222a3d] bg-[#0a1220] p-4"><p className="text-[10px] uppercase tracking-wider text-[#667085]">Role</p><p className="mt-1 text-sm font-semibold capitalize text-white">{membershipRole}</p></div><div className="rounded-xl border border-[#222a3d] bg-[#0a1220] p-4"><p className="text-[10px] uppercase tracking-wider text-[#667085]">Project access</p><p className="mt-1 text-sm font-semibold text-[#f0b44d]">Assigned separately</p></div></div></div></main></div>;
   }
+
+  const companyTaxIdDisplay = companyTaxId
+    || (taxIdLoading ? 'Loading…' : taxIdLoadError ? 'Unavailable' : membershipRole === 'owner' || membershipRole === 'admin' ? 'Not provided' : 'Restricted');
 
   return (
     <div className="min-h-screen bg-[#060e20] text-[#dae2fd] flex flex-col antialiased selection:bg-[#4edea3]/25 selection:text-[#4edea3]">
@@ -231,11 +274,11 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
                   </div>
                   <p className="text-xs text-[#bbcabf] font-mono mt-0.5 flex items-center gap-2 flex-wrap">
                     <span>{company.industry}</span>
-                    <span className="text-[#2d3449]">â€¢</span>
+                    <span className="text-[#2d3449]">•</span>
                     <span>{company.ownershipType}</span>
-                    <span className="text-[#2d3449]">â€¢</span>
-                    <span className="text-[#adc6ff]">EIN: {company.taxId || 'XX-XXX9182'}</span>
-                    <span className="text-[#2d3449]">â€¢</span>
+                    <span className="text-[#2d3449]">•</span>
+                    <span className="text-[#adc6ff]">Tax ID: {companyTaxIdDisplay}</span>
+                    <span className="text-[#2d3449]">•</span>
                     <span>Founded {company.foundedYear || 2023}</span>
                   </p>
                 </div>
@@ -379,6 +422,9 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
               { id: 'governance', label: 'Governance & Resolutions', icon: 'gavel' },
               { id: 'projects', label: 'Commercial Pipeline & Contracts', icon: 'work' },
               { id: 'documents', label: 'Corporate Documents & Vault', icon: 'description' },
+              { id: 'sales', label: 'Sales & Clients', icon: 'call' },
+              { id: 'project-ops', label: 'Project Operations', icon: 'assignment_ind' },
+              { id: 'system-health', label: 'System Health', icon: 'monitor_heart' },
               { id: 'people', label: 'People & Access', icon: 'group' },
               { id: 'ownership-legal', label: 'Ownership & Legal', icon: 'gavel' },
 	      { id: 'settings-organization', label: 'Settings & Organization', icon: 'settings' },
@@ -400,12 +446,29 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
           </nav>
         </aside>
         <div className="flex-1 min-w-0 max-w-7xl mx-auto w-full p-4 lg:p-8 space-y-6">
+        {/* TAB: SALES & CLIENTS (owner / manager view: dialer, follow-ups, clients, calls, commissions, phone setup) */}
+        {activeTab === 'sales' && (company.workspaceId
+          ? <OwnerSalesHub workspaceId={company.workspaceId} />
+          : <p className="text-sm text-[#bbcabf]">This company is not linked to a workspace yet.</p>)}
+        {/* TAB: PROJECT OPERATIONS (start rules, assignment, workload, timesheets) */}
+        {activeTab === 'project-ops' && (company.workspaceId
+          ? <OwnerProjectOps workspaceId={company.workspaceId} />
+          : <p className="text-sm text-[#bbcabf]">This company is not linked to a workspace yet.</p>)}
+        {/* TAB: SYSTEM HEALTH (scheduler, email, background jobs) */}
+        {activeTab === 'system-health' && (company.workspaceId
+          ? <SystemHealthPanel workspaceId={company.workspaceId} />
+          : <p className="text-sm text-[#bbcabf]">This company is not linked to a workspace yet.</p>)}
         {/* TAB: PEOPLE & ACCESS */}
         {activeTab === 'people' && (
-          <PeopleManagement
-            workspaceId={company.workspaceId || ""}
-            companyName={company.name}
-          />
+          <>
+            <WorkspaceEmployeeDirectory workspaceId={company.workspaceId || ''} />
+            <WorkspaceHrTimeManagement workspaceId={company.workspaceId || ''} />
+            <WorkspacePayrollDrafts workspaceId={company.workspaceId || ''} />
+            <PeopleManagement
+              workspaceId={company.workspaceId || ""}
+              companyName={company.name}
+            />
+          </>
         )}
 {activeTab === 'settings-organization' && (
   <OrganizationSettings
@@ -439,7 +502,7 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
                 <>
                   {ownershipLoading && (
                     <div className="p-4 bg-[#131b2e] border border-[#222a3d] rounded-lg text-xs font-mono text-[#bbcabf]">
-                      Loading live ownership recordsâ€¦
+                      Loading live ownership records…
                     </div>
                   )}
 
@@ -489,7 +552,7 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
                               </div>
                               <div className="min-w-0">
                                 <div className="text-sm font-bold text-[#dae2fd] truncate">{owner.displayName || 'Owner'}</div>
-                                <div className="text-xs text-[#bbcabf] font-mono">{owner.entityRole || 'member'} â€¢ {owner.status}</div>
+                                <div className="text-xs text-[#bbcabf] font-mono">{owner.entityRole || 'member'} • {owner.status}</div>
                               </div>
                             </div>
                             <div className="grid grid-cols-3 gap-5 text-right font-mono text-xs">
@@ -759,7 +822,7 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
                   <div className="p-3 bg-[#0b1326] rounded-lg border border-[#222a3d] space-y-2.5 text-xs font-mono">
                     <div className="flex justify-between">
                       <span className="text-[#bbcabf]">Tax ID (EIN):</span>
-                      <span className="text-[#dae2fd] font-semibold">{company.taxId || 'XX-XXX9182'}</span>
+                      <span className="text-[#dae2fd] font-semibold">{companyTaxIdDisplay}</span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-[#bbcabf]">Entity Type:</span>
@@ -771,7 +834,7 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
                     </div>
                     <div className="flex justify-between">
                       <span className="text-[#bbcabf]">Fiscal Year:</span>
-                      <span className="text-[#dae2fd]">Jan 1 â€“ Dec 31 (Calendar)</span>
+                      <span className="text-[#dae2fd]">Jan 1 – Dec 31 (Calendar)</span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-[#bbcabf]">GAAP Isolation:</span>
@@ -1051,7 +1114,7 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
                   <div className="font-mono text-xl font-bold text-[#dae2fd]">
                     {mask((company.operatingCashReserve || 120000) * 0.6)}
                   </div>
-                  <div className="text-[10px] font-mono text-[#bbcabf]">Account: **** 9812 â€¢ Active</div>
+                  <div className="text-[10px] font-mono text-[#bbcabf]">Account: **** 9812 • Active</div>
                 </div>
 
                 <div className="p-4 bg-[#0b1326] border border-[#222a3d] rounded-lg space-y-2">
@@ -1062,7 +1125,7 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
                   <div className="font-mono text-xl font-bold text-[#4edea3]">
                     {mask((company.operatingCashReserve || 120000) * 0.3)}
                   </div>
-                  <div className="text-[10px] font-mono text-[#bbcabf]">Account: **** 4410 â€¢ Liquid</div>
+                  <div className="text-[10px] font-mono text-[#bbcabf]">Account: **** 4410 • Liquid</div>
                 </div>
 
                 <div className="p-4 bg-[#0b1326] border border-[#222a3d] rounded-lg space-y-2">
@@ -1073,7 +1136,7 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
                   <div className="font-mono text-xl font-bold text-[#dae2fd]">
                     {mask((company.operatingCashReserve || 120000) * 0.1)}
                   </div>
-                  <div className="text-[10px] font-mono text-[#bbcabf]">Account: **** 2108 â€¢ Q3 Set Aside</div>
+                  <div className="text-[10px] font-mono text-[#bbcabf]">Account: **** 2108 • Q3 Set Aside</div>
                 </div>
               </div>
             </div>
@@ -1274,7 +1337,7 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
                       <div className="space-y-1">
                         <div className="flex items-center gap-2">
                           <span className="text-[#4edea3] font-bold">{res.id}</span>
-                          <span className="text-[#2d3449]">â€¢</span>
+                          <span className="text-[#2d3449]">•</span>
                           <span className="text-[#dae2fd] font-semibold">{res.title}</span>
                         </div>
                         <p className="text-[#bbcabf]">{res.summary}</p>
@@ -1352,7 +1415,7 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
                     </div>
                     <div className="font-mono text-lg font-bold text-[#dae2fd]">{mask(12450000)}</div>
                     <div className="text-xs text-[#bbcabf] font-mono">
-                      Status: 65% Win Probability â€¢ Schedule Delta Applied
+                      Status: 65% Win Probability • Schedule Delta Applied
                     </div>
                   </div>
 
@@ -1365,7 +1428,7 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
                     </div>
                     <div className="font-mono text-lg font-bold text-[#dae2fd]">{mask(8620000)}</div>
                     <div className="text-xs text-[#bbcabf] font-mono">
-                      Status: 70% Strong â€¢ Structural Spec Validated
+                      Status: 70% Strong • Structural Spec Validated
                     </div>
                   </div>
 
@@ -1378,7 +1441,7 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
                     </div>
                     <div className="font-mono text-lg font-bold text-[#dae2fd]">{mask(4200000)}</div>
                     <div className="text-xs text-[#bbcabf] font-mono">
-                      Status: Open RFI In Review â€¢ MEP Coordination
+                      Status: Open RFI In Review • MEP Coordination
                     </div>
                   </div>
                 </div>
@@ -1518,8 +1581,8 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
                 },
                 {
                   id: 'doc-3',
-                  name: `IRS Form SS-4 (EIN Assignment Notice - ${company.taxId || 'XX-XXX9182'})`,
-                  type: 'Federal Tax',
+                  name: `${company.name} - Tax Registration Document`,
+                  type: 'Tax Document',
                   date: '2023',
                   size: '310 KB',
                 },
@@ -1556,7 +1619,7 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
                     <div>
                       <div className="text-[#dae2fd] font-semibold">{doc.name}</div>
                       <div className="text-[11px] text-[#bbcabf]">
-                        {doc.type} â€¢ {doc.date} â€¢ {doc.size}
+                        {doc.type} • {doc.date} • {doc.size}
                       </div>
                     </div>
                   </div>
@@ -1701,7 +1764,7 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
               <div className="p-4 bg-[#131b2e] border border-[#222a3d] rounded-lg space-y-2">
                 <div className="text-sm font-bold text-[#dae2fd]">{viewingDoc}</div>
                 <div className="text-[#bbcabf]">
-                  Entity: <strong className="text-[#4edea3]">{company.name}</strong> â€¢ Tax ID: {company.taxId}
+                  Entity: <strong className="text-[#4edea3]">{company.name}</strong> • Tax ID: {companyTaxIdDisplay}
                 </div>
                 <div className="text-[#bbcabf]">
                   Digital Signature: <span className="text-[#adc6ff]">SHA-256 Verified On-Chain</span>
@@ -1728,4 +1791,3 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
     </div>
   );
 };
-

@@ -43,6 +43,7 @@ import { CapTableView } from './components/views/CapTableView';
 import { AuditSettingsView } from './components/views/AuditSettingsView';
 import { CompanyDetailView } from './components/views/CompanyDetailView';
 import { ClientPortalView } from './components/views/ClientPortalView';
+import { ClientProjectsPortal } from './components/projects/ClientProjectsPortal';
 import { CompanyRemindersView } from './components/views/CompanyRemindersView';
 import { EmployeePortalView } from './components/views/EmployeePortalView';
 import { EmployeeRolePortal, type PortalRole } from './components/views/EmployeeRolePortal';
@@ -367,6 +368,8 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
   const [employeePortalRole, setEmployeePortalRole] = useState<PortalRole | null | undefined>(undefined);
   const [employeeWorkspaceId, setEmployeeWorkspaceId] = useState<string | null>(null);
   const [companyWorkspaceId, setCompanyWorkspaceId] = useState<string | null>(null);
+  // A user whose only memberships are client accounts gets the client portal, never the company shell.
+  const [clientWorkspaceId, setClientWorkspaceId] = useState<string | null>(null);
   const employeeOnly = employeePortalRole !== null && employeePortalRole !== undefined;
 
   useEffect(() => {
@@ -377,19 +380,25 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
         const payload = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(payload.error || 'Unable to resolve portal access');
         const memberships = Array.isArray(payload.memberships) ? payload.memberships : [];
-        const employeeMembership = memberships.find((membership: any) => membership.role === 'employee');
+        const employeeMembership =
+          memberships.find((membership: any) => membership.role === 'employee' && membership.portalRole) ||
+          memberships.find((membership: any) => membership.role === 'employee');
         const companyMembership = memberships.find(
           (membership: any) =>
-            membership.role !== 'employee' && membership.status === 'active',
+            membership.role !== 'employee' && membership.role !== 'client' && membership.status === 'active',
         );
+        const clientMembership = memberships.find((membership: any) => membership.role === 'client' && membership.status === 'active');
+        if (!companyMembership && !employeeMembership && clientMembership?.workspaceId) {
+          setClientWorkspaceId(clientMembership.workspaceId);
+        }
         if (companyMembership?.workspaceId) {
           setCompanyWorkspaceId(companyMembership.workspaceId);
         }
-	if (employeeMembership?.workspaceId) {
-  setEmployeeWorkspaceId(employeeMembership.workspaceId);
-}
+        if (employeeMembership?.workspaceId) {
+          setEmployeeWorkspaceId(employeeMembership.workspaceId);
+        }
         if (!cancelled) {
-          const role = employeeMembership?.portalRole;
+          const role = employeeMembership?.portalRole?.toLowerCase();
           setEmployeePortalRole(
             ['finance', 'hr', 'sales', 'services', 'manager'].includes(role)
               ? role
@@ -411,15 +420,19 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
       <div className="min-h-screen bg-[#080d18] text-[#dae2fd] flex items-center justify-center">
         <div className="rounded-2xl border border-[#222a3d] bg-[#0d1728] px-8 py-7 text-center">
           <p className="text-[10px] font-mono uppercase tracking-widest text-[#4edea3]">Secure portal</p>
-          <h1 className="mt-2 text-lg font-semibold text-white">Checking your accessâ€¦</h1>
+          <h1 className="mt-2 text-lg font-semibold text-white">Checking your access…</h1>
         </div>
       </div>
     );
   }
 
+  if (clientWorkspaceId && !employeeOnly && !companyWorkspaceId) {
+    return <ClientProjectsPortal workspaceId={clientWorkspaceId} onLogout={onLogout} />;
+  }
+
   if (employeeOnly) {
     return employeePortalRole === 'services'
-      ? <EmployeePortalView onLogout={onLogout} />
+      ? <EmployeePortalView onLogout={onLogout} workspaceId={employeeWorkspaceId} />
       : <EmployeeRolePortal portalRole={employeePortalRole!} workspaceId={employeeWorkspaceId!} onLogout={onLogout} />;
   }
 
@@ -704,7 +717,7 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
               onRecordCashOutflow={handleCreateTransaction}
             />
           ) : activeTab === 'employee-portal' ? (
-            <EmployeePortalView onLogout={onLogout} />
+            <EmployeePortalView onLogout={onLogout} workspaceId={companyWorkspaceId} />
           ) : activeTab === 'studio' ? (
             <StudioView />
           ) : activeTab === 'workflow-automation' ? (
@@ -740,6 +753,7 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
             />
           ) : activeTab === 'finance' ? (
             <CompanyFinanceGlView
+              workspaceId={companyWorkspaceId}
               outsourcedAssignments={outsourcedAssignments}
               payrollRuns={payrollRuns}
               connectedAccounts={connectedAccounts}
@@ -833,7 +847,10 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
               onOpenNewBid={() => setIsNewBidOpen(true)}
             />
           ) : activeTab === 'invoices' ? (
-            <InvoicesArView onRecordPaymentInflow={handleCreateTransaction} />
+            <InvoicesArView
+              workspaceId={companyWorkspaceId}
+              onRecordPaymentInflow={handleCreateTransaction}
+            />
           ) : activeTab === 'messages' ? (
             <MessagesChannelsView />
           ) : activeTab === 'documents' ? (
@@ -1053,6 +1070,3 @@ export default function App() {
 
   return <AuthenticatedApp onLogout={handleLogout} />;
 }
-
-
-

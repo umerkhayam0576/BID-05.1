@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { and, asc, eq } from 'drizzle-orm'
+import { and, asc, eq, sql } from 'drizzle-orm'
 import { db } from '../db'
 import { getAuthenticatedUserId, requireWorkspaceMembership, requireWorkspaceRole } from '../auth/middleware'
 import {
@@ -25,6 +25,11 @@ function errorStatus(error: any) {
   return error?.status === 403 ? 403 : 500
 }
 
+/** Legal documents and agreements are confidential: only owners, admins and managers may read them. */
+async function requireInternalMember(req: Parameters<typeof requireWorkspaceMembership>[0], workspaceId: string) {
+  return requireWorkspaceRole(req, workspaceId, ['owner', 'admin', 'manager'])
+}
+
 function validPercent(value: unknown) {
   const n = Number(value)
   return Number.isFinite(n) && n >= 0 && n <= 100
@@ -35,6 +40,19 @@ async function resolveWorkspaceId(workspaceRef: string) {
   if (workspace) return workspace.id
   return workspaceRef
 }
+
+// Every route accepts either the workspace id or its slug; anything else is refused before reaching the database.
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+ownershipLegalRoutes.param('workspaceId', async (req, res, next, value) => {
+  try {
+    const resolved = await resolveWorkspaceId(String(value))
+    if (!UUID_PATTERN.test(resolved)) return res.status(403).json({ error: 'Workspace access denied' })
+    req.params.workspaceId = resolved
+    next()
+  } catch (error) {
+    next(error)
+  }
+})
 
 ownershipLegalRoutes.get('/:workspaceId/ownership', async (req, res) => {
   try {
@@ -52,7 +70,7 @@ ownershipLegalRoutes.get('/:workspaceId/ownership', async (req, res) => {
         status: entityOwnerships.status,
       })
         .from(entityOwnerships)
-        .innerJoin(users, eq(users.id, entityOwnerships.userId))
+        .innerJoin(users, sql`${users.id}::text = ${entityOwnerships.userId}`)
         .where(and(eq(entityOwnerships.workspaceId, workspaceId), eq(entityOwnerships.status, 'active'))),
       db.select().from(ownershipHistory)
         .where(eq(ownershipHistory.workspaceId, workspaceId))
@@ -112,7 +130,7 @@ ownershipLegalRoutes.post('/:workspaceId/ownership/change-requests', async (req,
 
 ownershipLegalRoutes.get('/:workspaceId/legal-documents', async (req, res) => {
   try {
-    await requireWorkspaceMembership(req, req.params.workspaceId)
+    await requireInternalMember(req, req.params.workspaceId)
 
     const documents = await db.select().from(legalDocuments)
       .where(eq(legalDocuments.workspaceId, req.params.workspaceId))
@@ -160,7 +178,7 @@ ownershipLegalRoutes.post('/:workspaceId/legal-documents', async (req, res) => {
 
 ownershipLegalRoutes.get('/:workspaceId/legal-documents/:documentId', async (req, res) => {
   try {
-    await requireWorkspaceMembership(req, req.params.workspaceId)
+    await requireInternalMember(req, req.params.workspaceId)
 
     const [document] = await db.select().from(legalDocuments).where(and(
       eq(legalDocuments.id, req.params.documentId),
@@ -185,7 +203,7 @@ ownershipLegalRoutes.get('/:workspaceId/legal-documents/:documentId', async (req
 
 ownershipLegalRoutes.get('/:workspaceId/agreements', async (req, res) => {
   try {
-    await requireWorkspaceMembership(req, req.params.workspaceId)
+    await requireInternalMember(req, req.params.workspaceId)
 
     const rows = await db.select().from(agreements)
       .where(eq(agreements.workspaceId, req.params.workspaceId))
@@ -238,7 +256,7 @@ ownershipLegalRoutes.post('/:workspaceId/agreements', async (req, res) => {
 
 ownershipLegalRoutes.get('/:workspaceId/agreements/:agreementId', async (req, res) => {
   try {
-    await requireWorkspaceMembership(req, req.params.workspaceId)
+    await requireInternalMember(req, req.params.workspaceId)
 
     const [agreement] = await db.select().from(agreements).where(and(
       eq(agreements.id, req.params.agreementId),

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { jsPDF } from 'jspdf';
 import {
   DollarSign,
@@ -38,6 +38,7 @@ import {
 } from '../../utils/financialRulesEngine';
 import { FinancialRulesAuditorModal } from '../rules/FinancialRulesAuditorModal';
 import { CommissionBonusRulesAdjusterModal } from '../rules/CommissionBonusRulesAdjusterModal';
+import { MonthPrecisionFilter } from '../common/MonthPrecisionFilter';
 
 interface SalaryPayrollViewProps {
   employees: EmployeeItem[];
@@ -55,6 +56,7 @@ export const SalaryPayrollView: React.FC<SalaryPayrollViewProps> = ({
   onNavigateToCommissionSettings,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
+  const [selectedMonth, setSelectedMonth] = useState('all');
   const [selectedPaystubEmp, setSelectedPaystubEmp] = useState<EmployeeItem | null>(null);
   const [isRunModalOpen, setIsRunModalOpen] = useState(false);
   const [isRulesModalOpen, setIsRulesModalOpen] = useState(false);
@@ -62,6 +64,16 @@ export const SalaryPayrollView: React.FC<SalaryPayrollViewProps> = ({
   const [adjustingEmp, setAdjustingEmp] = useState<EmployeeItem | null>(null);
   const [rulesConfig, setRulesConfig] = useState<FinancialRulesAdjustmentConfig>(() => getFinancialRulesConfig());
   const [rulesActionNotice, setRulesActionNotice] = useState<string | null>(null);
+  const availablePayrollMonths = useMemo(
+    () => Array.from(new Set(payrollRuns.map((run) => run.payDate.slice(0, 7))))
+      .filter((monthKey) => /^\d{4}-(0[1-9]|1[0-2])$/.test(monthKey))
+      .sort()
+      .reverse(),
+    [payrollRuns],
+  );
+  const monthFilteredPayrollRuns = selectedMonth === 'all'
+    ? payrollRuns
+    : payrollRuns.filter((run) => run.payDate.startsWith(selectedMonth));
 
   // Quick Rule Calculator Helper State inside adjustingEmp modal
   const [quickHelperTab, setQuickHelperTab] = useState<'none' | 'sales' | 'team' | 'service'>('none');
@@ -702,16 +714,26 @@ export const SalaryPayrollView: React.FC<SalaryPayrollViewProps> = ({
 
       {/* Historical Payroll Runs List */}
       <div className="bg-[#131b2e] border border-[#222a3d] rounded-lg p-5">
-        <h3 className="text-sm font-bold text-white mb-1 flex items-center gap-2">
-          <Clock className="w-4 h-4 text-[#4edea3]" />
-          Executed Direct Deposit Batch Runs
-        </h3>
-        <p className="text-[11px] text-[#86948a] mb-4">
-          Audit trail of historical salary settlements with ACH batch reference numbers
-        </p>
+        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <h3 className="text-sm font-bold text-white mb-1 flex items-center gap-2">
+              <Clock className="w-4 h-4 text-[#4edea3]" />
+              Executed Direct Deposit Batch Runs
+            </h3>
+            <p className="text-[11px] text-[#86948a]">
+              Audit trail of historical salary settlements with ACH batch reference numbers
+            </p>
+          </div>
+          <MonthPrecisionFilter
+            selectedMonth={selectedMonth}
+            onSelectMonth={setSelectedMonth}
+            availableMonths={availablePayrollMonths}
+            labelPrefix="Pay month"
+          />
+        </div>
 
         <div className="space-y-3">
-          {payrollRuns.map((run, idx) => (
+          {monthFilteredPayrollRuns.map((run, idx) => (
             <div
               key={`${run.id}-${idx}`}
               className="p-4 bg-[#0b1326] border border-[#222a3d] rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3"
@@ -745,6 +767,11 @@ export const SalaryPayrollView: React.FC<SalaryPayrollViewProps> = ({
               </div>
             </div>
           ))}
+          {monthFilteredPayrollRuns.length === 0 && (
+            <p className="rounded-lg border border-dashed border-[#222a3d] p-6 text-center text-xs text-[#86948a]">
+              No payroll batches were executed in this month.
+            </p>
+          )}
         </div>
       </div>
 

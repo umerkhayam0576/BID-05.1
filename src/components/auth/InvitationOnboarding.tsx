@@ -7,10 +7,14 @@ type AuthUser = {
 };
 
 type Invitation = {
+  kind: 'workspace' | 'entity';
   id: string;
   companyName: string;
   email: string;
-  role: 'employee' | 'client';
+  role: string;
+  name?: string | null;
+  department?: string | null;
+  portalRole?: string | null;
   expiresAt: string;
 };
 
@@ -34,11 +38,18 @@ export function InvitationOnboarding({
   const [submitting, setSubmitting] = useState(false);
 
   const acceptInvitation = async (user: AuthUser, invitationToAccept = invitation) => {
-    const response = await fetch(`/api/workspace/invitations/${invitationToAccept?.id}/accept`, {
+    if (!invitationToAccept) {
+      setError('Invitation details are unavailable.');
+      return false;
+    }
+    const url = invitationToAccept.kind === 'entity'
+      ? `/api/entities/invitations/${encodeURIComponent(token)}/accept`
+      : `/api/workspace/invitations/${encodeURIComponent(invitationToAccept.id)}/accept`;
+    const response = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify({ token }),
+      body: JSON.stringify(invitationToAccept.kind === 'entity' ? {} : { token }),
     });
     const data = await response.json().catch(() => ({}));
 
@@ -68,6 +79,7 @@ export function InvitationOnboarding({
 
         setInvitation(preview.invitation);
         setEmail(preview.invitation.email);
+        setDisplayName(preview.invitation.name || '');
 
         const sessionResponse = await fetch('/api/auth/me', { credentials: 'include' });
         if (sessionResponse.ok) {
@@ -158,6 +170,12 @@ export function InvitationOnboarding({
         <p className="mt-2 text-sm text-[#86948a]">
           You have been invited as a <span className="font-semibold text-white">{invitation.role}</span>.
         </p>
+        {invitation.role === 'employee' && (
+          <p className="mt-1 text-sm text-[#86948a]">
+            {invitation.department && <>Department: <span className="font-semibold text-white">{invitation.department}</span>. </>}
+            {invitation.portalRole && <>Portal: <span className="font-semibold capitalize text-white">{invitation.portalRole}</span>.</>}
+          </p>
+        )}
 
         <div className="mt-5 rounded-lg border border-[#2d3449] bg-[#0b1326] p-4 space-y-2 text-sm">
           <div className="flex justify-between gap-4">

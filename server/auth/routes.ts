@@ -10,7 +10,9 @@ import {
   passwordResetTokens,
   userProfiles,
   workspaces,
+  departments,
   workspaceInvitations,
+  entityInvitations,
 } from '../db/app-schema'
 import {
   createSessionToken,
@@ -41,9 +43,13 @@ authRoutes.get('/invitations/preview', async (req, res) => {
     const [invitation] = await db
       .select({
         id: workspaceInvitations.id,
+        workspaceId: workspaceInvitations.workspaceId,
         companyName: workspaces.name,
         email: workspaceInvitations.email,
         role: workspaceInvitations.role,
+        name: workspaceInvitations.name,
+        department: workspaceInvitations.department,
+        portalRole: workspaceInvitations.portalRole,
         status: workspaceInvitations.status,
         expiresAt: workspaceInvitations.expiresAt,
       })
@@ -52,7 +58,48 @@ authRoutes.get('/invitations/preview', async (req, res) => {
       .where(eq(workspaceInvitations.tokenHash, tokenHash))
       .limit(1)
 
-    if (!invitation) return res.status(404).json({ error: 'Invitation not found or invalid' })
+    if (!invitation) {
+      const [entityInvitation] = await db
+        .select({
+          id: entityInvitations.id,
+          workspaceId: entityInvitations.workspaceId,
+          companyName: workspaces.name,
+          email: entityInvitations.email,
+          role: entityInvitations.role,
+          status: entityInvitations.status,
+          expiresAt: entityInvitations.expiresAt,
+        })
+        .from(entityInvitations)
+        .innerJoin(workspaces, eq(workspaces.id, entityInvitations.workspaceId))
+        .where(eq(entityInvitations.tokenHash, tokenHash))
+        .limit(1)
+
+      if (!entityInvitation) return res.status(404).json({ error: 'Invitation not found or invalid' })
+
+      if (entityInvitation.status !== 'pending') {
+        return res.status(409).json({ error: 'This invitation is no longer pending', status: entityInvitation.status })
+      }
+
+      if (entityInvitation.expiresAt <= new Date()) {
+        await db.update(entityInvitations)
+          .set({ status: 'expired' })
+          .where(and(eq(entityInvitations.id, entityInvitation.id), eq(entityInvitations.status, 'pending')))
+        return res.status(410).json({ error: 'This invitation has expired' })
+      }
+
+      return res.json({
+        valid: true,
+        invitation: {
+          kind: 'entity',
+          id: entityInvitation.id,
+          workspaceId: entityInvitation.workspaceId,
+          companyName: entityInvitation.companyName,
+          email: entityInvitation.email,
+          role: entityInvitation.role,
+          expiresAt: entityInvitation.expiresAt,
+        },
+      })
+    }
 
     if (invitation.status !== 'pending') {
       return res.status(409).json({ error: 'This invitation is no longer pending', status: invitation.status })
@@ -65,13 +112,29 @@ authRoutes.get('/invitations/preview', async (req, res) => {
       return res.status(410).json({ error: 'This invitation has expired' })
     }
 
+    let departmentName = invitation.department
+    if (invitation.department && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(invitation.department)) {
+      const [department] = await db.select({ name: departments.name })
+        .from(departments)
+        .where(and(
+          eq(departments.id, invitation.department),
+          eq(departments.workspaceId, invitation.workspaceId),
+        ))
+        .limit(1)
+      departmentName = department?.name || invitation.department
+    }
+
     return res.json({
       valid: true,
       invitation: {
+        kind: 'workspace',
         id: invitation.id,
         companyName: invitation.companyName,
         email: invitation.email,
         role: invitation.role,
+        name: invitation.name,
+        department: departmentName,
+        portalRole: invitation.portalRole,
         expiresAt: invitation.expiresAt,
       },
     })

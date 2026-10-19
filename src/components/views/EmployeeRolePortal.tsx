@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownLeft,
   BarChart3,
@@ -18,6 +18,13 @@ import {
   TrendingUp,
   Wallet,
 } from 'lucide-react';
+import { MonthPrecisionFilter, formatMonthKeyToLabel } from '../common/MonthPrecisionFilter';
+import { PortalInbox } from '../employee/PortalInbox';
+import { EmployeeHrSelfService } from '../wealth/EmployeeHrSelfService';
+import { LiveSales } from '../employee/live/LiveSales';
+import { LiveCommissions } from '../employee/live/LiveCommissions';
+import { LiveFollowUps } from '../employee/live/LiveFollowUps';
+import { LiveTelephonySettings } from '../employee/live/LiveTelephonySettings';
 
 type PortalRole =
   | 'finance'
@@ -30,6 +37,7 @@ interface EmployeeRolePortalProps {
   portalRole: PortalRole;
   workspaceId: string;
   onLogout?: () => void;
+  readOnlyPreview?: boolean;
 }
 
 interface FinanceDashboard {
@@ -175,9 +183,11 @@ function formatCurrency(
 function FinancePortal({
   workspaceId,
   onLogout,
+  readOnlyPreview = false,
 }: {
   workspaceId: string;
   onLogout?: () => void;
+  readOnlyPreview?: boolean;
 }) {
   const [activeSection, setActiveSection] =
     useState('dashboard');
@@ -322,6 +332,7 @@ if (!response.ok) {
     0;
 
   return (
+    <fieldset disabled={readOnlyPreview} className="min-w-0 border-0 p-0">
     <div className="min-h-screen bg-slate-50">
       <div className="flex min-h-screen">
         <aside className="w-64 border-r border-slate-200 bg-white">
@@ -467,6 +478,7 @@ if (!response.ok) {
         </main>
       </div>
     </div>
+    </fieldset>
   );
 }
 
@@ -792,6 +804,23 @@ function ExpensesModule({
 }) {
   const [showForm, setShowForm] =
     useState(false);
+  const [selectedMonth, setSelectedMonth] = useState('all');
+
+  const availableMonths = useMemo(() => {
+    const months = new Set<string>();
+    expenses.forEach((expense) => {
+      const monthKey = expense.expenseDate.slice(0, 7);
+      if (/^\d{4}-(0[1-9]|1[0-2])$/.test(monthKey)) months.add(monthKey);
+    });
+    return Array.from(months).sort().reverse();
+  }, [expenses]);
+
+  const monthFilteredExpenses = useMemo(
+    () => selectedMonth === 'all'
+      ? expenses
+      : expenses.filter((expense) => expense.expenseDate.startsWith(selectedMonth)),
+    [expenses, selectedMonth],
+  );
 
   if (showForm) {
     return (
@@ -881,18 +910,22 @@ function ExpensesModule({
         </div>
       ) : (
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-          <div className="border-b border-slate-200 bg-slate-50 px-5 py-4">
-            <div className="text-sm font-semibold text-slate-900">
-              {expenses.length} expense
-              {expenses.length === 1
-                ? ''
-                : 's'}{' '}
-              found
+          <div className="flex flex-col gap-3 border-b border-slate-200 bg-slate-50 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <div className="text-sm font-semibold text-slate-900">
+                {monthFilteredExpenses.length} expense
+                {monthFilteredExpenses.length === 1 ? '' : 's'} found
+              </div>
+              <div className="mt-1 text-xs text-slate-500">
+                {selectedMonth === 'all' ? 'All expense records' : `Expenses for ${formatMonthKeyToLabel(selectedMonth)}`}
+              </div>
             </div>
-
-            <div className="mt-1 text-xs text-slate-500">
-              Loaded from the finance workspace.
-            </div>
+            <MonthPrecisionFilter
+              selectedMonth={selectedMonth}
+              onSelectMonth={setSelectedMonth}
+              availableMonths={availableMonths}
+              labelPrefix="Month"
+            />
           </div>
 
           <div className="overflow-x-auto">
@@ -922,7 +955,7 @@ function ExpensesModule({
               </thead>
 
               <tbody className="divide-y divide-slate-200">
-                {expenses.map((expense) => (
+                {monthFilteredExpenses.map((expense) => (
                   <tr key={expense.id}>
                     <td className="whitespace-nowrap px-5 py-4 text-sm text-slate-600">
                       {expense.expenseDate}
@@ -950,6 +983,13 @@ function ExpensesModule({
                     </td>
                   </tr>
                 ))}
+                {monthFilteredExpenses.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="px-5 py-8 text-center text-sm text-slate-500">
+                      No expenses recorded for this month.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
@@ -1533,13 +1573,41 @@ export function EmployeeRolePortal({
   portalRole,
   workspaceId,
   onLogout,
+  readOnlyPreview = false,
 }: EmployeeRolePortalProps) {
+  if (portalRole === 'hr') {
+    return (
+      <>
+        <EmployeeHrSelfService
+          workspaceId={workspaceId}
+          readOnlyPreview={readOnlyPreview}
+        />
+        <PortalInbox personaHint="sara" workspaceId={workspaceId} readOnlyPreview={readOnlyPreview} />
+      </>
+    );
+  }
+
   if (portalRole === 'finance') {
     return (
-      <FinancePortal
-        workspaceId={workspaceId}
-        onLogout={onLogout}
-      />
+      <>
+        <FinancePortal
+          workspaceId={workspaceId}
+          onLogout={onLogout}
+          readOnlyPreview={readOnlyPreview}
+        />
+        <PortalInbox personaHint="ali" workspaceId={workspaceId} readOnlyPreview={readOnlyPreview} />
+      </>
+    );
+  }
+  if (portalRole === 'sales') {
+    return (
+      <>
+        <LiveFollowUps workspaceId={workspaceId} scope="mine" />
+        <LiveSales workspaceId={workspaceId} />
+        <LiveCommissions workspaceId={workspaceId} />
+        <LiveTelephonySettings workspaceId={workspaceId} />
+        <PortalInbox personaHint="sales" workspaceId={workspaceId} readOnlyPreview={readOnlyPreview} />
+      </>
     );
   }
   const config =
@@ -1573,7 +1641,3 @@ export function EmployeeRolePortal({
 }
 
 export type { PortalRole };
-
-
-
-

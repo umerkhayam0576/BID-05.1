@@ -160,6 +160,8 @@ export const PeopleManagement: React.FC<PeopleManagementProps> = ({ workspaceId,
   const visibleInvitations = invitations.filter(
     (item) => item.role === personType
   );
+  const departmentName = (departmentId?: string | null) =>
+    departments.find((item) => item.id === departmentId)?.name || departmentId || 'services';
   const pendingCount = visibleInvitations.filter((item) => item.status === 'pending').length;
 
   if (!workspaceId) {
@@ -304,7 +306,7 @@ export const PeopleManagement: React.FC<PeopleManagementProps> = ({ workspaceId,
                     <div className="text-sm font-semibold text-[#dae2fd] truncate">{invitation.name || invitation.email}</div>
                     <div className="text-xs font-mono text-[#bbcabf] truncate">{invitation.email}</div>
                     <div className="text-[10px] font-mono text-[#86948a] mt-1">
-                      {invitation.role === 'employee' ? `${invitation.department || 'services'} · ${invitation.portalRole || 'services'} portal · ` : ''}Expires {new Date(invitation.expiresAt).toLocaleDateString()}
+                      {invitation.role === 'employee' ? `${departmentName(invitation.department)} · ${invitation.portalRole || 'services'} portal · ` : ''}Expires {new Date(invitation.expiresAt).toLocaleDateString()}
                     </div>
                   </div>
                   <div className="flex items-center gap-3">

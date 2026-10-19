@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
-import { and, desc, eq, or } from 'drizzle-orm'
+import { accrueCommissionForPayment } from '../commissions/engine'
+import { and, desc, eq, inArray, or, sql } from 'drizzle-orm'
 import { Router } from 'express'
 import { db } from '../db'
 import { financeAccounts, financeBudgets, financeGoals, financeRecurringRules, financeTransactions } from '../db/schema'
@@ -15,6 +16,9 @@ import {
   financePayments,
   financeReconciliations,
   financeTasks,
+  clients,
+  projectDeliverables,
+  projects,
   companyLoans,
   companyLoanPayments,
   personalLiabilities,
@@ -23,7 +27,10 @@ import {
   companyLoanApplications,
 } from '../db/app-schema'
 import { getAuthenticatedUserId, getMembership } from '../auth/middleware'
-import { getScope, getUserId, handleRouteError, money, positiveInteger, requiredText } from './validation'
+import { resolveAuthorizationContext } from '../auth/authorization'
+import { recordAudit } from '../audit/auditLog'
+import { calculateStripeFees } from '../../src/utils/financialRulesEngine'
+import { addMoney, getScope, getUserId, handleRouteError, money, positiveInteger, positiveMoney, requiredText } from './validation'
 const router = Router()
 
 function generatePersonalFinanceId() {
@@ -435,6 +442,17 @@ async function requireCompanyFinanceAccess(
       }
     }
   }
+  // Workspace RBAC: a custom or system role granted finance permissions (e.g. the Finance role)
+  // may use company finance. Writes need finance.manage; reads accept finance.view too.
+  try {
+    const context = await resolveAuthorizationContext(req, workspaceId)
+    const isRead = req.method === 'GET' || req.method === 'HEAD'
+    if (context.permissions.includes('finance.manage') || (isRead && context.permissions.includes('finance.view'))) {
+      return { userId, membership }
+    }
+  } catch {
+    // fall through to the denial below
+  }
   const error = new Error('Finance access denied')
   ;(error as Error & { status?: number }).status = 403
   throw error
@@ -524,7 +542,9 @@ router.get('/company/dashboard', async (req, res) => {
       )
     const totalPayments = payments
       .filter(
-        (row: any) => row.status === 'completed' ||
+        (row: any) =>
+          row.status === 'recorded' ||
+          row.status === 'completed' ||
           row.status === 'posted',
       )
       .reduce(
@@ -819,6 +839,7 @@ router.put('/company/loan-eligibility/policies/:personType', async (req, res) =>
     const workspaceId = workspaceIdFromRequest(req); const { userId } = await requireCompanyFinanceAccess(req, workspaceId); const personType = normalizePersonType(req.params.personType)
     const values = { workspaceId, personType, minimumTenureDays: Math.max(0, Number(req.body.minimumTenureDays ?? 0)), maximumLoanAmount: money(req.body.maximumLoanAmount ?? 0, 'maximumLoanAmount'), salaryMultiple: req.body.salaryMultiple == null || req.body.salaryMultiple === '' ? null : money(req.body.salaryMultiple, 'salaryMultiple'), maximumActiveLoans: Math.max(1, Number(req.body.maximumActiveLoans ?? 1)), minimumGapDays: Math.max(0, Number(req.body.minimumGapDays ?? 0)), allowProbation: Boolean(req.body.allowProbation), requireActiveStatus: req.body.requireActiveStatus !== false, allowAdminOverride: req.body.allowAdminOverride !== false, status: 'active', metadata: { updatedByUserId: userId } }
     const [policy] = await db.insert(companyLoanEligibilityPolicies).values(values).onConflictDoUpdate({ target: [companyLoanEligibilityPolicies.workspaceId, companyLoanEligibilityPolicies.personType], set: { ...values, updatedAt: new Date() } }).returning()
+    await recordAudit(req, { workspaceId, action: 'loan_policy.updated', entityType: 'loan_policy', entityId: policy.id, after: values })
     res.json(policy)
   } catch (error) { handleRouteError(res, error) }
 })
@@ -829,7 +850,7 @@ router.post('/company/loan-applications', async (req, res) => {
   try {
     const workspaceId = workspaceIdFromRequest(req); const authenticatedUserId = getAuthenticatedUserId(req); const applicantUserId = String(req.body.applicantUserId || authenticatedUserId).trim()
     if (applicantUserId !== authenticatedUserId) throw new Error('You can only submit a loan application for your own Personal Finance ID')
-    const requestedAmount = money(req.body.requestedAmount, 'requestedAmount'); const purpose = requiredText(req.body.purpose, 'purpose')
+    const requestedAmount = positiveMoney(req.body.requestedAmount, 'requestedAmount'); const purpose = requiredText(req.body.purpose, 'purpose')
     const requestedTermMonths = req.body.requestedTermMonths == null ? null : positiveInteger(req.body.requestedTermMonths, 'requestedTermMonths')
     const eligibility = await evaluateLoanEligibility(workspaceId, applicantUserId, Number(requestedAmount))
     const [profile] = await db.select({ personalFinanceId: userProfiles.personalFinanceId }).from(userProfiles).where(eq(userProfiles.userId, applicantUserId)).limit(1)
@@ -868,6 +889,7 @@ async function createCompanyLoanFromApplication(
       ),
     )
     .limit(1)
+        .for('update')
 
   if (!account) {
     throw new Error('Disbursement company finance account not found')
@@ -911,6 +933,7 @@ async function createCompanyLoanFromApplication(
       ),
     )
     .limit(1)
+        .for('update')
 
   if (existing.length) {
     throw new Error('A company loan already exists for this application')
@@ -1099,6 +1122,16 @@ router.patch('/company/loan-applications/:id/decision', async (req, res) => {
       }
 
       const result = await db.transaction(async (tx: any) => {
+        // Serialise concurrent decisions: only the first caller can still see the application as pending.
+        const [claimed] = await tx
+          .select({ status: companyLoanApplications.status })
+          .from(companyLoanApplications)
+          .where(and(eq(companyLoanApplications.id, application.id), eq(companyLoanApplications.workspaceId, workspaceId)))
+          .limit(1)
+          .for('update')
+        if (!claimed || claimed.status !== 'pending') {
+          throw new Error('Only pending applications can be decided')
+        }
         const loanResult = await createCompanyLoanFromApplication(
           tx,
           workspaceId,
@@ -1150,6 +1183,7 @@ router.patch('/company/loan-applications/:id/decision', async (req, res) => {
         }
       })
 
+      await recordAudit(req, { workspaceId, action: 'loan_application.approved', entityType: 'loan_application', entityId: application.id, after: { loanId: result.loan.id, amount: application.requestedAmount, overrideEligibility: override, overrideReason: override ? overrideReason : null } })
       return res.json(result)
     }
 
@@ -1186,6 +1220,7 @@ router.patch('/company/loan-applications/:id/decision', async (req, res) => {
       )
       .returning()
 
+    await recordAudit(req, { workspaceId, action: `loan_application.${decision}`, entityType: 'loan_application', entityId: application.id, after: { decision } })
     return res.json({
       application: updated,
       eligibility,
@@ -1248,7 +1283,7 @@ router.post('/company/loans', async (req, res) => {
       req.body.loanType || 'Partner Advance',
       'loanType',
     )
-    const principalAmount = money(
+    const principalAmount = positiveMoney(
       req.body.principalAmount,
       'principalAmount',
     )
@@ -1304,6 +1339,7 @@ router.post('/company/loans', async (req, res) => {
           ),
         )
         .limit(1)
+        .for('update')
       if (existing) {
         throw new Error(
           'A loan with this loanNumber already exists in this company',
@@ -1319,6 +1355,7 @@ router.post('/company/loans', async (req, res) => {
           ),
         )
         .limit(1)
+        .for('update')
       if (!account) {
         throw new Error(
           'Disbursement company finance account not found',
@@ -1444,6 +1481,7 @@ router.post('/company/loans', async (req, res) => {
         transaction,
       }
     })
+    await recordAudit(req, { workspaceId, action: 'loan.disbursed', entityType: 'loan', entityId: result.loan.id, after: { loanNumber, borrowerUserId, principalAmount, accountId } })
     res.status(201).json(result)
   } catch (error) {
     handleRouteError(res, error)
@@ -1476,7 +1514,7 @@ router.post('/company/loans/:id/payments', async (req, res) => {
     const workspaceId = workspaceIdFromRequest(req)
     const { userId } =
       await requireCompanyFinanceAccess(req, workspaceId)
-    const paymentAmount = money(req.body.amount, 'amount')
+    const paymentAmount = positiveMoney(req.body.amount, 'amount')
     const principalAmount =
       req.body.principalAmount == null
         ? Number(paymentAmount)
@@ -1514,6 +1552,7 @@ router.post('/company/loans/:id/payments', async (req, res) => {
           ),
         )
         .limit(1)
+        .for('update')
       if (!loan) {
         throw new Error('Company loan not found')
       }
@@ -1543,6 +1582,7 @@ router.post('/company/loans/:id/payments', async (req, res) => {
           ),
         )
         .limit(1)
+        .for('update')
       if (!account) {
         throw new Error('Company finance account not found')
       }
@@ -1559,6 +1599,7 @@ router.post('/company/loans/:id/payments', async (req, res) => {
           ),
         )
         .limit(1)
+        .for('update')
       if (!liability) {
         throw new Error(
           'Linked Personal Finance liability not found',
@@ -1706,6 +1747,7 @@ router.post('/company/loans/:id/payments', async (req, res) => {
         transaction,
       }
     })
+    await recordAudit(req, { workspaceId, action: 'loan.repayment', entityType: 'loan_payment', entityId: result.payment.id, after: { loanId: req.params.id, amount: paymentAmount, principalAmount, interestAmount, loanStatus: result.loanStatus } })
     res.status(201).json(result)
   } catch (error) {
     handleRouteError(res, error)
@@ -1725,11 +1767,15 @@ router.post('/company/transactions', async (req, res) => {
     if (!accountId) {
       throw new Error('accountId is required')
     }
-    const amount = money(req.body.amount, 'amount')
     const transactionType = requiredText(req.body.transactionType, 'transactionType')
     if (!['income', 'adjustment'].includes(transactionType)) {
       throw new Error('Invalid company transaction type')
     }
+    // Income is always positive. Adjustments may be positive or negative but never zero.
+    const rawAmount = Number(req.body.amount)
+    if (!Number.isFinite(rawAmount) || rawAmount === 0) throw new Error('amount must be a non-zero number')
+    if (transactionType === 'income' && rawAmount < 0) throw new Error('income amount must be greater than zero')
+    const amount = rawAmount.toFixed(2)
     const description = requiredText(req.body.description, 'description')
     const transactionDate =
       req.body.transactionDate
@@ -1770,6 +1816,7 @@ router.post('/company/transactions', async (req, res) => {
               ),
             )
             .limit(1)
+            .for('update')
         if (!account) {
           throw new Error('Company finance account not found')
         }
@@ -1792,31 +1839,22 @@ router.post('/company/transactions', async (req, res) => {
               metadata: {},
             })
             .returning()
-        if (transactionType === 'income') {
-          await tx
-            .update(companyFinanceAccounts)
-            .set({
-              currentBalance:
-                String(
-                  Number(account.currentBalance) +
-                    Number(amount),
-                ),
-            })
-            .where(
-              and(
-                eq(
-                  companyFinanceAccounts.id,
-                  accountId,
-                ),
-                eq(
-                  companyFinanceAccounts.workspaceId,
-                  workspaceId,
-                ),
-              ),
-            )
+        const newBalance = addMoney(account.currentBalance, amount)
+        if (Number(newBalance) < 0) {
+          throw new Error('Insufficient company account balance for this adjustment')
         }
+        await tx
+          .update(companyFinanceAccounts)
+          .set({ currentBalance: newBalance })
+          .where(
+            and(
+              eq(companyFinanceAccounts.id, accountId),
+              eq(companyFinanceAccounts.workspaceId, workspaceId),
+            ),
+          )
         return transaction
       })
+    await recordAudit(req, { workspaceId, action: 'ledger.entry', entityType: 'ledger_transaction', entityId: result.id, after: { transactionType, amount, accountId, category } })
     res.status(201).json(result)
   } catch (error) {
     handleRouteError(res, error)
@@ -1876,7 +1914,7 @@ router.post('/company/expenses', async (req, res) => {
           req.body.description,
           'description',
         ),
-        amount: money(
+        amount: positiveMoney(
           req.body.amount,
           'amount',
         ),
@@ -1936,6 +1974,212 @@ router.get('/company/invoices', async (req, res) => {
     handleRouteError(res, error)
   }
 })
+router.post('/company/invoices', async (req, res) => {
+  try {
+    const workspaceId = workspaceIdFromRequest(req)
+    const { userId } = await requireCompanyFinanceAccess(req, workspaceId)
+    const invoiceNumber = requiredText(req.body.invoiceNumber, 'invoiceNumber')
+    const issueDate = requiredText(req.body.issueDate, 'issueDate')
+    const dueDate = requiredText(req.body.dueDate, 'dueDate')
+    const amount = money(req.body.amount, 'amount')
+    const currency = requiredText(req.body.currency || 'USD', 'currency').toUpperCase()
+    const client = requiredText(req.body.client, 'client')
+    const project = requiredText(req.body.project, 'project')
+    const terms = requiredText(req.body.terms || 'Net 30', 'terms')
+
+    if (Number(amount) <= 0) throw new Error('amount must be greater than zero')
+    if (!/^[A-Z]{3}$/.test(currency)) throw new Error('currency must be a three-letter ISO code')
+
+    const isValidDate = (value: string) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+      const parsed = new Date(`${value}T00:00:00.000Z`)
+      return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
+    }
+    if (!isValidDate(issueDate) || !isValidDate(dueDate)) {
+      throw new Error('issueDate and dueDate must be valid YYYY-MM-DD dates')
+    }
+
+    // Optional link to a project (for example a deposit invoice raised before work starts). The project must belong to this company.
+    let linkedProject: { id: string; clientId: string | null } | null = null
+    if (req.body.projectId !== undefined && req.body.projectId !== null && req.body.projectId !== '') {
+      const projectId = String(req.body.projectId)
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(projectId)) throw new Error('projectId must be a valid id')
+      const [found] = await db.select({ id: projects.id, clientId: projects.clientId }).from(projects)
+        .where(and(eq(projects.id, projectId), eq(projects.workspaceId, workspaceId))).limit(1)
+      if (!found) throw new Error('That project is not part of this company')
+      linkedProject = found
+    }
+
+    const [invoice] = await db
+      .insert(financeInvoices)
+      .values({
+        workspaceId,
+        projectId: linkedProject?.id ?? null,
+        clientId: linkedProject?.clientId ?? null,
+        invoiceNumber,
+        issueDate,
+        dueDate,
+        subtotal: amount,
+        taxAmount: '0.00',
+        totalAmount: amount,
+        paidAmount: '0.00',
+        currency,
+        status: 'issued',
+        notes: JSON.stringify({ client, project, terms }),
+        createdByUserId: userId,
+      })
+      .returning()
+    await recordAudit(req, { workspaceId, action: 'invoice.created', entityType: 'invoice', entityId: invoice.id, after: { invoiceNumber, amount, currency } })
+    res.status(201).json(invoice)
+  } catch (error) {
+    handleRouteError(res, error)
+  }
+})
+
+router.get('/company/invoiceable-deliverables', async (req, res) => {
+  try {
+    const workspaceId = workspaceIdFromRequest(req)
+    await requireCompanyFinanceAccess(req, workspaceId)
+    const rows = await db.select({
+      id: projectDeliverables.id,
+      title: projectDeliverables.title,
+      projectId: projects.id,
+      projectName: projects.name,
+      clientId: projects.clientId,
+      budgetCurrency: sql<string | null>`${projects.metadata}->>'currency'`,
+    }).from(projectDeliverables)
+      .innerJoin(projects, and(
+        eq(projects.id, projectDeliverables.projectId),
+        eq(projects.workspaceId, projectDeliverables.workspaceId),
+      ))
+      .innerJoin(clients, and(
+        eq(clients.id, projects.clientId),
+        eq(clients.workspaceId, workspaceId),
+        eq(clients.status, 'active'),
+      ))
+      .where(and(
+        eq(projectDeliverables.workspaceId, workspaceId),
+        eq(projectDeliverables.status, 'accepted'),
+      ))
+      .orderBy(desc(projectDeliverables.acceptedAt))
+    const existing = rows.length
+      ? await db.select({ sourceDeliverableId: financeInvoices.sourceDeliverableId })
+        .from(financeInvoices)
+        .where(and(
+          eq(financeInvoices.workspaceId, workspaceId),
+          inArray(financeInvoices.sourceDeliverableId, rows.map((row: { id: string }) => row.id)),
+        ))
+      : []
+    const invoiced = new Set(existing.map((invoice: { sourceDeliverableId: string | null }) => invoice.sourceDeliverableId))
+    return res.json({ deliverables: rows.filter((row: { id: string }) => !invoiced.has(row.id)).map((row: any) => ({
+      id: row.id,
+      title: row.title,
+      projectId: row.projectId,
+      projectName: row.projectName,
+      clientId: row.clientId,
+      currency: row.budgetCurrency && /^[A-Z]{3}$/.test(row.budgetCurrency) ? row.budgetCurrency : 'USD',
+    })) })
+  } catch (error) {
+    handleRouteError(res, error)
+  }
+})
+
+router.post('/company/invoices/from-deliverable', async (req, res) => {
+  try {
+    const workspaceId = workspaceIdFromRequest(req)
+    const { userId } = await requireCompanyFinanceAccess(req, workspaceId)
+    const deliverableId = requiredText(req.body.deliverableId, 'deliverableId')
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(deliverableId)) {
+      throw new Error('deliverableId must be a valid id')
+    }
+    const invoiceNumber = requiredText(req.body.invoiceNumber, 'invoiceNumber')
+    const issueDate = requiredText(req.body.issueDate, 'issueDate')
+    const dueDate = requiredText(req.body.dueDate, 'dueDate')
+    const amount = money(req.body.amount, 'amount')
+    const currency = requiredText(req.body.currency, 'currency').toUpperCase()
+    if (Number(amount) <= 0) throw new Error('amount must be greater than zero')
+    if (!/^[A-Z]{3}$/.test(currency)) throw new Error('currency must be a three-letter ISO code')
+    const isValidDate = (value: string) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+      const parsed = new Date(`${value}T00:00:00.000Z`)
+      return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
+    }
+    if (!isValidDate(issueDate) || !isValidDate(dueDate) || dueDate < issueDate) {
+      throw new Error('issueDate and dueDate must be valid dates and dueDate cannot be before issueDate')
+    }
+
+    const [target] = await db.select({
+      deliverableId: projectDeliverables.id,
+      deliverableTitle: projectDeliverables.title,
+      status: projectDeliverables.status,
+      projectId: projects.id,
+      projectName: projects.name,
+      clientId: projects.clientId,
+      clientStatus: clients.status,
+      clientName: clients.name,
+      currency: sql<string | null>`${projects.metadata}->>'currency'`,
+    }).from(projectDeliverables)
+      .innerJoin(projects, and(
+        eq(projects.id, projectDeliverables.projectId),
+        eq(projects.workspaceId, projectDeliverables.workspaceId),
+      ))
+      .leftJoin(clients, and(
+        eq(clients.id, projects.clientId),
+        eq(clients.workspaceId, workspaceId),
+      ))
+      .where(and(
+        eq(projectDeliverables.id, deliverableId),
+        eq(projectDeliverables.workspaceId, workspaceId),
+      )).limit(1)
+    if (!target || target.status !== 'accepted') throw new Error('Only an accepted deliverable can be invoiced')
+    if (!target.clientId || !target.clientName || target.clientStatus !== 'active') {
+      throw new Error('The project must have an active client record before invoicing')
+    }
+    if (target.currency && /^[A-Z]{3}$/.test(target.currency) && currency !== target.currency) {
+      throw new Error(`Invoice currency must match the accepted quotation currency (${target.currency})`)
+    }
+
+    const [alreadyInvoiced] = await db.select({ id: financeInvoices.id }).from(financeInvoices).where(and(
+      eq(financeInvoices.workspaceId, workspaceId),
+      eq(financeInvoices.sourceDeliverableId, deliverableId),
+    )).limit(1)
+    if (alreadyInvoiced) throw new Error('This accepted deliverable already has an invoice')
+
+    const [invoice] = await db.insert(financeInvoices).values({
+      workspaceId,
+      clientId: target.clientId,
+      projectId: target.projectId,
+      sourceDeliverableId: target.deliverableId,
+      invoiceNumber,
+      issueDate,
+      dueDate,
+      subtotal: amount,
+      taxAmount: '0.00',
+      totalAmount: amount,
+      paidAmount: '0.00',
+      currency,
+      status: 'issued',
+      notes: JSON.stringify({
+        client: target.clientName,
+        project: target.projectName,
+        terms: 'Net 30',
+        sourceDeliverableId: target.deliverableId,
+        sourceDeliverableTitle: target.deliverableTitle,
+      }),
+      createdByUserId: userId,
+    }).returning()
+    await recordAudit(req, {
+      workspaceId,
+      action: 'invoice.created_from_accepted_deliverable',
+      entityType: 'invoice',
+      entityId: invoice.id,
+      after: { invoiceNumber, deliverableId, projectId: target.projectId, amount, currency },
+    })
+    return res.status(201).json(invoice)
+  } catch (error) {
+    handleRouteError(res, error)
+  }
+})
 // ============================================================
 // COMPANY PAYMENTS
 // ============================================================
@@ -1962,6 +2206,180 @@ router.get('/company/payments', async (req, res) => {
           desc(financePayments.createdAt),
         ),
     )
+  } catch (error) {
+    handleRouteError(res, error)
+  }
+})
+router.post('/company/invoices/:invoiceNumber/payments', async (req, res) => {
+  try {
+    const workspaceId = workspaceIdFromRequest(req)
+    const { userId } = await requireCompanyFinanceAccess(req, workspaceId)
+    const amount = money(req.body.amount, 'amount')
+    if (Number(amount) <= 0) throw new Error('amount must be greater than zero')
+
+    const paymentMethod = requiredText(req.body.paymentMethod, 'paymentMethod')
+    if (
+      paymentMethod !== 'credit_card'
+      && paymentMethod !== 'ach_debit'
+      && paymentMethod !== 'wire_transfer'
+    ) {
+      throw new Error('Invalid payment method')
+    }
+
+    const requestedAccountId = String(req.body.accountId || '').trim()
+    const paymentDate = req.body.paymentDate
+      ? requiredText(req.body.paymentDate, 'paymentDate')
+      : new Date().toISOString().slice(0, 10)
+    const parsedPaymentDate = new Date(`${paymentDate}T00:00:00.000Z`)
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(paymentDate)
+      || Number.isNaN(parsedPaymentDate.getTime())
+      || parsedPaymentDate.toISOString().slice(0, 10) !== paymentDate
+    ) {
+      throw new Error('paymentDate must be a valid YYYY-MM-DD date')
+    }
+
+    const result = await db.transaction(async (tx: any) => {
+      const [invoice] = await tx
+        .select()
+        .from(financeInvoices)
+        .where(
+          and(
+            eq(financeInvoices.workspaceId, workspaceId),
+            eq(financeInvoices.invoiceNumber, req.params.invoiceNumber),
+          ),
+        )
+        .limit(1)
+        .for('update')
+
+      if (!invoice) throw new Error('Invoice not found')
+      if (Number(invoice.paidAmount) > 0 || invoice.status === 'paid') {
+        throw new Error('This invoice already has a recorded payment')
+      }
+      if (Number(amount) !== Number(invoice.totalAmount)) {
+        throw new Error('Payment amount must match the full outstanding invoice balance')
+      }
+
+      const fees = calculateStripeFees({
+        invoiceAmount: Number(amount),
+        paymentMethod,
+      })
+      const [payment] = await tx
+        .insert(financePayments)
+        .values({
+          workspaceId,
+          invoiceId: invoice.id,
+          amount,
+          currency: invoice.currency,
+          paymentDate,
+          paymentMethod,
+          reference: invoice.invoiceNumber,
+          status: 'recorded',
+          recordedByUserId: userId,
+          notes: JSON.stringify({
+            stripeFee: fees.stripeFeeDeduction,
+            netSettlement: fees.netCashDeposited,
+          }),
+        })
+        .returning()
+
+      const [updatedInvoice] = await tx
+        .update(financeInvoices)
+        .set({
+          paidAmount: invoice.totalAmount,
+          status: 'paid',
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(financeInvoices.id, invoice.id),
+            eq(financeInvoices.workspaceId, workspaceId),
+          ),
+        )
+        .returning()
+
+      // Post the money received to the company ledger so the bank/cash balance reflects it.
+      // Explicit accountId wins; otherwise a company with exactly one account in the invoice currency uses it.
+      let targetAccount: any = null
+      if (requestedAccountId) {
+        const [account] = await tx
+          .select()
+          .from(companyFinanceAccounts)
+          .where(and(eq(companyFinanceAccounts.id, requestedAccountId), eq(companyFinanceAccounts.workspaceId, workspaceId)))
+          .limit(1)
+          .for('update')
+        if (!account) throw new Error('Company finance account not found')
+        if (account.currency !== invoice.currency) throw new Error(`Account currency ${account.currency} does not match the invoice currency ${invoice.currency}`)
+        targetAccount = account
+      } else {
+        const candidates = await tx
+          .select()
+          .from(companyFinanceAccounts)
+          .where(and(eq(companyFinanceAccounts.workspaceId, workspaceId), eq(companyFinanceAccounts.currency, invoice.currency)))
+          .limit(2)
+          .for('update')
+        if (candidates.length === 1) targetAccount = candidates[0]
+      }
+
+      let ledger: Record<string, unknown> = {
+        posted: false,
+        reason: 'No single company account in the invoice currency; pass accountId to post this payment to the ledger',
+      }
+      if (targetAccount) {
+        const fee = Number(fees.stripeFeeDeduction) || 0
+        await tx.insert(companyFinanceTransactions).values({
+          workspaceId,
+          accountId: targetAccount.id,
+          transactionType: 'income',
+          category: 'invoice_payment',
+          description: `Invoice payment - ${invoice.invoiceNumber}`,
+          amount,
+          transactionDate: paymentDate,
+          reference: invoice.invoiceNumber,
+          createdByUserId: userId,
+          status: 'posted',
+          metadata: { invoiceId: invoice.id, paymentId: payment.id, paymentMethod },
+        })
+        let balanceAfter = addMoney(targetAccount.currentBalance, amount)
+        if (fee > 0) {
+          await tx.insert(companyFinanceTransactions).values({
+            workspaceId,
+            accountId: targetAccount.id,
+            transactionType: 'adjustment',
+            category: 'payment_processing_fee',
+            description: `Processing fee - ${invoice.invoiceNumber}`,
+            amount: (-fee).toFixed(2),
+            transactionDate: paymentDate,
+            reference: invoice.invoiceNumber,
+            createdByUserId: userId,
+            status: 'posted',
+            metadata: { invoiceId: invoice.id, paymentId: payment.id, paymentMethod },
+          })
+          balanceAfter = addMoney(balanceAfter, (-fee).toFixed(2))
+        }
+        await tx
+          .update(companyFinanceAccounts)
+          .set({ currentBalance: balanceAfter })
+          .where(and(eq(companyFinanceAccounts.id, targetAccount.id), eq(companyFinanceAccounts.workspaceId, workspaceId)))
+        ledger = { posted: true, accountId: targetAccount.id, fee: fee.toFixed(2), netDeposited: addMoney(amount, (-fee).toFixed(2)), balanceAfter }
+      }
+
+      // Accrue the commission owed on this collected payment. It runs in a savepoint: if the commission side
+      // fails, the payment and ledger posting above still commit, and the payment appears in
+      // GET /api/commissions/unaccrued so a manager can accrue it later (accrual is idempotent).
+      let commission: { created: number; skipped: string | null } = { created: 0, skipped: null }
+      try {
+        const accrual = await tx.transaction(async (savepoint: any) => accrueCommissionForPayment(savepoint, workspaceId, payment.id))
+        commission = { created: accrual.created.length, skipped: accrual.skipped ?? null }
+      } catch (accrualError) {
+        console.error('[commissions] accrual failed for payment', payment.id, accrualError instanceof Error ? accrualError.message : accrualError)
+        commission = { created: 0, skipped: 'accrual_failed' }
+      }
+      return { invoice: updatedInvoice, payment, ledger, commission }
+    })
+
+    await recordAudit(req, { workspaceId, action: 'invoice.payment_recorded', entityType: 'invoice_payment', entityId: result.payment.id, after: { invoiceNumber: req.params.invoiceNumber, amount, paymentMethod, ledger: result.ledger } })
+    res.status(201).json(result)
   } catch (error) {
     handleRouteError(res, error)
   }

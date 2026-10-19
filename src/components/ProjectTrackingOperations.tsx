@@ -50,11 +50,23 @@ import { ResourceCapacityPlanningModule } from './ResourceCapacityPlanningModule
 import { NavTabId } from './Sidebar';
 import { OutsourcedProjectModal, type OutsourcedProjectAssignment } from './OutsourcedProjectModal';
 import { DeliveryPreviewModal } from './DeliveryPreviewModal';
+import { MonthPrecisionFilter, formatMonthKeyToLabel, formatMonthKeyToShort } from './common/MonthPrecisionFilter';
 
 interface ProjectTrackingOperationsProps {
   onOpenNewTakeoff?: () => void;
   onNavigateTab?: (tabId: NavTabId) => void;
   onOutsourcedAssignment?: (assignment: OutsourcedProjectAssignment) => void;
+}
+
+function getDateMonthKey(value?: string): string | null {
+  if (!value) return null;
+
+  const isoDate = value.match(/^(\d{4})-(0[1-9]|1[0-2])(?:-|$)/);
+  if (isoDate) return `${isoDate[1]}-${isoDate[2]}`;
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
 }
 
 // Utility helper to compute deadline urgency badge, colors, and countdown
@@ -147,20 +159,62 @@ export const ProjectTrackingOperations: React.FC<ProjectTrackingOperationsProps>
   const [projects, setProjects] = useState<ProjectTrackItem[]>(INITIAL_PROJECT_TRACKS);
   const [estimators, setEstimators] = useState<EstimatorWorkloadItem[]>(INITIAL_ESTIMATOR_WORKLOAD);
   const [archived, setArchived] = useState<ArchivedDeliverableItem[]>(INITIAL_ARCHIVED_DELIVERABLES);
+  const [outsourcedAssignments, setOutsourcedAssignments] = useState<OutsourcedProjectAssignment[]>([]);
 
   // Filters & Views
   const [filterTab, setFilterTab] = useState<
     'ALL' | 'OVERDUE' | 'DUE_48H' | 'THIS_WEEK' | 'TAKEOFF' | 'ARCHIVE' | 'AT_RISK'
   >('ALL');
+  const [selectedMonth, setSelectedMonth] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<'urgency' | 'due' | 'value' | 'progress' | 'hours' | 'title'>('urgency');
   const [viewMode, setViewMode] = useState<'grid' | 'ledger' | 'capacity'>('grid');
+
+  const availableMonths = useMemo(() => {
+    const set = new Set<string>();
+    projects.forEach((p) => {
+      const monthKey = getDateMonthKey(p.createdDate);
+      if (monthKey) set.add(monthKey);
+    });
+    archived.forEach((a) => {
+      const monthKey = getDateMonthKey(a.deliveredDate);
+      if (monthKey) set.add(monthKey);
+    });
+    outsourcedAssignments.forEach((assignment) => {
+      const monthKey = getDateMonthKey(assignment.startDate);
+      if (monthKey) set.add(monthKey);
+    });
+    return Array.from(set).sort().reverse();
+  }, [projects, archived, outsourcedAssignments]);
+
+  const monthFilteredProjects = useMemo(() => {
+    if (selectedMonth === 'all') return projects;
+    return projects.filter((project) => getDateMonthKey(project.createdDate) === selectedMonth);
+  }, [projects, selectedMonth]);
+
+  const monthFilteredArchived = useMemo(() => {
+    if (selectedMonth === 'all') return archived;
+    return archived.filter((item) => getDateMonthKey(item.deliveredDate) === selectedMonth);
+  }, [archived, selectedMonth]);
+
+  const monthFilteredOutsourcedAssignments = useMemo(() => {
+    if (selectedMonth === 'all') return outsourcedAssignments;
+    return outsourcedAssignments.filter(
+      (assignment) => getDateMonthKey(assignment.startDate) === selectedMonth,
+    );
+  }, [outsourcedAssignments, selectedMonth]);
+
+  const monthlyProjectMetrics = useMemo(() => {
+    const totalValue = monthFilteredProjects.reduce((acc, p) => acc + p.estimateValue, 0);
+    const activeCount = monthFilteredProjects.filter((p) => p.status !== 'DELIVERED').length;
+    const hoursBudgeted = monthFilteredProjects.reduce((acc, p) => acc + (p.budgetedHours || 0), 0);
+    return { totalValue, activeCount, deliveredCount: monthFilteredArchived.length, hoursBudgeted };
+  }, [monthFilteredProjects, monthFilteredArchived]);
 
   // Modals & Drawers
   const [inspectingProject, setInspectingProject] = useState<ProjectTrackItem | null>(null);
   const [isNewPackageModalOpen, setIsNewPackageModalOpen] = useState(false);
   const [isOutsourcedModalOpen, setIsOutsourcedModalOpen] = useState(false);
-  const [outsourcedAssignments, setOutsourcedAssignments] = useState<OutsourcedProjectAssignment[]>([]);
   const [escalateProject, setEscalateProject] = useState<ProjectTrackItem | null>(null);
 
   // Delivery Preview & Reversal State
@@ -180,7 +234,7 @@ export const ProjectTrackingOperations: React.FC<ProjectTrackingOperationsProps>
 
   // Urgency Counts
   const counts = useMemo(() => {
-    const active = projects.filter((p) => p.status !== 'DELIVERED');
+    const active = monthFilteredProjects.filter((p) => p.status !== 'DELIVERED');
     const overdue = active.filter((p) => (p.daysRemaining ?? 0) < 0).length;
     const due48h = active.filter((p) => {
       const d = p.daysRemaining ?? 99;
@@ -191,11 +245,11 @@ export const ProjectTrackingOperations: React.FC<ProjectTrackingOperationsProps>
       return d > 2 && d <= 7;
     }).length;
     return { overdue, due48h, thisWeek, totalActive: active.length };
-  }, [projects]);
+  }, [monthFilteredProjects]);
 
   // Filtered & Sorted Projects
   const filteredProjects = useMemo(() => {
-    let result = projects.filter((p) => {
+    let result = monthFilteredProjects.filter((p) => {
       // Tab filter
       if (filterTab === 'OVERDUE') {
         if (p.status === 'DELIVERED') return false;
@@ -502,11 +556,12 @@ export const ProjectTrackingOperations: React.FC<ProjectTrackingOperationsProps>
   const handleExportDeliveryReport = () => {
     const reportData = {
       generatedAt: new Date().toISOString(),
-      activeInFlightCount: projects.length,
-      totalActiveValue: projects.reduce((acc, p) => acc + p.estimateValue, 0),
-      deliveredCount: archived.length,
-      deliveredValue: archived.reduce((acc, a) => acc + a.contractValue, 0),
-      projects: projects.map((p) => ({
+      period: selectedMonth,
+      activeInFlightCount: monthlyProjectMetrics.activeCount,
+      totalActiveValue: monthlyProjectMetrics.totalValue,
+      deliveredCount: monthFilteredArchived.length,
+      deliveredValue: monthFilteredArchived.reduce((acc, item) => acc + item.contractValue, 0),
+      projects: monthFilteredProjects.map((p) => ({
         id: p.id,
         title: p.title,
         gc: p.gc,
@@ -516,6 +571,15 @@ export const ProjectTrackingOperations: React.FC<ProjectTrackingOperationsProps>
         targetDue: p.targetDue,
         status: p.statusLabel,
       })),
+      deliveredPackages: monthFilteredArchived.map((item) => ({
+        id: item.id,
+        packageCode: item.packageCode,
+        packageName: item.packageName,
+        gc: item.gc,
+        deliveredDate: item.deliveredDate,
+        contractValue: item.contractValue,
+        scopeSummary: item.scopeSummary,
+      })),
     };
 
     const blob = new Blob([JSON.stringify(reportData, null, 2)], {
@@ -524,7 +588,8 @@ export const ProjectTrackingOperations: React.FC<ProjectTrackingOperationsProps>
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `BidExact_Delivery_Operations_Report_${new Date().toISOString().slice(0, 10)}.json`;
+    const period = selectedMonth === 'all' ? 'AllTime' : selectedMonth;
+    a.download = `BidExact_Delivery_Operations_Report_${period}_${new Date().toISOString().slice(0, 10)}.json`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -572,6 +637,13 @@ export const ProjectTrackingOperations: React.FC<ProjectTrackingOperationsProps>
 
         {/* Top Header Buttons */}
         <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
+          <MonthPrecisionFilter
+            selectedMonth={selectedMonth}
+            onSelectMonth={setSelectedMonth}
+            availableMonths={availableMonths}
+            labelPrefix="Month"
+          />
+
           <button
             onClick={handleExportDeliveryReport}
             id="btn-export-delivery-report"
@@ -596,6 +668,56 @@ export const ProjectTrackingOperations: React.FC<ProjectTrackingOperationsProps>
         </div>
       </div>
 
+      {/* Month-Wise Pipeline & Delivery Operations Banner */}
+      <div className="bg-[#131b2e] border border-[#222a3d] rounded-lg p-4 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#222a3d] pb-2.5">
+          <div className="flex items-center gap-2">
+            <Calendar className="w-4 h-4 text-[#4edea3]" />
+            <span className="font-mono text-xs font-bold text-white uppercase tracking-wider">
+              {formatMonthKeyToLabel(selectedMonth)} — Project Pipeline &amp; Capacity
+            </span>
+            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#4edea3]/15 text-[#4edea3] font-bold">
+              {monthFilteredProjects.length} Projects Tracked
+            </span>
+          </div>
+          {selectedMonth !== 'all' && (
+            <button
+              onClick={() => setSelectedMonth('all')}
+              className="text-[11px] font-mono text-[#86948a] hover:text-[#4edea3] underline self-start sm:self-auto cursor-pointer"
+            >
+              Reset to All-Time View
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+          <div className="bg-[#0b1326] border border-[#222a3d] rounded-md p-3">
+            <div className="text-[10px] font-mono text-[#86948a] uppercase">Pipeline Value ({selectedMonth === 'all' ? 'All Time' : formatMonthKeyToShort(selectedMonth)})</div>
+            <div className="text-xl font-bold font-mono text-[#4edea3] mt-0.5">
+              ${monthlyProjectMetrics.totalValue.toLocaleString()}
+            </div>
+          </div>
+          <div className="bg-[#0b1326] border border-[#222a3d] rounded-md p-3">
+            <div className="text-[10px] font-mono text-[#86948a] uppercase">In-Flight Takeoffs</div>
+            <div className="text-xl font-bold font-mono text-white mt-0.5">
+              {monthlyProjectMetrics.activeCount} Active
+            </div>
+          </div>
+          <div className="bg-[#0b1326] border border-[#222a3d] rounded-md p-3">
+            <div className="text-[10px] font-mono text-[#86948a] uppercase">Delivered Packages</div>
+            <div className="text-xl font-bold font-mono text-[#adc6ff] mt-0.5">
+              {monthlyProjectMetrics.deliveredCount} Packages
+            </div>
+          </div>
+          <div className="bg-[#0b1326] border border-[#222a3d] rounded-md p-3">
+            <div className="text-[10px] font-mono text-[#86948a] uppercase">Estimator Hours Allocated</div>
+            <div className="text-xl font-bold font-mono text-[#ffd18a] mt-0.5">
+              {monthlyProjectMetrics.hoursBudgeted} hrs
+            </div>
+          </div>
+        </div>
+      </div>
+
       {/* KPI / Executive Metric Cards Bar (4 Cards) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Card 1: Active In-Flight */}
@@ -614,7 +736,7 @@ export const ProjectTrackingOperations: React.FC<ProjectTrackingOperationsProps>
           </div>
           <div className="flex items-baseline gap-2 mb-1">
             <span className="text-2xl font-bold font-mono text-white">
-              {projects.length} Active
+              {monthlyProjectMetrics.activeCount} Active
             </span>
             <span className="text-xs font-mono font-bold text-[#4edea3] flex items-center">
               ↑ 91.4%
@@ -782,7 +904,7 @@ export const ProjectTrackingOperations: React.FC<ProjectTrackingOperationsProps>
           >
             <span>Takeoff</span>
             <span className="font-mono text-[11px] px-1.5 py-0.2 bg-[#2d3449] text-[#dae2fd] rounded">
-              {projects.filter((p) => p.status === 'ACTIVE_TAKEOFF').length}
+              {monthFilteredProjects.filter((p) => p.status === 'ACTIVE_TAKEOFF').length}
             </span>
           </button>
 
@@ -797,7 +919,7 @@ export const ProjectTrackingOperations: React.FC<ProjectTrackingOperationsProps>
             <Flag className="w-3 h-3 text-[#ff7886]" />
             <span>At-Risk RFIs</span>
             <span className="font-mono text-[11px] px-1.5 py-0.2 bg-[#93000a]/30 text-[#ffb4ab] rounded font-bold">
-              {projects.filter((p) => p.status === 'CRITICAL_RFI_BLOCK').length}
+              {monthFilteredProjects.filter((p) => p.status === 'CRITICAL_RFI_BLOCK').length}
             </span>
           </button>
 
@@ -811,7 +933,7 @@ export const ProjectTrackingOperations: React.FC<ProjectTrackingOperationsProps>
           >
             <span>Delivered Archive</span>
             <span className="font-mono text-[11px] px-1.5 py-0.2 bg-[#2d3449] text-[#dae2fd] rounded">
-              {archived.length}
+              {monthFilteredArchived.length}
             </span>
           </button>
         </div>
@@ -888,15 +1010,19 @@ export const ProjectTrackingOperations: React.FC<ProjectTrackingOperationsProps>
       </div>
 
       {outsourcedAssignments.length > 0 && <div className="mb-5 rounded-lg border border-[#ffb356]/30 bg-[#171f33] p-4">
-        <div className="mb-3 flex items-center justify-between"><div><p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#ffb356]">External delivery assignments</p><h3 className="mt-1 text-sm font-semibold text-[#f3f5ff]">Projects supported by outsourced teams</h3></div><span className="rounded-full bg-[#ffb356]/15 px-2 py-1 font-mono text-[10px] text-[#ffd18a]">{outsourcedAssignments.length} active</span></div>
-        <div className="grid gap-3 lg:grid-cols-2">{outsourcedAssignments.map((assignment) => <div key={assignment.id} className="rounded-md border border-[#29334a] bg-[#10182a] p-3"><div className="flex items-start justify-between gap-3"><div><p className="text-sm font-semibold text-[#eef2ff]">{assignment.project}</p><p className="mt-1 text-xs text-[#9da9c5]">{assignment.provider} · {assignment.paymentModel}</p></div><span className="rounded border border-[#ffb356]/30 px-2 py-1 text-[10px] text-[#ffd18a]">{assignment.status}</span></div><p className="mt-3 line-clamp-2 text-xs text-[#b5c0d8]">{assignment.scope}</p><div className="mt-3 flex justify-between font-mono text-[10px] text-[#7785a5]"><span>{assignment.startDate} → {assignment.dueDate}</span><span className="text-[#4edea3]">${assignment.budget.toLocaleString()}</span></div></div>)}</div>
+        <div className="mb-3 flex items-center justify-between"><div><p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#ffb356]">External delivery assignments</p><h3 className="mt-1 text-sm font-semibold text-[#f3f5ff]">Projects supported by outsourced teams</h3></div><span className="rounded-full bg-[#ffb356]/15 px-2 py-1 font-mono text-[10px] text-[#ffd18a]">{monthFilteredOutsourcedAssignments.length} {selectedMonth === 'all' ? 'active' : `in ${formatMonthKeyToShort(selectedMonth)}`}</span></div>
+        {monthFilteredOutsourcedAssignments.length === 0 ? (
+          <p className="text-xs text-[#9da9c5]">No outsourced assignments started during this month.</p>
+        ) : (
+          <div className="grid gap-3 lg:grid-cols-2">{monthFilteredOutsourcedAssignments.map((assignment) => <div key={assignment.id} className="rounded-md border border-[#29334a] bg-[#10182a] p-3"><div className="flex items-start justify-between gap-3"><div><p className="text-sm font-semibold text-[#eef2ff]">{assignment.project}</p><p className="mt-1 text-xs text-[#9da9c5]">{assignment.provider} · {assignment.paymentModel}</p></div><span className="rounded border border-[#ffb356]/30 px-2 py-1 text-[10px] text-[#ffd18a]">{assignment.status}</span></div><p className="mt-3 line-clamp-2 text-xs text-[#b5c0d8]">{assignment.scope}</p><div className="mt-3 flex justify-between font-mono text-[10px] text-[#7785a5]"><span>{assignment.startDate} → {assignment.dueDate}</span><span className="text-[#4edea3]">${assignment.budget.toLocaleString()}</span></div></div>)}</div>
+        )}
       </div>}
 
       {/* Active Projects Bento / Grid / Capacity Planning Display */}
       {viewMode === 'capacity' ? (
         <div className="mb-4">
           <ResourceCapacityPlanningModule
-            projects={projects}
+            projects={monthFilteredProjects}
             estimators={estimators}
             onUpdateEstimators={(updated) => setEstimators(updated)}
             onInspectProject={(p) => setInspectingProject(p)}
@@ -1496,7 +1622,9 @@ export const ProjectTrackingOperations: React.FC<ProjectTrackingOperationsProps>
                   Archived Deliverables
                 </span>
                 <span className="font-mono text-[10px] text-[#86948a]">
-                  • {24 + archived.length - 4} Completed YTD
+                  • {selectedMonth === 'all'
+                    ? `${archived.length} total`
+                    : `${monthFilteredArchived.length} in ${formatMonthKeyToShort(selectedMonth)}`}
                 </span>
               </div>
               <h3 className="text-lg font-bold text-white tracking-tight">
@@ -1528,7 +1656,13 @@ export const ProjectTrackingOperations: React.FC<ProjectTrackingOperationsProps>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#222a3d]">
-              {archived.map((arch) => (
+              {monthFilteredArchived.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-8 px-4 text-center text-xs text-[#86948a]">
+                    No delivered packages for this period.
+                  </td>
+                </tr>
+              ) : monthFilteredArchived.map((arch) => (
                 <tr key={arch.id} className="hover:bg-[#171f33] transition-colors">
                   {/* Package Name & Code */}
                   <td className="py-3 px-4">

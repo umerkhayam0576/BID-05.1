@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Receipt,
   DollarSign,
@@ -27,11 +27,13 @@ import {
 import { FinancialRulesAuditorModal } from '../rules/FinancialRulesAuditorModal';
 import { SecretKeysIntegrationsPanel } from '../integrations/SecretKeysIntegrationsPanel';
 import { KeyRound } from 'lucide-react';
+import { MonthPrecisionFilter } from '../common/MonthPrecisionFilter';
 
 export interface InvoiceRecord {
   id: string;
   client: string;
   project: string;
+  currency?: string;
   issueDate: string;
   dueDate: string;
   amount: number;
@@ -42,6 +44,159 @@ export interface InvoiceRecord {
   netSettlement?: number;
   paidDate?: string;
   glJournalRef?: string;
+}
+
+interface PersistedInvoice {
+  id: string;
+  invoiceNumber: string;
+  issueDate: string;
+  dueDate: string | null;
+  subtotal: string | number;
+  totalAmount: string | number;
+  paidAmount: string | number;
+  currency: string;
+  status: string;
+  notes?: string | null;
+}
+
+interface PersistedPayment {
+  id: string;
+  invoiceId: string | null;
+  amount: string | number;
+  paymentDate: string;
+  paymentMethod: string | null;
+  notes?: string | null;
+}
+
+interface InvoiceableDeliverable {
+  id: string;
+  title: string;
+  projectId: string;
+  projectName: string;
+  clientId: string;
+  currency: string;
+}
+
+function isInvoiceableDeliverable(value: unknown): value is InvoiceableDeliverable {
+  if (!value || typeof value !== 'object') return false;
+  const row = value as Record<string, unknown>;
+  return typeof row.id === 'string'
+    && typeof row.title === 'string'
+    && typeof row.projectId === 'string'
+    && typeof row.projectName === 'string'
+    && typeof row.clientId === 'string'
+    && typeof row.currency === 'string';
+}
+
+function formatLocalDate(date: Date): string {
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, '0'),
+    String(date.getDate()).padStart(2, '0'),
+  ].join('-');
+}
+
+function formatCurrency(amount: number, currency = 'USD'): string {
+  try {
+    return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(amount);
+  } catch {
+    return `${currency} ${amount.toFixed(2)}`;
+  }
+}
+
+function summarizeCurrencyTotals(amounts: Array<{ amount: number; currency?: string }>): string {
+  const totals = new Map<string, number>();
+  for (const item of amounts) {
+    const currency = item.currency || 'USD';
+    totals.set(currency, (totals.get(currency) || 0) + item.amount);
+  }
+  return totals.size
+    ? Array.from(totals, ([currency, amount]) => formatCurrency(amount, currency)).join(' · ')
+    : formatCurrency(0);
+}
+
+function isPersistedInvoice(value: unknown): value is PersistedInvoice {
+  if (!value || typeof value !== 'object') return false;
+  const row = value as Record<string, unknown>;
+  return typeof row.id === 'string'
+    && typeof row.invoiceNumber === 'string'
+    && typeof row.issueDate === 'string'
+    && (typeof row.dueDate === 'string' || row.dueDate === null)
+    && (typeof row.subtotal === 'string' || typeof row.subtotal === 'number')
+    && (typeof row.totalAmount === 'string' || typeof row.totalAmount === 'number')
+    && (typeof row.paidAmount === 'string' || typeof row.paidAmount === 'number')
+    && typeof row.currency === 'string'
+    && typeof row.status === 'string'
+    && (typeof row.notes === 'string' || row.notes === null || row.notes === undefined);
+}
+
+function isPersistedPayment(value: unknown): value is PersistedPayment {
+  if (!value || typeof value !== 'object') return false;
+  const row = value as Record<string, unknown>;
+  return typeof row.id === 'string'
+    && (typeof row.invoiceId === 'string' || row.invoiceId === null)
+    && (typeof row.amount === 'string' || typeof row.amount === 'number')
+    && typeof row.paymentDate === 'string'
+    && (typeof row.paymentMethod === 'string' || row.paymentMethod === null)
+    && (typeof row.notes === 'string' || row.notes === null || row.notes === undefined);
+}
+
+function readInvoiceNotes(notes: string | null | undefined): { client?: string; project?: string; terms?: string } {
+  if (!notes) return {};
+  try {
+    const parsed: unknown = JSON.parse(notes);
+    if (!parsed || typeof parsed !== 'object') return {};
+    const fields = parsed as Record<string, unknown>;
+    return {
+      client: typeof fields.client === 'string' ? fields.client : undefined,
+      project: typeof fields.project === 'string' ? fields.project : undefined,
+      terms: typeof fields.terms === 'string' ? fields.terms : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
+function readPaymentNotes(notes: string | null | undefined): { stripeFee?: number; netSettlement?: number } {
+  if (!notes) return {};
+  try {
+    const parsed: unknown = JSON.parse(notes);
+    if (!parsed || typeof parsed !== 'object') return {};
+    const fields = parsed as Record<string, unknown>;
+    return {
+      stripeFee: typeof fields.stripeFee === 'number' ? fields.stripeFee : undefined,
+      netSettlement: typeof fields.netSettlement === 'number' ? fields.netSettlement : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
+function mapPersistedInvoice(row: PersistedInvoice, payment?: PersistedPayment): InvoiceRecord {
+  const notes = readInvoiceNotes(row.notes);
+  const paymentNotes = readPaymentNotes(payment?.notes);
+  const totalAmount = Number(row.totalAmount);
+  const isPaid = row.status.toLowerCase() === 'paid'
+    || (totalAmount > 0 && Number(row.paidAmount) >= totalAmount);
+  const isOverdue = !isPaid && Boolean(row.dueDate && row.dueDate < new Date().toISOString().slice(0, 10));
+  return {
+    id: row.invoiceNumber,
+    client: notes.client || 'Client not specified',
+    project: notes.project || '',
+    currency: row.currency,
+    issueDate: row.issueDate,
+    dueDate: row.dueDate || row.issueDate,
+    amount: Number(row.totalAmount || row.subtotal),
+    terms: notes.terms || 'Net 30',
+    status: isPaid ? 'Paid' : isOverdue ? 'Overdue' : 'Pending',
+    paymentMethod: payment?.paymentMethod === 'credit_card' || payment?.paymentMethod === 'ach_debit' || payment?.paymentMethod === 'wire_transfer'
+      ? payment.paymentMethod
+      : undefined,
+    paidDate: payment?.paymentDate,
+    stripeFee: paymentNotes.stripeFee,
+    netSettlement: paymentNotes.netSettlement,
+    glJournalRef: payment?.id ? `PAY-${payment.id.slice(0, 8).toUpperCase()}` : undefined,
+  };
 }
 
 const INITIAL_INVOICES: InvoiceRecord[] = [
@@ -108,14 +263,25 @@ const INITIAL_INVOICES: InvoiceRecord[] = [
 ];
 
 interface InvoicesArViewProps {
+  workspaceId: string | null;
   onRecordPaymentInflow?: (txn: CashTransaction) => void;
 }
 
 export const InvoicesArView: React.FC<InvoicesArViewProps> = ({
+  workspaceId,
   onRecordPaymentInflow,
 }) => {
   const [invoices, setInvoices] = useState<InvoiceRecord[]>(INITIAL_INVOICES);
+  const [isLoadingInvoices, setIsLoadingInvoices] = useState(false);
+  const [isSavingInvoice, setIsSavingInvoice] = useState(false);
+  const [isSavingDeliverableInvoice, setIsSavingDeliverableInvoice] = useState(false);
+  const [invoiceableDeliverables, setInvoiceableDeliverables] = useState<InvoiceableDeliverable[]>([]);
+  const [isSavingPayment, setIsSavingPayment] = useState(false);
+  const [ledgerAccounts, setLedgerAccounts] = useState<Array<{ id: string; name: string; currency: string }>>([]);
+  const [selectedAccountId, setSelectedAccountId] = useState('');
+  const [invoiceError, setInvoiceError] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
+  const [selectedMonth, setSelectedMonth] = useState('all');
   const [isRulesModalOpen, setIsRulesModalOpen] = useState(false);
   const [isKeysPanelOpen, setIsKeysPanelOpen] = useState(false);
 
@@ -131,17 +297,144 @@ export const InvoicesArView: React.FC<InvoicesArViewProps> = ({
   const [newClient, setNewClient] = useState('Turner Construction Company');
   const [newProject, setNewProject] = useState('');
   const [newAmount, setNewAmount] = useState<number>(45000);
+  const [isDeliverableInvoiceModalOpen, setIsDeliverableInvoiceModalOpen] = useState(false);
+  const [selectedDeliverableId, setSelectedDeliverableId] = useState('');
+  const [deliverableInvoiceAmount, setDeliverableInvoiceAmount] = useState('');
+  const [deliverableInvoiceNumber, setDeliverableInvoiceNumber] = useState('');
+  const [deliverableIssueDate, setDeliverableIssueDate] = useState(() => formatLocalDate(new Date()));
+  const [deliverableDueDate, setDeliverableDueDate] = useState(() => {
+    const dueDate = new Date();
+    dueDate.setDate(dueDate.getDate() + 30);
+    return formatLocalDate(dueDate);
+  });
+  const selectedDeliverable = invoiceableDeliverables.find((item) => item.id === selectedDeliverableId);
 
-  const totalOutstanding = invoices
-    .filter((inv) => inv.status === 'Pending')
-    .reduce((sum, inv) => sum + inv.amount, 0);
+  useEffect(() => {
+    let cancelled = false;
 
-  const paidInvoices = invoices.filter((inv) => inv.status === 'Paid');
-  const totalPaidGross = paidInvoices.reduce((sum, inv) => sum + inv.amount, 0);
-  const totalStripeFees = paidInvoices.reduce((sum, inv) => sum + (inv.stripeFee || 0), 0);
-  const totalNetCollected = paidInvoices.reduce((sum, inv) => sum + (inv.netSettlement || inv.amount), 0);
+    const loadInvoices = async () => {
+      if (!workspaceId) return;
+      setInvoices([]);
+      setIsLoadingInvoices(true);
+      setInvoiceError('');
+      try {
+        const query = `?workspaceId=${encodeURIComponent(workspaceId)}`;
+        const [invoiceResponse, paymentResponse, deliverableResponse] = await Promise.all([
+          fetch(`/api/finance/company/invoices${query}`, {
+            credentials: 'include',
+            headers: { Accept: 'application/json' },
+          }),
+          fetch(`/api/finance/company/payments${query}`, {
+            credentials: 'include',
+            headers: { Accept: 'application/json' },
+          }),
+          fetch(`/api/finance/company/invoiceable-deliverables${query}`, {
+            credentials: 'include',
+            headers: { Accept: 'application/json' },
+          }),
+        ]);
+        const [invoicePayload, paymentPayload, deliverablePayload]: [unknown, unknown, unknown] = await Promise.all([
+          invoiceResponse.json(),
+          paymentResponse.json(),
+          deliverableResponse.json(),
+        ]);
+        if (!invoiceResponse.ok) {
+          const message = invoicePayload && typeof invoicePayload === 'object' && 'error' in invoicePayload
+            ? String(invoicePayload.error)
+            : `Invoice request failed (${invoiceResponse.status}).`;
+          throw new Error(message);
+        }
+        if (!paymentResponse.ok) {
+          const message = paymentPayload && typeof paymentPayload === 'object' && 'error' in paymentPayload
+            ? String(paymentPayload.error)
+            : `Payment request failed (${paymentResponse.status}).`;
+          throw new Error(message);
+        }
+        if (!deliverableResponse.ok) {
+          const message = deliverablePayload && typeof deliverablePayload === 'object' && 'error' in deliverablePayload
+            ? String(deliverablePayload.error)
+            : `Accepted deliverables request failed (${deliverableResponse.status}).`;
+          throw new Error(message);
+        }
+        const deliverableRows = deliverablePayload && typeof deliverablePayload === 'object'
+          && 'deliverables' in deliverablePayload && Array.isArray(deliverablePayload.deliverables)
+          ? deliverablePayload.deliverables
+          : null;
+        if (!deliverableRows || !deliverableRows.every(isInvoiceableDeliverable)) {
+          throw new Error('The accepted deliverables response was not in the expected format.');
+        }
+        if (!Array.isArray(invoicePayload) || !invoicePayload.every(isPersistedInvoice)) {
+          throw new Error('The invoices response was not in the expected format.');
+        }
+        if (!Array.isArray(paymentPayload) || !paymentPayload.every(isPersistedPayment)) {
+          throw new Error('The payments response was not in the expected format.');
+        }
+        const latestPaymentByInvoice = new Map<string, PersistedPayment>();
+        for (const payment of paymentPayload) {
+          if (payment.invoiceId && !latestPaymentByInvoice.has(payment.invoiceId)) {
+            latestPaymentByInvoice.set(payment.invoiceId, payment);
+          }
+        }
+        if (!cancelled) {
+          setInvoiceableDeliverables(deliverableRows);
+          setInvoices(invoicePayload.map((invoice) =>
+            mapPersistedInvoice(invoice, latestPaymentByInvoice.get(invoice.id)),
+          ));
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setInvoiceError(error instanceof Error ? error.message : 'Unable to load saved invoices.');
+        }
+      } finally {
+        if (!cancelled) setIsLoadingInvoices(false);
+      }
+    };
 
-  const filtered = invoices.filter(
+    const loadAccounts = async () => {
+      if (!workspaceId) { setLedgerAccounts([]); return; }
+      try {
+        const response = await fetch(`/api/finance/company/accounts?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include', headers: { Accept: 'application/json' } });
+        const payload: unknown = await response.json();
+        const rows = Array.isArray(payload) ? payload : (payload && typeof payload === 'object' && 'accounts' in payload && Array.isArray(payload.accounts) ? payload.accounts : []);
+        if (!cancelled) {
+          setLedgerAccounts(rows
+            .filter((row): row is { id: string; name: string; currency: string } => !!row && typeof row === 'object' && typeof row.id === 'string' && typeof row.name === 'string')
+            .map((row) => ({ id: row.id, name: row.name, currency: typeof row.currency === 'string' ? row.currency : 'USD' })));
+        }
+      } catch {
+        if (!cancelled) setLedgerAccounts([]);
+      }
+    };
+
+    if (!workspaceId) setInvoiceableDeliverables([]);
+    void loadInvoices();
+    void loadAccounts();
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceId]);
+
+  const availableMonths = useMemo(
+    () => Array.from(new Set(invoices.map((invoice) => invoice.issueDate.slice(0, 7))))
+      .filter((monthKey) => /^\d{4}-(0[1-9]|1[0-2])$/.test(monthKey))
+      .sort()
+      .reverse(),
+    [invoices],
+  );
+  const monthInvoices = selectedMonth === 'all'
+    ? invoices
+    : invoices.filter((invoice) => invoice.issueDate.startsWith(selectedMonth));
+
+  const outstandingAmounts = monthInvoices
+    .filter((inv) => inv.status !== 'Paid')
+    .map((inv) => ({ amount: inv.amount, currency: inv.currency }));
+
+  const paidInvoices = monthInvoices.filter((inv) => inv.status === 'Paid');
+  const paidGrossAmounts = paidInvoices.map((inv) => ({ amount: inv.amount, currency: inv.currency }));
+  const stripeFeeAmounts = paidInvoices.map((inv) => ({ amount: inv.stripeFee || 0, currency: inv.currency }));
+  const netSettlementAmounts = paidInvoices.map((inv) => ({ amount: inv.netSettlement || inv.amount, currency: inv.currency }));
+
+  const filtered = monthInvoices.filter(
     (inv) =>
       inv.client.toLowerCase().includes(searchTerm.toLowerCase()) ||
       inv.project.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -156,31 +449,77 @@ export const InvoicesArView: React.FC<InvoicesArViewProps> = ({
       })
     : null;
 
-  const handleConfirmPayment = () => {
+  const handleConfirmPayment = async () => {
     if (!collectingInvoice || !modalFeeResult) return;
 
-    const todayStr = new Date().toISOString().split('T')[0];
-    const journalRef = `GL-2024-${Math.floor(8900 + Math.random() * 1000)}`;
+    const today = new Date();
+    const todayStr = [
+      today.getFullYear(),
+      String(today.getMonth() + 1).padStart(2, '0'),
+      String(today.getDate()).padStart(2, '0'),
+    ].join('-');
 
-    const updatedInvoices = invoices.map((inv) => {
-      if (inv.id === collectingInvoice.id) {
-        return {
-          ...inv,
-          status: 'Paid' as const,
-          paymentMethod: selectedMethod,
-          stripeFee: modalFeeResult.stripeFeeDeduction,
-          netSettlement: modalFeeResult.netCashDeposited,
-          paidDate: todayStr,
-          glJournalRef: journalRef,
-        };
+    let updatedInvoice: InvoiceRecord = {
+      ...collectingInvoice,
+      status: 'Paid',
+      paymentMethod: selectedMethod,
+      stripeFee: modalFeeResult.stripeFeeDeduction,
+      netSettlement: modalFeeResult.netCashDeposited,
+      paidDate: todayStr,
+      glJournalRef: `GL-${todayStr.replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`,
+    };
+
+    if (workspaceId) {
+      setInvoiceError('');
+      setIsSavingPayment(true);
+      try {
+        const response = await fetch(
+          `/api/finance/company/invoices/${encodeURIComponent(collectingInvoice.id)}/payments`,
+          {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({
+              workspaceId,
+              amount: collectingInvoice.amount,
+              paymentDate: todayStr,
+              paymentMethod: selectedMethod,
+              ...(selectedAccountId ? { accountId: selectedAccountId } : {}),
+            }),
+          },
+        );
+        const payload: unknown = await response.json();
+        if (!response.ok) {
+          const message = payload && typeof payload === 'object' && 'error' in payload
+            ? String(payload.error)
+            : `Payment save failed (${response.status}).`;
+          throw new Error(message);
+        }
+        if (
+          !payload
+          || typeof payload !== 'object'
+          || !('invoice' in payload)
+          || !('payment' in payload)
+          || !isPersistedInvoice(payload.invoice)
+          || !isPersistedPayment(payload.payment)
+        ) {
+          throw new Error('The saved payment response was not in the expected format.');
+        }
+        updatedInvoice = mapPersistedInvoice(payload.invoice, payload.payment);
+      } catch (error) {
+        setInvoiceError(error instanceof Error ? error.message : 'Unable to record the invoice payment.');
+        return;
+      } finally {
+        setIsSavingPayment(false);
       }
-      return inv;
-    });
+    }
 
-    setInvoices(updatedInvoices);
+    setInvoices((current) => current.map((invoice) =>
+      invoice.id === updatedInvoice.id ? updatedInvoice : invoice,
+    ));
 
-    // If caller provided callback, log cash inflow to company treasury
-    if (onRecordPaymentInflow) {
+    // Preserve the in-memory demo flow without claiming a saved workspace payment is reconciled.
+    if (onRecordPaymentInflow && !workspaceId) {
       const inflowTxn: CashTransaction = {
         id: `TXN-IN-${Math.floor(3000 + Math.random() * 7000)}`,
         date: todayStr,
@@ -202,25 +541,117 @@ export const InvoicesArView: React.FC<InvoicesArViewProps> = ({
     setCollectingInvoice(null);
   };
 
-  const handleCreateNewInvoice = (e: React.FormEvent) => {
+  const handleCreateNewInvoice = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newProject.trim() || newAmount <= 0) return;
 
-    const newInv: InvoiceRecord = {
-      id: `INV-2024-${109 + invoices.length}`,
-      client: newClient,
-      project: newProject.trim(),
-      issueDate: new Date().toISOString().split('T')[0],
-      dueDate: new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0],
-      amount: newAmount,
-      terms: 'Net 30',
-      status: 'Pending',
-    };
+    if (!workspaceId) {
+      setInvoiceError('Company workspace is not available. The invoice was not saved.');
+      return;
+    }
 
-    setInvoices([newInv, ...invoices]);
-    setIsNewInvoiceModalOpen(false);
-    setNewProject('');
-    setNewAmount(45000);
+    const issueDate = new Date();
+    const dueDate = new Date(issueDate.getFullYear(), issueDate.getMonth(), issueDate.getDate() + 30);
+    const asDateString = (date: Date) => [
+      date.getFullYear(),
+      String(date.getMonth() + 1).padStart(2, '0'),
+      String(date.getDate()).padStart(2, '0'),
+    ].join('-');
+    const invoiceNumber = `INV-${asDateString(issueDate).replace(/-/g, '')}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+
+    setInvoiceError('');
+    setIsSavingInvoice(true);
+    try {
+      const response = await fetch('/api/finance/company/invoices', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          workspaceId,
+          invoiceNumber,
+          client: newClient,
+          project: newProject.trim(),
+          issueDate: asDateString(issueDate),
+          dueDate: asDateString(dueDate),
+          amount: newAmount,
+          currency: 'USD',
+          terms: 'Net 30',
+        }),
+      });
+      const payload: unknown = await response.json();
+      if (!response.ok) {
+        const message = payload && typeof payload === 'object' && 'error' in payload
+          ? String(payload.error)
+          : `Invoice save failed (${response.status}).`;
+        throw new Error(message);
+      }
+      if (!isPersistedInvoice(payload)) {
+        throw new Error('The saved invoice response was not in the expected format.');
+      }
+
+      const savedInvoice = mapPersistedInvoice(payload);
+      setInvoices((current) => [savedInvoice, ...current.filter((invoice) => invoice.id !== savedInvoice.id)]);
+      setIsNewInvoiceModalOpen(false);
+      setNewProject('');
+      setNewAmount(45000);
+    } catch (error) {
+      setInvoiceError(error instanceof Error ? error.message : 'Unable to save the invoice.');
+    } finally {
+      setIsSavingInvoice(false);
+    }
+  };
+
+  const handleCreateDeliverableInvoice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const deliverable = invoiceableDeliverables.find((item) => item.id === selectedDeliverableId);
+    if (!workspaceId || !deliverable) {
+      setInvoiceError('Select an accepted deliverable before creating the invoice.');
+      return;
+    }
+    if (!deliverableInvoiceNumber.trim() || !deliverableInvoiceAmount || Number(deliverableInvoiceAmount) <= 0) {
+      setInvoiceError('Enter an invoice number and a positive invoice amount.');
+      return;
+    }
+
+    setInvoiceError('');
+    setIsSavingDeliverableInvoice(true);
+    try {
+      const response = await fetch('/api/finance/company/invoices/from-deliverable', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          workspaceId,
+          deliverableId: deliverable.id,
+          invoiceNumber: deliverableInvoiceNumber.trim(),
+          issueDate: deliverableIssueDate,
+          dueDate: deliverableDueDate,
+          amount: deliverableInvoiceAmount,
+          currency: deliverable.currency,
+        }),
+      });
+      const payload: unknown = await response.json();
+      if (!response.ok) {
+        const message = payload && typeof payload === 'object' && 'error' in payload
+          ? String(payload.error)
+          : `Invoice save failed (${response.status}).`;
+        throw new Error(message);
+      }
+      if (!isPersistedInvoice(payload)) {
+        throw new Error('The saved invoice response was not in the expected format.');
+      }
+      const savedInvoice = mapPersistedInvoice(payload);
+      setInvoices((current) => [savedInvoice, ...current.filter((invoice) => invoice.id !== savedInvoice.id)]);
+      setInvoiceableDeliverables((current) => current.filter((item) => item.id !== deliverable.id));
+      setIsDeliverableInvoiceModalOpen(false);
+      setSelectedDeliverableId('');
+      setDeliverableInvoiceAmount('');
+      setDeliverableInvoiceNumber('');
+    } catch (error) {
+      setInvoiceError(error instanceof Error ? error.message : 'Unable to invoice the accepted deliverable.');
+    } finally {
+      setIsSavingDeliverableInvoice(false);
+    }
   };
 
   return (
@@ -243,6 +674,12 @@ export const InvoicesArView: React.FC<InvoicesArViewProps> = ({
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
+          <MonthPrecisionFilter
+            selectedMonth={selectedMonth}
+            onSelectMonth={setSelectedMonth}
+            availableMonths={availableMonths}
+            labelPrefix="Issue month"
+          />
           <button
             onClick={() => setIsKeysPanelOpen((prev) => !prev)}
             className={`h-9 px-3.5 border rounded-md text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm ${
@@ -263,7 +700,7 @@ export const InvoicesArView: React.FC<InvoicesArViewProps> = ({
           </button>
           <button
             onClick={() => {
-              const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(invoices, null, 2));
+              const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(monthInvoices, null, 2));
               const downloadAnchor = document.createElement('a');
               downloadAnchor.setAttribute("href", dataStr);
               downloadAnchor.setAttribute("download", "bid_exact_invoices_ar.json");
@@ -277,14 +714,43 @@ export const InvoicesArView: React.FC<InvoicesArViewProps> = ({
             <span>Export AR Matrix</span>
           </button>
           <button
+            onClick={() => {
+              setInvoiceError('');
+              setSelectedDeliverableId(invoiceableDeliverables[0]?.id || '');
+              setIsDeliverableInvoiceModalOpen(true);
+            }}
+            disabled={!workspaceId || invoiceableDeliverables.length === 0}
+            title={invoiceableDeliverables.length === 0
+              ? 'No accepted, unbilled deliverables are available.'
+              : undefined}
+            className="h-9 px-3.5 bg-[#171f33] hover:bg-[#222a3d] border border-[#4edea3]/40 rounded-md text-xs font-mono text-[#4edea3] font-medium flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span>Invoice Accepted Deliverable</span>
+          </button>
+          <button
             onClick={() => setIsNewInvoiceModalOpen(true)}
-            className="h-9 px-4 bg-[#4edea3] hover:bg-[#40cf95] active:scale-[0.98] text-[#003824] rounded-md text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+            disabled={!workspaceId}
+            title={!workspaceId ? 'A company workspace is required to save invoices.' : undefined}
+            className="h-9 px-4 bg-[#4edea3] hover:bg-[#40cf95] active:scale-[0.98] text-[#003824] rounded-md text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Plus className="w-4 h-4 stroke-[2.5]" />
             <span>+ Issue New Progress Invoice</span>
           </button>
         </div>
       </div>
+
+      {invoiceError && (
+        <div role="alert" className="flex items-start gap-2 rounded-md border border-[#ffb4ab]/30 bg-[#ffb4ab]/10 px-3 py-2 text-xs text-[#ffb4ab]">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{invoiceError}</span>
+        </div>
+      )}
+      {!workspaceId && (
+        <div role="status" className="rounded-md border border-[#adc6ff]/25 bg-[#adc6ff]/10 px-3 py-2 text-xs text-[#adc6ff]">
+          No company workspace is connected. The displayed invoices are sample data; loading and saving company invoices requires an active workspace.
+        </div>
+      )}
 
       {/* Secret Keys Direct Portal Panel */}
       {isKeysPanelOpen && (
@@ -300,7 +766,7 @@ export const InvoicesArView: React.FC<InvoicesArViewProps> = ({
             Total Outstanding (AR)
           </div>
           <div className="text-2xl font-bold font-mono text-[#adc6ff]">
-            ${totalOutstanding.toLocaleString()}
+            {summarizeCurrencyTotals(outstandingAmounts)}
           </div>
           <div className="text-[11px] text-[#86948a] mt-2">
             Pending general contractor collection
@@ -312,7 +778,7 @@ export const InvoicesArView: React.FC<InvoicesArViewProps> = ({
             Gross Billed (Collected)
           </div>
           <div className="text-2xl font-bold font-mono text-white">
-            ${totalPaidGross.toLocaleString()}
+            {summarizeCurrencyTotals(paidGrossAmounts)}
           </div>
           <div className="text-[11px] text-[#4edea3] mt-2">
             100% on-time settlement rate
@@ -324,7 +790,7 @@ export const InvoicesArView: React.FC<InvoicesArViewProps> = ({
             Stripe & Merchant Fees
           </div>
           <div className="text-2xl font-bold font-mono text-[#ffb4ab]">
-            ${totalStripeFees.toFixed(2)}
+            {summarizeCurrencyTotals(stripeFeeAmounts)}
           </div>
           <div className="text-[11px] text-[#86948a] mt-2">
             Deducted prior to bank settlement
@@ -336,7 +802,7 @@ export const InvoicesArView: React.FC<InvoicesArViewProps> = ({
             Net Cash Deposited
           </div>
           <div className="text-2xl font-bold font-mono text-[#4edea3]">
-            ${totalNetCollected.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            {summarizeCurrencyTotals(netSettlementAmounts)}
           </div>
           <div className="text-[11px] text-[#86948a] mt-2">
             Reconciled in Operating Checking ••8921
@@ -358,7 +824,7 @@ export const InvoicesArView: React.FC<InvoicesArViewProps> = ({
             />
           </div>
           <div className="text-xs font-mono text-[#86948a]">
-            Showing {filtered.length} Invoices
+            {isLoadingInvoices ? 'Loading saved invoices…' : `Showing ${filtered.length} of ${monthInvoices.length} Invoices`}
           </div>
         </div>
 
@@ -387,11 +853,11 @@ export const InvoicesArView: React.FC<InvoicesArViewProps> = ({
                   <td className="p-3 text-[#86948a]">{inv.issueDate}</td>
                   <td className="p-3 text-white">{inv.dueDate}</td>
                   <td className="p-3 text-right font-bold text-white">
-                    ${inv.amount.toLocaleString()}
+                    {formatCurrency(inv.amount, inv.currency)}
                   </td>
                   <td className="p-3 text-right font-mono">
                     {inv.status === 'Paid' ? (
-                      <span className="text-[#ffb4ab]">-${(inv.stripeFee || 0).toFixed(2)}</span>
+                      <span className="text-[#ffb4ab]">-{formatCurrency(inv.stripeFee || 0, inv.currency)}</span>
                     ) : (
                       <span className="text-[#86948a]">—</span>
                     )}
@@ -399,7 +865,7 @@ export const InvoicesArView: React.FC<InvoicesArViewProps> = ({
                   <td className="p-3 text-right font-mono font-bold">
                     {inv.status === 'Paid' ? (
                       <span className="text-[#4edea3]">
-                        ${(inv.netSettlement || inv.amount).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                        {formatCurrency(inv.netSettlement || inv.amount, inv.currency)}
                       </span>
                     ) : (
                       <span className="text-[#86948a]">—</span>
@@ -417,7 +883,7 @@ export const InvoicesArView: React.FC<InvoicesArViewProps> = ({
                     </span>
                   </td>
                   <td className="p-3 text-center">
-                    {inv.status === 'Pending' ? (
+                    {inv.status !== 'Paid' ? (
                       <button
                         onClick={() => {
                           setCollectingInvoice(inv);
@@ -434,12 +900,19 @@ export const InvoicesArView: React.FC<InvoicesArViewProps> = ({
                         className="px-2 py-1 text-[#86948a] hover:text-white rounded hover:bg-[#222a3d] text-[11px] font-mono transition-colors cursor-pointer flex items-center gap-1 mx-auto"
                       >
                         <FileText className="w-3 h-3" />
-                        <span>GL Receipt</span>
+                        <span>Payment Receipt</span>
                       </button>
                     )}
                   </td>
                 </tr>
               ))}
+              {filtered.length === 0 && (
+                <tr>
+                  <td colSpan={10} className="p-8 text-center text-xs text-[#86948a]">
+                    {isLoadingInvoices ? 'Loading saved invoices…' : 'No invoices match this issue month and search.'}
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
@@ -517,20 +990,39 @@ export const InvoicesArView: React.FC<InvoicesArViewProps> = ({
                 </div>
               </div>
 
+              {workspaceId && ledgerAccounts.length > 1 && (
+                <label className="block text-[10px] uppercase tracking-wider text-[#86948a]">
+                  Deposit into account
+                  <select
+                    value={selectedAccountId}
+                    onChange={(event) => setSelectedAccountId(event.target.value)}
+                    className="mt-1 w-full rounded border border-[#222a3d] bg-[#0b1326] px-2 py-2 text-xs text-white"
+                  >
+                    <option value="">Do not post to the ledger</option>
+                    {ledgerAccounts.map((account) => (
+                      <option key={account.id} value={account.id}>{account.name} ({account.currency})</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {workspaceId && ledgerAccounts.length === 1 && (
+                <p className="text-[10px] text-[#86948a]">This payment will be posted to {ledgerAccounts[0].name}.</p>
+              )}
+
               {/* Fee Breakdown Card */}
               <div className="p-3.5 bg-[#0b1326] border border-[#222a3d] rounded space-y-2 font-mono">
                 <div className="flex justify-between font-sans">
                   <span className="text-[#86948a]">Invoice Gross:</span>
-                  <span className="text-white font-bold">${collectingInvoice.amount.toLocaleString()}</span>
+                  <span className="text-white font-bold">{formatCurrency(collectingInvoice.amount, collectingInvoice.currency)}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-[#86948a]">Stripe Processing Fee:</span>
-                  <span className="text-[#ffb4ab] font-bold">-${modalFeeResult.stripeFeeDeduction.toFixed(2)}</span>
+                  <span className="text-[#ffb4ab] font-bold">-{formatCurrency(modalFeeResult.stripeFeeDeduction, collectingInvoice.currency)}</span>
                 </div>
                 <div className="flex justify-between border-t border-[#222a3d] pt-1.5 font-sans">
                   <span className="text-[#4edea3] font-bold">Net Deposit Settlement:</span>
                   <span className="text-[#4edea3] font-bold font-mono text-sm">
-                    ${modalFeeResult.netCashDeposited.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                    {formatCurrency(modalFeeResult.netCashDeposited, collectingInvoice.currency)}
                   </span>
                 </div>
               </div>
@@ -542,34 +1034,36 @@ export const InvoicesArView: React.FC<InvoicesArViewProps> = ({
                 </div>
                 <div className="flex justify-between text-[#dae2fd]">
                   <span>DR: 1010 Operating Cash (Net)</span>
-                  <span>+${modalFeeResult.netCashDeposited.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                  <span>+{formatCurrency(modalFeeResult.netCashDeposited, collectingInvoice.currency)}</span>
                 </div>
                 {modalFeeResult.stripeFeeDeduction > 0 && (
                   <div className="flex justify-between text-[#ffb4ab]">
                     <span>DR: 5040 Merchant Processing Expense</span>
-                    <span>+${modalFeeResult.stripeFeeDeduction.toFixed(2)}</span>
+                    <span>+{formatCurrency(modalFeeResult.stripeFeeDeduction, collectingInvoice.currency)}</span>
                   </div>
                 )}
                 <div className="flex justify-between text-[#86948a] border-t border-[#222a3d] pt-1">
                   <span>CR: 1100 Accounts Receivable</span>
-                  <span>-${collectingInvoice.amount.toLocaleString()}</span>
+                  <span>-{formatCurrency(collectingInvoice.amount, collectingInvoice.currency)}</span>
                 </div>
               </div>
 
               <div className="pt-2 flex justify-end gap-2.5">
                 <button
                   type="button"
+                  disabled={isSavingPayment}
                   onClick={() => setCollectingInvoice(null)}
-                  className="px-3 py-1.5 rounded text-[#86948a] hover:text-white"
+                  className="px-3 py-1.5 rounded text-[#86948a] hover:text-white disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
+                  disabled={isSavingPayment}
                   onClick={handleConfirmPayment}
-                  className="px-4 py-1.5 bg-[#4edea3] hover:bg-[#40cf95] text-[#003824] rounded font-semibold cursor-pointer shadow-sm"
+                  className="px-4 py-1.5 bg-[#4edea3] hover:bg-[#40cf95] text-[#003824] rounded font-semibold cursor-pointer shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  Confirm & Deposit Settlement
+                  {isSavingPayment ? 'Recording…' : 'Record Payment'}
                 </button>
               </div>
             </div>
@@ -622,22 +1116,22 @@ export const InvoicesArView: React.FC<InvoicesArViewProps> = ({
               <div className="p-3 bg-[#0b1326] border border-[#222a3d] rounded space-y-2 font-mono">
                 <div className="flex justify-between">
                   <span className="text-[#86948a]">Gross Invoice Total:</span>
-                  <span className="text-white font-bold">${viewingReceiptInvoice.amount.toLocaleString()}</span>
+                  <span className="text-white font-bold">{formatCurrency(viewingReceiptInvoice.amount, viewingReceiptInvoice.currency)}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-[#86948a]">Processing Fee Deducted:</span>
-                  <span className="text-[#ffb4ab]">-${(viewingReceiptInvoice.stripeFee || 0).toFixed(2)}</span>
+                  <span className="text-[#ffb4ab]">-{formatCurrency(viewingReceiptInvoice.stripeFee || 0, viewingReceiptInvoice.currency)}</span>
                 </div>
                 <div className="flex justify-between border-t border-[#222a3d] pt-1.5 font-sans">
                   <span className="text-[#4edea3] font-bold">Net Deposited into Treasury:</span>
                   <span className="text-[#4edea3] font-bold font-mono text-sm">
-                    ${(viewingReceiptInvoice.netSettlement || viewingReceiptInvoice.amount).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                    {formatCurrency(viewingReceiptInvoice.netSettlement || viewingReceiptInvoice.amount, viewingReceiptInvoice.currency)}
                   </span>
                 </div>
               </div>
 
               <div className="p-3 bg-[#4edea3]/5 border border-[#4edea3]/20 rounded text-[11px] text-[#dae2fd]">
-                Verified against Chase Operating Checking ••8921. Reconciled under GAAP Revenue Recognition ASC 606.
+                This records the invoice payment and estimated processing fee in the workspace. Bank settlement and reconciliation must be verified separately.
               </div>
 
               <div className="pt-2 flex items-center justify-between border-t border-[#222a3d]">
@@ -728,6 +1222,7 @@ export const InvoicesArView: React.FC<InvoicesArViewProps> = ({
               <div className="pt-2 flex justify-end gap-2.5">
                 <button
                   type="button"
+                  disabled={isSavingInvoice}
                   onClick={() => setIsNewInvoiceModalOpen(false)}
                   className="px-3 py-1.5 rounded text-[#86948a] hover:text-white"
                 >
@@ -735,9 +1230,121 @@ export const InvoicesArView: React.FC<InvoicesArViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 bg-[#4edea3] hover:bg-[#40cf95] text-[#003824] rounded font-semibold cursor-pointer"
+                  disabled={isSavingInvoice || !workspaceId}
+                  className="px-4 py-1.5 bg-[#4edea3] hover:bg-[#40cf95] text-[#003824] rounded font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  Generate Invoice
+                  {isSavingInvoice ? 'Saving…' : 'Save Invoice'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {isDeliverableInvoiceModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-[#131b2e] border border-[#222a3d] rounded-xl w-full max-w-md shadow-2xl overflow-hidden">
+            <div className="p-4 border-b border-[#222a3d] flex items-center justify-between bg-[#0b1326]">
+              <div className="flex items-center gap-2">
+                <div className="p-1.5 rounded bg-[#4edea3]/10 text-[#4edea3]">
+                  <FileText className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-white">Invoice Accepted Deliverable</h3>
+                  <p className="text-[11px] text-[#86948a]">Enter the amount to bill for this deliverable</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsDeliverableInvoiceModalOpen(false)}
+                className="p-1 rounded hover:bg-[#222a3d] text-[#86948a] hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateDeliverableInvoice} className="p-5 space-y-4 text-xs">
+              <div>
+                <label className="text-[11px] text-[#86948a] block mb-1">Accepted Deliverable</label>
+                <select
+                  required
+                  value={selectedDeliverableId}
+                  onChange={(event) => setSelectedDeliverableId(event.target.value)}
+                  className="w-full px-3 py-2 bg-[#0b1326] border border-[#222a3d] rounded text-white"
+                >
+                  {invoiceableDeliverables.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.projectName} — {item.title}
+                    </option>
+                  ))}
+                </select>
+                {selectedDeliverable && (
+                  <p className="mt-1 text-[11px] text-[#86948a]">
+                    Invoice currency: {selectedDeliverable.currency}
+                  </p>
+                )}
+              </div>
+              <div>
+                <label className="text-[11px] text-[#86948a] block mb-1">Invoice Number</label>
+                <input
+                  required
+                  value={deliverableInvoiceNumber}
+                  onChange={(event) => setDeliverableInvoiceNumber(event.target.value)}
+                  maxLength={80}
+                  className="w-full px-3 py-2 bg-[#0b1326] border border-[#222a3d] rounded font-mono text-white"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[11px] text-[#86948a] block mb-1">Issue Date</label>
+                  <input
+                    required
+                    type="date"
+                    value={deliverableIssueDate}
+                    onChange={(event) => setDeliverableIssueDate(event.target.value)}
+                    className="w-full px-3 py-2 bg-[#0b1326] border border-[#222a3d] rounded text-white"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] text-[#86948a] block mb-1">Due Date</label>
+                  <input
+                    required
+                    type="date"
+                    value={deliverableDueDate}
+                    onChange={(event) => setDeliverableDueDate(event.target.value)}
+                    className="w-full px-3 py-2 bg-[#0b1326] border border-[#222a3d] rounded text-white"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="text-[11px] text-[#86948a] block mb-1">
+                  Amount ({selectedDeliverable?.currency || '—'})
+                </label>
+                <input
+                  required
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  value={deliverableInvoiceAmount}
+                  onChange={(event) => setDeliverableInvoiceAmount(event.target.value)}
+                  className="w-full px-3 py-2 bg-[#0b1326] border border-[#222a3d] rounded font-mono text-white"
+                />
+              </div>
+              <div className="pt-2 flex justify-end gap-2.5">
+                <button
+                  type="button"
+                  disabled={isSavingDeliverableInvoice}
+                  onClick={() => setIsDeliverableInvoiceModalOpen(false)}
+                  className="px-3 py-1.5 rounded text-[#86948a] hover:text-white"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingDeliverableInvoice || !selectedDeliverableId}
+                  className="px-4 py-1.5 bg-[#4edea3] hover:bg-[#40cf95] text-[#003824] rounded font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {isSavingDeliverableInvoice ? 'Saving…' : 'Create Invoice'}
                 </button>
               </div>
             </form>
@@ -753,4 +1360,3 @@ export const InvoicesArView: React.FC<InvoicesArViewProps> = ({
     </div>
   );
 };
-

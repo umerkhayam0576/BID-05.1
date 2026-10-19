@@ -11,7 +11,7 @@ const initialLeads: Lead[] = [
 
 const stageStyles: Record<string, string> = { New: 'bg-[#7db2ff]/10 text-[#9bc3ff]', Discovery: 'bg-[#c084fc]/10 text-[#d8aaff]', Qualified: 'bg-[#f0b44d]/10 text-[#f5c76e]', Proposal: 'bg-[#4edea3]/10 text-[#6ee7b7]', Won: 'bg-[#4edea3]/20 text-[#8ff0bf]' }
 
-export function SalesEmployeePortal() {
+export function SalesEmployeePortal({ readOnlyPreview = false }: { readOnlyPreview?: boolean }) {
   const [leads, setLeads] = useState(initialLeads)
   const [showRegistration, setShowRegistration] = useState(false)
   const [notice, setNotice] = useState('')
@@ -25,7 +25,7 @@ export function SalesEmployeePortal() {
     setShowRegistration(false)
     setNotice('Client lead registered and assigned to you.')
   }
-  return <div className="min-h-full bg-[#080d18] text-[#dae2fd]">
+  return <fieldset disabled={readOnlyPreview} className="min-w-0 border-0 p-0"><div className="min-h-full bg-[#080d18] text-[#dae2fd]">
     <div className="mx-auto max-w-[1400px] space-y-6 p-4 md:p-7">
       <header className="flex flex-col gap-4 border-b border-[#222a3d] pb-5 lg:flex-row lg:items-end lg:justify-between">
         <div><p className="text-[10px] font-mono uppercase tracking-[0.24em] text-[#4edea3]">Sales operations / employee portal</p><h1 className="mt-2 text-2xl font-semibold text-white">Good morning, Maya.</h1><p className="mt-1 text-sm text-[#86948a]">Own your leads, protect your follow-ups, and keep leadership aligned.</p></div>
@@ -39,7 +39,7 @@ export function SalesEmployeePortal() {
       </div>
       {showRegistration && <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#020611]/80 p-4" role="dialog" aria-modal="true"><form onSubmit={(event) => { event.preventDefault(); submitLead() }} className="w-full max-w-xl rounded-2xl border border-[#2b3851] bg-[#0d1728] p-5"><div className="flex items-start justify-between"><div><p className="text-[10px] font-mono uppercase tracking-widest text-[#4edea3]">Sales CRM</p><h2 className="mt-1 text-lg font-semibold text-white">Register a new client lead</h2></div><button type="button" onClick={() => setShowRegistration(false)} aria-label="Close client registration"><X className="h-4 w-4 text-[#86948a]" /></button></div><div className="mt-5 grid gap-3 sm:grid-cols-2">{[['company', 'Company name'], ['client', 'Client name'], ['value', 'Estimated opportunity value']].map(([key, label]) => <label key={key} className="text-xs text-[#bbcabf]">{label}<input required={key !== 'value'} value={form[key as keyof typeof form]} onChange={(event) => setForm((current) => ({ ...current, [key]: event.target.value }))} className="mt-1.5 w-full rounded-lg border border-[#2b3851] bg-[#131b2e] px-3 py-2 text-xs text-white placeholder:text-[#667085]" placeholder={label} /></label>)}<label className="text-xs text-[#bbcabf] sm:col-span-2">What does the company do?<textarea value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} className="mt-1.5 min-h-20 w-full rounded-lg border border-[#2b3851] bg-[#131b2e] px-3 py-2 text-xs text-white" /></label><label className="text-xs text-[#bbcabf] sm:col-span-2">Scope of work / opportunity<textarea required value={form.scope} onChange={(event) => setForm((current) => ({ ...current, scope: event.target.value }))} className="mt-1.5 min-h-20 w-full rounded-lg border border-[#2b3851] bg-[#131b2e] px-3 py-2 text-xs text-white" /></label></div><button type="submit" className="mt-5 inline-flex items-center gap-2 rounded-lg bg-[#4edea3] px-4 py-2 text-xs font-bold text-[#07101f]"><Plus className="h-3.5 w-3.5" />Save client lead</button></form></div>}
     </div>
-  </div>
+  </div></fieldset>
 }
 
 export default SalesEmployeePortal

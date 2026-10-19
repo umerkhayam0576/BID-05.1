@@ -19,19 +19,65 @@ const defaultPermissionCatalog = [
   { code: 'payouts.manage', name: 'Manage Payouts', module: 'Payouts', description: 'Create and approve payouts.' },
   { code: 'payroll.view', name: 'View Payroll', module: 'Payroll', description: 'View payroll information and pay history.' },
   { code: 'payroll.manage', name: 'Manage Payroll', module: 'Payroll', description: 'Manage payroll entries and compensation records.' },
+  { code: 'hr.employees.view', name: 'View HR Employee Records', module: 'HR', description: 'View non-sensitive employee profiles and employment records.' },
+  { code: 'hr.employees.manage', name: 'Manage HR Employee Records', module: 'HR', description: 'Create and update employee profiles and employment records.' },
+  { code: 'hr.salary.view', name: 'View Compensation', module: 'HR', description: 'View employee compensation and salary history.' },
+  { code: 'hr.salary.manage', name: 'Manage Compensation', module: 'HR', description: 'Create and update employee compensation records.' },
+  { code: 'hr.payroll.view', name: 'View HR Payroll', module: 'HR', description: 'View HR payroll runs and payroll records.' },
+  { code: 'hr.payroll.manage', name: 'Manage HR Payroll', module: 'HR', description: 'Prepare and manage HR payroll runs.' },
+  { code: 'hr.attendance.view', name: 'View HR Attendance', module: 'HR', description: 'View employee attendance and time records.' },
+  { code: 'hr.attendance.manage', name: 'Manage HR Attendance', module: 'HR', description: 'Manage attendance records, schedules, and corrections.' },
+  { code: 'hr.attendance.self_view', name: 'View Own Attendance', module: 'HR', description: 'View the signed-in employee’s own attendance records.' },
+  { code: 'hr.attendance.self_manage', name: 'Record Own Attendance', module: 'HR', description: 'Clock in and out for the signed-in employee.' },
+  { code: 'hr.leave.view', name: 'View HR Leave', module: 'HR', description: 'View leave requests and balances.' },
+  { code: 'hr.leave.manage', name: 'Manage HR Leave', module: 'HR', description: 'Manage leave policies, balances, and approvals.' },
+  { code: 'hr.leave.self_view', name: 'View Own Leave', module: 'HR', description: 'View the signed-in employee’s own leave requests.' },
+  { code: 'hr.leave.self_manage', name: 'Request Own Leave', module: 'HR', description: 'Submit leave requests for the signed-in employee.' },
+  { code: 'hr.bank_details.view', name: 'View Employee Bank Details', module: 'HR', description: 'View protected employee payment details.' },
+  { code: 'hr.bank_details.manage', name: 'Manage Employee Bank Details', module: 'HR', description: 'Create and update protected employee payment details.' },
   { code: 'employees.manage', name: 'Manage Employees', module: 'People', description: 'Manage employee records and assignments.' },
   { code: 'employees.view', name: 'View Employees', module: 'People', description: 'View employee profiles and assignments.' },
   { code: 'reports.view', name: 'View Reports', module: 'Reports', description: 'Access reports and analytics tiles.' },
   { code: 'sales.manage', name: 'Manage Sales', module: 'Sales', description: 'Manage sales opportunities and pipeline activity.' },
   { code: 'sales.view', name: 'View Sales', module: 'Sales', description: 'View sales pipeline and activity.' },
+  { code: 'sales.quotes.approve', name: 'Approve Sales Quotations', module: 'Sales', description: 'Approve quotations before they can be sent to a client.' },
+  { code: 'sales.calls.view_all', name: 'View All Sales Calls', module: 'Sales', description: 'View every salesperson call history and call recordings.' },
+  { code: 'sales.leads.assign', name: 'Assign and Merge Sales Leads', module: 'Sales', description: 'Reassign lead ownership and merge duplicate leads.' },
+  { code: 'commissions.view', name: 'View All Commissions', module: 'Commissions', description: 'View every commission and the commission policies. Everyone can always see their own.' },
+  { code: 'commissions.manage', name: 'Manage Commission Policies', module: 'Commissions', description: 'Create commission policies, resolve client attribution, reverse or dispute commissions.' },
+  { code: 'commissions.approve', name: 'Approve Commissions', module: 'Commissions', description: 'Approve estimated commissions and mark them payable.' },
+  { code: 'commissions.pay', name: 'Pay Commissions', module: 'Commissions', description: 'Record that an approved commission was paid out.' },
+  { code: 'projects.override', name: 'Configure and Override Project Start Rules', module: 'Projects', description: 'Set the project start rule and working calendar, and approve a project start that does not meet the rule.' },
+  { code: 'integrations.manage', name: 'Manage Integrations', module: 'Access Control', description: 'Connect, configure and disable external providers such as telephony.' },
   { code: 'roles.manage', name: 'Manage Roles', module: 'Access Control', description: 'Create and update workspace roles and permissions.' },
   { code: 'portal.preview', name: 'Preview Portal', module: 'Access Control', description: 'Preview a role-based portal without granting real access.' },
   { code: 'security.audit', name: 'Audit Security', module: 'Access Control', description: 'Review access and authorization changes for the workspace.' },
 ] as const
 
+export const DEFAULT_ROLE_PERMISSION_CODES: Record<string, string[]> = {
+  OWNER: ['dashboard.view', 'people.manage', 'people.view', 'clients.manage', 'clients.view', 'projects.view', 'projects.manage', 'services.view', 'services.manage', 'finance.view', 'finance.manage', 'expenses.view', 'expenses.manage', 'payouts.view', 'payouts.manage', 'payroll.view', 'payroll.manage', 'hr.employees.view', 'hr.employees.manage', 'hr.salary.view', 'hr.salary.manage', 'hr.payroll.view', 'hr.payroll.manage', 'hr.attendance.view', 'hr.attendance.manage', 'hr.attendance.self_view', 'hr.attendance.self_manage', 'hr.leave.view', 'hr.leave.manage', 'hr.leave.self_view', 'hr.leave.self_manage', 'hr.bank_details.view', 'hr.bank_details.manage', 'employees.manage', 'employees.view', 'reports.view', 'sales.manage', 'sales.view', 'sales.quotes.approve', 'sales.calls.view_all', 'sales.leads.assign', 'projects.override', 'commissions.view', 'commissions.manage', 'commissions.approve', 'commissions.pay', 'integrations.manage', 'roles.manage', 'portal.preview', 'security.audit'],
+  ADMIN: ['dashboard.view', 'people.manage', 'people.view', 'clients.manage', 'clients.view', 'projects.view', 'projects.manage', 'services.view', 'services.manage', 'finance.view', 'finance.manage', 'expenses.view', 'expenses.manage', 'payouts.manage', 'payouts.view', 'payroll.view', 'payroll.manage', 'hr.employees.view', 'hr.employees.manage', 'hr.salary.view', 'hr.salary.manage', 'hr.payroll.view', 'hr.payroll.manage', 'hr.attendance.view', 'hr.attendance.manage', 'hr.attendance.self_view', 'hr.attendance.self_manage', 'hr.leave.view', 'hr.leave.manage', 'hr.leave.self_view', 'hr.leave.self_manage', 'hr.bank_details.view', 'hr.bank_details.manage', 'employees.manage', 'employees.view', 'reports.view', 'sales.manage', 'sales.view', 'sales.quotes.approve', 'sales.calls.view_all', 'sales.leads.assign', 'projects.override', 'commissions.view', 'commissions.manage', 'commissions.approve', 'commissions.pay', 'integrations.manage', 'roles.manage', 'portal.preview', 'security.audit'],
+  SALES: ['clients.manage', 'clients.view', 'dashboard.view', 'projects.view', 'reports.view', 'sales.manage', 'sales.view'],
+  EMPLOYEE: ['dashboard.view', 'expenses.view', 'projects.view', 'services.view', 'hr.attendance.self_view', 'hr.attendance.self_manage', 'hr.leave.self_view', 'hr.leave.self_manage'],
+  FINANCE: ['dashboard.view', 'expenses.manage', 'expenses.view', 'finance.manage', 'finance.view', 'payouts.manage', 'payouts.view', 'payroll.manage', 'payroll.view', 'hr.employees.view', 'hr.salary.view', 'hr.salary.manage', 'hr.payroll.view', 'hr.payroll.manage', 'hr.bank_details.view', 'hr.bank_details.manage', 'hr.attendance.self_view', 'hr.attendance.self_manage', 'hr.leave.self_view', 'hr.leave.self_manage', 'reports.view', 'commissions.view', 'commissions.pay'],
+  HR: ['dashboard.view', 'employees.manage', 'employees.view', 'hr.employees.view', 'hr.employees.manage', 'hr.attendance.view', 'hr.attendance.manage', 'hr.attendance.self_view', 'hr.attendance.self_manage', 'hr.leave.view', 'hr.leave.manage', 'hr.leave.self_view', 'hr.leave.self_manage', 'reports.view'],
+  CLIENT: ['dashboard.view', 'projects.view', 'services.view'],
+};
+
+const defaultRoles = [
+  { name: 'Owner', code: 'OWNER' },
+  { name: 'Admin', code: 'ADMIN' },
+  { name: 'Sales', code: 'SALES' },
+  { name: 'Employee', code: 'EMPLOYEE' },
+  { name: 'Finance', code: 'FINANCE' },
+  { name: 'HR', code: 'HR' },
+  { name: 'Client', code: 'CLIENT' },
+];
+
 async function ensureWorkspacePermissionCatalog(tx: any) {
   const existingRows = await tx.select({ id: permissions.id, code: permissions.code }).from(permissions)
   const existingCodes = new Set(existingRows.map((permission: any) => permission.code))
+  const newlyCreatedCodes = new Set<string>()
 
   for (const permission of defaultPermissionCatalog) {
     if (!existingCodes.has(permission.code)) {
@@ -40,16 +86,20 @@ async function ensureWorkspacePermissionCatalog(tx: any) {
         code: permission.code,
         module: permission.module,
         description: permission.description,
-      }).returning({ id: permissions.id, code: permissions.code })
+      }).onConflictDoNothing().returning({ id: permissions.id, code: permissions.code })
 
       if (inserted) {
         existingCodes.add(inserted.code)
+        newlyCreatedCodes.add(inserted.code)
       }
     }
   }
 
   const refreshedRows = await tx.select({ id: permissions.id, code: permissions.code }).from(permissions)
-  return new Map(refreshedRows.map((permission: any) => [permission.code, permission.id]))
+  return {
+    permissionByCode: new Map(refreshedRows.map((permission: any) => [permission.code, permission.id])),
+    newlyCreatedCodes,
+  }
 }
 
 export async function initializeWorkspaceRbac(tx: any, workspaceId: string, ownerUserId?: string) {
@@ -71,16 +121,6 @@ export async function initializeWorkspaceRbac(tx: any, workspaceId: string, owne
     }).onConflictDoNothing();
   }
 
-  const defaultRoles = [
-    { name: 'Owner', code: 'OWNER' },
-    { name: 'Admin', code: 'ADMIN' },
-    { name: 'Sales', code: 'SALES' },
-    { name: 'Employee', code: 'EMPLOYEE' },
-    { name: 'Finance', code: 'FINANCE' },
-    { name: 'HR', code: 'HR' },
-    { name: 'Client', code: 'CLIENT' },
-  ];
-
   const newlyCreatedRoleCodes = new Set<string>();
 
   for (const role of defaultRoles) {
@@ -98,25 +138,15 @@ export async function initializeWorkspaceRbac(tx: any, workspaceId: string, owne
     }
   }
 
-  const permissionByCode = await ensureWorkspacePermissionCatalog(tx);
+  const { permissionByCode, newlyCreatedCodes } = await ensureWorkspacePermissionCatalog(tx);
 
-  const permissionCodesByRole: Record<string, string[]> = {
-    OWNER: ['dashboard.view', 'people.manage', 'people.view', 'clients.manage', 'clients.view', 'projects.view', 'projects.manage', 'services.view', 'services.manage', 'finance.view', 'finance.manage', 'expenses.view', 'expenses.manage', 'payouts.view', 'payouts.manage', 'payroll.view', 'payroll.manage', 'employees.manage', 'employees.view', 'reports.view', 'sales.manage', 'sales.view', 'roles.manage', 'portal.preview', 'security.audit'],
-    ADMIN: ['dashboard.view', 'people.manage', 'people.view', 'clients.manage', 'clients.view', 'projects.view', 'projects.manage', 'services.view', 'services.manage', 'finance.view', 'finance.manage', 'expenses.view', 'expenses.manage', 'payouts.view', 'payouts.manage', 'payroll.view', 'payroll.manage', 'employees.manage', 'employees.view', 'reports.view', 'sales.manage', 'sales.view', 'roles.manage', 'portal.preview', 'security.audit'],
-    SALES: ['clients.manage', 'clients.view', 'dashboard.view', 'projects.view', 'reports.view', 'sales.manage', 'sales.view'],
-    EMPLOYEE: ['dashboard.view', 'expenses.view', 'projects.view', 'services.view'],
-    FINANCE: ['dashboard.view', 'expenses.manage', 'expenses.view', 'finance.manage', 'finance.view', 'payouts.manage', 'payouts.view', 'payroll.manage', 'payroll.view', 'reports.view'],
-    HR: ['dashboard.view', 'employees.manage', 'employees.view', 'payroll.manage', 'payroll.view', 'reports.view'],
-    CLIENT: ['dashboard.view', 'projects.view', 'services.view'],
-  };
-
-  for (const [roleCode, permissionCodes] of Object.entries(permissionCodesByRole)) {
+  for (const [roleCode, permissionCodes] of Object.entries(DEFAULT_ROLE_PERMISSION_CODES)) {
     const roleRows = await tx.select({ id: roles.id }).from(roles).where(and(eq(roles.workspaceId, workspaceId), eq(roles.code, roleCode)));
     const role = roleRows[0];
     if (!role) throw new Error(`RBAC role ${roleCode} was not created`);
 
-    if (newlyCreatedRoleCodes.has(roleCode)) {
-      for (const permissionCode of permissionCodes) {
+    for (const permissionCode of permissionCodes) {
+      if (newlyCreatedRoleCodes.has(roleCode) || newlyCreatedCodes.has(permissionCode)) {
         const permissionId = permissionByCode.get(permissionCode);
         if (!permissionId) throw new Error(`RBAC permission ${permissionCode} is missing`);
         await tx.insert(rolePermissions).values({
@@ -137,7 +167,46 @@ export async function initializeWorkspaceRbac(tx: any, workspaceId: string, owne
   }
 }
 
-async function syncMembershipToRbac(tx: any, workspaceId: string, userId: string, membershipRole: string) {
+export async function restoreWorkspaceRbacDefaults(tx: any, workspaceId: string) {
+  const { permissionByCode } = await ensureWorkspacePermissionCatalog(tx);
+
+  for (const roleDefinition of defaultRoles) {
+    const [existingRole] = await tx.select({ id: roles.id }).from(roles).where(and(
+      eq(roles.workspaceId, workspaceId),
+      eq(roles.code, roleDefinition.code),
+    )).limit(1);
+    const role = existingRole
+      ? (await tx.update(roles).set({
+          name: roleDefinition.name,
+          scope: 'workspace',
+          isSystemRole: true,
+          status: 'active',
+        }).where(eq(roles.id, existingRole.id)).returning({ id: roles.id }))[0]
+      : (await tx.insert(roles).values({
+          workspaceId,
+          name: roleDefinition.name,
+          code: roleDefinition.code,
+          scope: 'workspace',
+          isSystemRole: true,
+          status: 'active',
+        }).returning({ id: roles.id }))[0];
+
+    if (!role) throw new Error(`Unable to restore default role ${roleDefinition.code}`);
+    await tx.delete(rolePermissions).where(eq(rolePermissions.roleId, role.id));
+
+    const permissionIds = DEFAULT_ROLE_PERMISSION_CODES[roleDefinition.code]
+      .map((permissionCode) => {
+        const permissionId = permissionByCode.get(permissionCode);
+        if (!permissionId) throw new Error(`RBAC permission ${permissionCode} is missing`);
+        return { roleId: role.id, permissionId };
+      });
+    if (permissionIds.length > 0) {
+      await tx.insert(rolePermissions).values(permissionIds).onConflictDoNothing();
+    }
+  }
+}
+
+export async function syncMembershipToRbac(tx: any, workspaceId: string, userId: string, membershipRole: string) {
   const roleCodeByMembership: Record<string, string> = {
     owner: 'OWNER',
     admin: 'ADMIN',

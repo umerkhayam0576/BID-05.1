@@ -225,7 +225,7 @@ digitalSignature?: string; // e.g. "s/ Umer Khayam" or Drawn signature data URL
 digitalSignatureTimestamp?: string;
 approvalNotes?: string;
 denialReason?: string;
-disbursementAccount?: string; // e.g. "Chase Operating â€¢â€¢8491"
+disbursementAccount?: string; // e.g. "Chase Operating ••8491"
 purpose?: string;
   // Automated Overdue Notification Tracking
   lastOverdueAlertSent?: string; // ISO date of last notification

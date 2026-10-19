@@ -94,6 +94,7 @@ export interface GovernanceChangeRequest {
 export type WealthNavTabId =
   | 'personal-financial-overview'
   | 'multi-company-portfolio'
+  | 'group-command-center'
   | 'ownership-and-cap-tables'
   | 'profit-share-and-attributions'
   | 'distribution-ledger'
