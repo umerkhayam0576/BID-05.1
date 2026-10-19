@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
@@ -56,6 +56,9 @@ export async function startTestDatabase(): Promise<TestDatabase> {
     const { apply, warnings } = await pushSchema(allTables(), drizzle(client))
     if (warnings.length > 0) console.warn('[testdb] schema warnings:', warnings.join('; '))
     await apply()
+    // Triggers cannot be expressed in the Drizzle schema, so they are applied from their own file (same as a real installation).
+    await client.query(readFileSync(path.resolve(process.cwd(), 'database/audit_immutability.sql'), 'utf8'))
+    await client.query(readFileSync(path.resolve(process.cwd(), 'database/ledger_integrity.sql'), 'utf8'))
   } finally {
     await client.end()
   }

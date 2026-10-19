@@ -7,7 +7,7 @@ import { initializeWorkspaceRbac, restoreWorkspaceRbacDefaults } from '../auth/w
 import { getAuthenticatedUserId, getMembership, requireWorkspaceMembership, requireWorkspaceRole } from '../auth/middleware'
 import { hashSessionToken, normalizeEmail } from '../auth/service'
 import { resolveAuthorizationContext, assertPermission } from '../auth/authorization'
-import { recordAudit } from '../audit/auditLog'
+import { recordAudit, verifyAuditChain } from '../audit/auditLog'
 import { attendanceRecords, auditLogs, clients, departments, employeeCompensation, employees, hrAttendance, hrLeaveRequests, hrPayrollItems, hrPayrollRuns, memberships, notifications, projects, projectAccess, reminders, salesActivities, salesLeads, workspaceInvitations, users, roles, permissions, rolePermissions, userRoles } from '../db/app-schema'
 
 export const workspaceRoutes = Router()
@@ -1986,6 +1986,9 @@ workspaceRoutes.get('/audit-logs', async (req, res) => {
     if (typeof req.query.action === 'string' && req.query.action.trim()) conditions.push(eq(auditLogs.action, req.query.action.trim()))
     if (typeof req.query.entityType === 'string' && req.query.entityType.trim()) conditions.push(eq(auditLogs.entityType, req.query.entityType.trim()))
     if (typeof req.query.before === 'string' && !Number.isNaN(new Date(req.query.before).getTime())) conditions.push(lt(auditLogs.createdAt, new Date(req.query.before)))
+    if (typeof req.query.source === 'string' && ['human', 'automation', 'admin'].includes(req.query.source)) conditions.push(eq(auditLogs.source, req.query.source))
+    if (typeof req.query.correlationId === 'string' && req.query.correlationId.trim()) conditions.push(eq(auditLogs.correlationId, req.query.correlationId.trim()))
+    if (typeof req.query.actorUserId === 'string' && req.query.actorUserId.trim()) conditions.push(eq(auditLogs.actorUserId, req.query.actorUserId.trim()))
 
     const rows = await db.select({
       id: auditLogs.id,
@@ -1997,6 +2000,11 @@ workspaceRoutes.get('/audit-logs', async (req, res) => {
       beforeData: auditLogs.beforeData,
       afterData: auditLogs.afterData,
       createdAt: auditLogs.createdAt,
+      sequence: auditLogs.sequence,
+      actorRole: auditLogs.actorRole,
+      correlationId: auditLogs.correlationId,
+      source: auditLogs.source,
+      reason: auditLogs.reason,
     }).from(auditLogs)
       .leftJoin(users, sql`${users.id}::text = ${auditLogs.actorUserId}`)
       .where(and(...conditions))
@@ -2008,6 +2016,21 @@ workspaceRoutes.get('/audit-logs', async (req, res) => {
     return res.json({ logs: page, nextBefore: hasMore ? page[page.length - 1].createdAt : null })
   } catch (error: any) {
     return res.status(authzErrorStatus(error)).json({ error: error?.message || 'Failed to fetch audit logs' })
+  }
+})
+
+// Re-computes the company's audit hash chain. Anyone who can read the log can check that it has not been altered.
+workspaceRoutes.get('/audit-logs/verify', async (req, res) => {
+  try {
+    const workspaceId = typeof req.query.workspaceId === 'string' ? req.query.workspaceId.trim() : ''
+    if (!workspaceId) return res.status(400).json({ error: 'workspaceId is required' })
+    const context = await resolveAuthorizationContext(req, workspaceId)
+    assertPermission(context, 'security.audit')
+    const report = await verifyAuditChain(workspaceId)
+    await recordAudit(req, { workspaceId, action: 'audit.chain_verified', entityType: 'audit_log', after: { ok: report.ok, checked: report.checked } })
+    return res.json(report)
+  } catch (error: any) {
+    return res.status(authzErrorStatus(error)).json({ error: error?.message || 'Failed to verify the audit log' })
   }
 })
 

@@ -22,6 +22,10 @@ export async function initializeDatabase(connectionString: string, schemaFile = 
       for (const statement of sql.split('--> statement-breakpoint')) {
         if (statement.trim()) await client.query(statement)
       }
+      // The audit log refuses changes and deletions at the database level.
+      await client.query(readFileSync(path.resolve(path.dirname(schemaFile), 'audit_immutability.sql'), 'utf8'))
+      // The ledger must balance and can never be edited.
+      await client.query(readFileSync(path.resolve(path.dirname(schemaFile), 'ledger_integrity.sql'), 'utf8'))
       await client.query('COMMIT')
     } catch (error) {
       await client.query('ROLLBACK')

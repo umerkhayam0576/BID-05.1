@@ -36,6 +36,9 @@ export function InvitationOnboarding({
   const [country, setCountry] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  // A partner invitation is never accepted automatically: a signed-in person chooses to accept or decline.
+  const [signedIn, setSignedIn] = useState<AuthUser | null>(null);
+  const [declined, setDeclined] = useState(false);
 
   const acceptInvitation = async (user: AuthUser, invitationToAccept = invitation) => {
     if (!invitationToAccept) {
@@ -85,6 +88,7 @@ export function InvitationOnboarding({
         if (sessionResponse.ok) {
           const sessionData = await sessionResponse.json();
           setCheckingSession(false);
+          if (preview.invitation.kind === 'entity') { setSignedIn(sessionData.user); return; }
           await acceptInvitation(sessionData.user, preview.invitation);
           return;
         }
@@ -161,6 +165,48 @@ export function InvitationOnboarding({
   }
 
   const expires = new Date(invitation.expiresAt).toLocaleDateString();
+
+  const decline = async () => {
+    setSubmitting(true);
+    setError('');
+    try {
+      const response = await fetch(`/api/entities/invitations/${encodeURIComponent(token)}/decline`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify({}) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) { setError(data.error || 'Could not decline the invitation.'); return; }
+      setDeclined(true);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (declined) {
+    return (
+      <div className="min-h-screen bg-[#0b1326] text-[#dae2fd] flex items-center justify-center p-6">
+        <div className="w-full max-w-md rounded-xl border border-[#2d3449] bg-[#131b2e] p-6">
+          <h1 className="text-2xl font-bold text-white">Invitation declined</h1>
+          <p className="mt-3 text-sm text-[#86948a]">{invitation.companyName} has been told. You can close this page.</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (signedIn && invitation.kind === 'entity') {
+    return (
+      <div className="min-h-screen bg-[#0b1326] text-[#dae2fd] flex items-center justify-center p-6">
+        <div className="w-full max-w-lg rounded-xl border border-[#2d3449] bg-[#131b2e] p-6 shadow-xl">
+          <div className="text-[10px] font-mono tracking-[0.2em] text-[#4edea3]">SECURE INVITATION</div>
+          <h1 className="mt-2 text-2xl font-bold text-white">Join {invitation.companyName}</h1>
+          <p className="mt-2 text-sm text-[#86948a]">You were invited as a <span className="font-semibold text-white">{invitation.role}</span> at {invitation.email}. This invitation expires {expires}.</p>
+          <p className="mt-2 text-xs text-[#86948a]">Joining gives you access to the company. Any ownership or profit share is decided separately and only after the existing partners approve it.</p>
+          {error && <div className="mt-4 rounded-md border border-[#ff7886]/30 bg-[#ff7886]/10 px-3 py-2 text-xs text-[#ff9aa5]">{error}</div>}
+          <div className="mt-5 flex gap-3">
+            <button type="button" disabled={submitting} onClick={() => { setSubmitting(true); void acceptInvitation(signedIn).finally(() => setSubmitting(false)); }} className="flex-1 rounded-md bg-[#4edea3] px-4 py-2.5 font-semibold text-[#003824] disabled:opacity-60">Accept invitation</button>
+            <button type="button" disabled={submitting} onClick={() => void decline()} className="flex-1 rounded-md border border-[#2d3449] px-4 py-2.5 font-semibold text-white disabled:opacity-60">Decline</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#0b1326] text-[#dae2fd] flex items-center justify-center p-6">

@@ -1,9 +1,10 @@
 import { and, eq, inArray, ne } from 'drizzle-orm'
 import { db } from '../db'
-import { deliveryEvents, jobs, memberships, notifications, projectAccess, users, workspaceInvitations, workspaces } from '../db/app-schema'
+import { deliveryEvents, entityInvitations, jobs, memberships, notifications, projectAccess, users, workspaceInvitations, workspaces } from '../db/app-schema'
 import { BlockedError, enqueue, registerHandler } from './queue'
 import { emailConfigured, isDeliverableAddress, sendEmail } from './email'
 import { decryptSecret } from '../telephony/crypto'
+import { runExecution } from '../approvals/engine'
 
 /**
  * Job handlers.
@@ -92,6 +93,38 @@ export function registerJobHandlers() {
     await scrub()
   })
 
+  // Partner invitation. Same rules as the client one: the link is carried encrypted and erased once sent; no password is ever emailed.
+  registerHandler('partner_invitation_email', async (job) => {
+    const payload = job.payload as { invitationId?: string; tokenEnc?: string }
+    if (!job.workspaceId || !payload.invitationId) throw Object.assign(new Error('An invitation job needs a workspace and an invitation'), { fatal: true })
+    const scrub = () => db.update(jobs).set({ payload: { invitationId: payload.invitationId } }).where(eq(jobs.id, job.id))
+    const [invitation] = await db.select().from(entityInvitations).where(and(eq(entityInvitations.id, payload.invitationId), eq(entityInvitations.workspaceId, job.workspaceId))).limit(1)
+    if (!invitation || invitation.status !== 'pending' || invitation.expiresAt.getTime() <= Date.now() || !payload.tokenEnc) { await scrub(); return }
+    if (!emailConfigured()) throw new BlockedError('Email is not configured on the server (SMTP_HOST and SMTP_FROM)')
+    const base = (process.env.APP_URL || '').replace(/\/+$/, '')
+    if (!base) throw new BlockedError('APP_URL is not configured, so the invitation link cannot be built')
+    if (!isDeliverableAddress(invitation.email)) throw new BlockedError('The invitation address is not valid')
+    const [company] = await db.select({ name: workspaces.name }).from(workspaces).where(eq(workspaces.id, job.workspaceId)).limit(1)
+    const [inviter] = await db.select({ name: users.displayName }).from(users).where(eq(users.id, invitation.invitedByUserId)).limit(1)
+    const token = decryptSecret(payload.tokenEnc)
+    await sendEmail({
+      to: invitation.email,
+      subject: `${inviter?.name ?? 'Someone'} invited you to join ${company?.name ?? 'a company'}`,
+      text: [
+        'Hello,',
+        '',
+        `${inviter?.name ?? 'Someone'} has invited you to join ${company?.name ?? 'a company'} as a ${invitation.role}.`,
+        invitation.message ? `\nMessage: ${invitation.message}\n` : '',
+        `Review and respond here: ${base}/?invite=${encodeURIComponent(token)}`,
+        '',
+        `Use this email address (${invitation.email}) when you sign in. The link works once and expires on ${invitation.expiresAt.toISOString().slice(0, 10)}.`,
+        'Joining gives you access to the company. Any ownership or profit share is decided separately and only after the existing partners approve it.',
+        'We never send passwords by email. If you were not expecting this, you can ignore this message.',
+      ].join('\n'),
+    })
+    await scrub()
+  })
+
   // Messages to CLIENT contacts (delivery notices, reminders). Only active client members who still have access to the project
   // receive anything. An email never carries a file, a permanent file link or a password: it points to the signed-in portal.
   registerHandler('client_notify', async (job) => {
@@ -123,6 +156,13 @@ export function registerJobHandlers() {
         if (p.deliveryId) await db.insert(deliveryEvents).values({ workspaceId: job.workspaceId, deliveryId: p.deliveryId, eventType: p.eventType ?? 'email_sent', actorUserId: userId, detail: { channel: 'email' } })
       }
     }
+  })
+
+  // Carries out an approved request. Re-checks that it is still approved and not already executed; a retry can never act twice.
+  registerHandler('approval_execute', async (job) => {
+    const requestId = (job.payload as { requestId?: string }).requestId
+    if (!requestId) throw Object.assign(new Error('An approval job needs a request id'), { fatal: true })
+    await runExecution(requestId)
   })
 
   registerHandler('email', async (job) => {

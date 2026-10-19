@@ -17,6 +17,9 @@ import {
   workspaces,
 } from '../db/app-schema'
 
+import { ApprovalError, cancelRequest } from '../approvals/engine'
+import { proposeOwnershipChange } from '../approvals/ownership'
+
 export const ownershipLegalRoutes = Router()
 
 const ownerRoles = ['owner', 'admin'] as const
@@ -86,45 +89,33 @@ ownershipLegalRoutes.get('/:workspaceId/ownership', async (req, res) => {
   }
 })
 
+// A change of ownership is a proposal that must be approved under the company's "ownership_change" policy. Nothing changes until it is
+// approved, and then only on the stated effective date.
 ownershipLegalRoutes.post('/:workspaceId/ownership/change-requests', async (req, res) => {
   try {
     const userId = getAuthenticatedUserId(req)
     await requireWorkspaceRole(req, req.params.workspaceId, [...ownerRoles])
-
     const { proposedOwnership, reason, effectiveDate, agreementId } = req.body || {}
-    if (!Array.isArray(proposedOwnership) || proposedOwnership.length === 0) {
-      return res.status(400).json({ error: 'proposedOwnership must be a non-empty array' })
-    }
-
-    const normalized = proposedOwnership.map((item: any) => ({
-      userId: String(item.userId || ''),
-      ownershipPercent: String(item.ownershipPercent ?? '0'),
-      profitSharePercent: String(item.profitSharePercent ?? '0'),
-      votingPercent: String(item.votingPercent ?? item.ownershipPercent ?? '0'),
-    }))
-
-    if (normalized.some((item: any) => !item.userId || !validPercent(item.ownershipPercent) || !validPercent(item.profitSharePercent) || !validPercent(item.votingPercent))) {
-      return res.status(400).json({ error: 'Ownership percentages must be between 0 and 100' })
-    }
-
-    const totalOwnership = normalized.reduce((sum: number, item: any) => sum + Number(item.ownershipPercent), 0)
-    if (Math.abs(totalOwnership - 100) > 0.0001) {
-      return res.status(400).json({ error: 'Proposed ownership must total exactly 100%' })
-    }
-
-    const [request] = await db.insert(ownershipChangeRequests).values({
-      workspaceId: req.params.workspaceId,
-      requestedByUserId: userId,
-      status: 'pending',
-      reason: typeof reason === 'string' ? reason.trim() || null : null,
-      effectiveDate: effectiveDate || null,
-      proposedOwnership: normalized,
-      agreementId: agreementId || null,
-    }).returning()
-
-    return res.status(201).json({ changeRequest: request })
+    const result = await proposeOwnershipChange({ workspaceId: req.params.workspaceId, actor: { userId, req }, proposedOwnership, effectiveDate, reason, agreementId })
+    return res.status(201).json({ changeRequest: result.changeRequest, approvalRequestId: result.approval.id })
   } catch (error: any) {
+    if (error instanceof ApprovalError) return res.status(error.status).json({ error: error.message })
     return res.status(errorStatus(error)).json({ error: error.message || 'Failed to create ownership change request' })
+  }
+})
+
+ownershipLegalRoutes.post('/:workspaceId/ownership/change-requests/:id/cancel', async (req, res) => {
+  try {
+    const userId = getAuthenticatedUserId(req)
+    await requireWorkspaceRole(req, req.params.workspaceId, [...ownerRoles])
+    const [cr] = await db.select().from(ownershipChangeRequests).where(and(eq(ownershipChangeRequests.id, req.params.id), eq(ownershipChangeRequests.workspaceId, req.params.workspaceId))).limit(1)
+    if (!cr || !cr.approvalRequestId) return res.status(404).json({ error: 'Change request not found' })
+    if (cr.status !== 'pending') return res.status(409).json({ error: `A change that is ${cr.status} cannot be cancelled` })
+    await cancelRequest({ workspaceId: req.params.workspaceId, requestId: cr.approvalRequestId, actorUserId: userId, reason: typeof req.body?.reason === 'string' ? req.body.reason : null, allowAnyone: true }, { userId, req })
+    return res.json({ cancelled: true })
+  } catch (error: any) {
+    if (error instanceof ApprovalError) return res.status(error.status).json({ error: error.message })
+    return res.status(errorStatus(error)).json({ error: error.message || 'Failed to cancel' })
   }
 })
 

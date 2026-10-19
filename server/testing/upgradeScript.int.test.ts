@@ -19,7 +19,7 @@ describe('existing-database upgrade script', () => {
       'app_sales_lead_ownership_events', 'app_commission_policies', 'app_client_acquisitions', 'app_commissions', 'app_commission_events',
       'app_telephony_calls', 'app_telephony_connections', 'app_telephony_do_not_call', 'app_telephony_webhook_events',
       'app_project_settings', 'app_project_events', 'app_time_entries', 'app_jobs', 'app_scheduler_runs',
-      'app_qa_templates', 'app_deliverable_reviews', 'app_deliverable_defects', 'app_deliveries', 'app_delivery_events',
+      'app_qa_templates', 'app_deliverable_reviews', 'app_deliverable_defects', 'app_deliveries', 'app_delivery_events', 'app_approval_policies', 'app_approval_requests', 'app_approval_decisions', 'app_approval_delegations', 'app_approval_absences', 'app_charity_requests', 'app_charity_mandates', 'app_charity_payments', 'app_company_loan_installments', 'app_company_loan_restructures', 'app_ledger_accounts', 'app_journal_entries', 'app_journal_lines', 'app_budgets', 'app_budget_changes', 'app_payment_requests', 'app_distributions', 'app_distribution_lines', 'app_support_access_grants',
     ]
     try {
       // Put the database back into its "before" state.
@@ -28,6 +28,15 @@ describe('existing-database upgrade script', () => {
         drop column if exists created_by_user_id, drop column if exists merged_into_lead_id, drop column if exists merged_at`)
       await client.query(`drop index if exists app_workspace_invitations_client_idx`)
       await client.query(`alter table app_workspace_invitations drop column if exists client_id, drop column if exists project_ids`)
+      await client.query(`drop trigger if exists app_audit_logs_no_change on app_audit_logs`)
+      await client.query(`alter table app_audit_logs drop constraint if exists app_audit_logs_workspace_sequence_unique, drop constraint if exists app_audit_logs_source_check, drop column if exists sequence, drop column if exists prev_hash, drop column if exists event_hash, drop column if exists actor_role, drop column if exists correlation_id, drop column if exists source, drop column if exists reason`)
+      await client.query(`alter table if exists app_approval_policies drop constraint if exists app_approval_policies_limits_currency_check, drop constraint if exists app_approval_policies_currency_check, drop column if exists currency`)
+      await client.query(`alter table app_company_loans drop column if exists currency`)
+      await client.query(`alter table app_company_loan_applications drop column if exists currency`)
+      await client.query(`alter table app_company_loan_payments drop constraint if exists app_company_loan_payments_idempotency_unique, drop column if exists idempotency_key`)
+      await client.query(`drop index if exists app_entity_invitations_pending_unique`)
+      await client.query(`alter table app_entity_invitations drop constraint if exists app_entity_invitations_status_check, drop column if exists message, drop column if exists responded_at, drop column if exists decline_reason, drop column if exists resend_count, drop column if exists last_sent_at`)
+      await client.query(`alter table app_ownership_change_requests drop constraint if exists app_ownership_change_requests_status_check, drop column if exists approval_request_id, drop column if exists applied_at`)
       const [workspace] = (await client.query(`insert into app_workspaces (name, slug, created_by_user_id) values ('Upgrade Co', 'upgrade-co-' || floor(random()*1e9)::text, 'u') returning id`)).rows
       await client.query(`insert into app_sales_leads (workspace_id, company_name, client_name, owner_user_id) values ($1, 'Pre-existing lead', 'Someone', 'u')`, [workspace.id])
 
@@ -44,6 +53,23 @@ describe('existing-database upgrade script', () => {
       expect(columns).toEqual(expect.arrayContaining(['email', 'phone', 'website', 'created_by_user_id', 'merged_into_lead_id', 'merged_at']))
       const inviteColumns = (await client.query(`select column_name from information_schema.columns where table_name = 'app_workspace_invitations'`)).rows.map((r) => r.column_name)
       expect(inviteColumns).toEqual(expect.arrayContaining(['client_id', 'project_ids']))
+      const auditColumns = (await client.query(`select column_name from information_schema.columns where table_name = 'app_audit_logs'`)).rows.map((r) => r.column_name)
+      expect(auditColumns).toEqual(expect.arrayContaining(['sequence', 'prev_hash', 'event_hash', 'actor_role', 'correlation_id', 'source', 'reason']))
+      // The upgrade makes the audit log refuse changes again.
+      const [wsRow] = (await client.query(`select id from app_workspaces limit 1`)).rows
+      await client.query(`insert into app_audit_logs (workspace_id, action, entity_type) values ($1, 'upgrade.test', 'x')`, [wsRow.id])
+      await expect(client.query(`update app_audit_logs set action = 'tampered' where action = 'upgrade.test'`)).rejects.toThrow(/append-only/)
+      await expect(client.query(`delete from app_audit_logs where action = 'upgrade.test'`)).rejects.toThrow(/append-only/)
+      const partnerColumns = (await client.query(`select column_name from information_schema.columns where table_name in ('app_entity_invitations', 'app_ownership_change_requests')`)).rows.map((r) => r.column_name)
+      expect(partnerColumns).toEqual(expect.arrayContaining(['message', 'responded_at', 'decline_reason', 'resend_count', 'last_sent_at', 'approval_request_id', 'applied_at']))
+      const partnerIndexes = (await client.query(`select indexname from pg_indexes where tablename = 'app_entity_invitations'`)).rows.map((r) => r.indexname)
+      expect(partnerIndexes).toContain('app_entity_invitations_pending_unique')
+      const loanPaymentColumns = (await client.query(`select column_name from information_schema.columns where table_name = 'app_company_loan_payments'`)).rows.map((r) => r.column_name)
+      expect(loanPaymentColumns).toContain('idempotency_key')
+      const currencyColumns = (await client.query(`select table_name from information_schema.columns where column_name = 'currency' and table_name in ('app_approval_policies', 'app_company_loans', 'app_company_loan_applications')`)).rows.map((r) => r.table_name)
+      expect(currencyColumns.sort()).toEqual(['app_approval_policies', 'app_company_loan_applications', 'app_company_loans'])
+      const ledgerTriggers = (await client.query(`select tgname from pg_trigger where tgname like 'app_journal%' and not tgisinternal`)).rows.map((r) => r.tgname)
+      expect(ledgerTriggers).toEqual(expect.arrayContaining(['app_journal_lines_balanced', 'app_journal_entries_balanced', 'app_journal_entries_no_change', 'app_journal_lines_no_change']))
       const settingsColumns = (await client.query(`select column_name from information_schema.columns where table_name = 'app_project_settings'`)).rows.map((r) => r.column_name)
       expect(settingsColumns).toEqual(expect.arrayContaining(['qa_required', 'notify_clients_by_email', 'acceptance_reminder_days', 'remind_clients']))
       const deliverableColumns = (await client.query(`select column_name from information_schema.columns where table_name = 'app_project_deliverables'`)).rows.map((r) => r.column_name)

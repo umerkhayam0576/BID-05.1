@@ -20,6 +20,13 @@ import { commissionRoutes } from './server/commissions/routes'
 import { timeRoutes } from './server/time/routes'
 import { systemRoutes } from './server/jobs/routes'
 import { clientPortalRoutes } from './server/clients/routes'
+import { approvalRoutes } from './server/approvals/routes'
+import { charityRoutes } from './server/charity/routes'
+import { loanRoutes } from './server/loans/routes'
+import { ledgerRoutes } from './server/ledger/routes'
+import { paymentRoutes } from './server/payments/routes'
+import { distributionRoutes } from './server/distributions/routes'
+import { supportRoutes } from './server/support/routes'
 import { startScheduler } from './server/jobs/scheduler'
 import { requireAuthentication } from './server/auth/middleware'
 import { entityRoutes } from './server/entity/routes'
@@ -81,6 +88,13 @@ export function createApp() {
   app.use('/api/time', requireAuthentication, timeRoutes)
   app.use('/api/system', requireAuthentication, systemRoutes)
   app.use('/api/clients', requireAuthentication, clientPortalRoutes)
+  app.use('/api/approvals', requireAuthentication, approvalRoutes)
+  app.use('/api/charity', requireAuthentication, charityRoutes)
+  app.use('/api/loans', requireAuthentication, loanRoutes)
+  app.use('/api/ledger', requireAuthentication, ledgerRoutes)
+  app.use('/api/payments', requireAuthentication, paymentRoutes)
+  app.use('/api/distributions', requireAuthentication, distributionRoutes)
+  app.use('/api/support-access', requireAuthentication, supportRoutes)
   // Public by design: authenticated by secret URL token and provider signature, never by session.
   app.use('/api/telephony-webhooks', telephonyWebhookRoutes)
   app.use('/api/finance', requireAuthentication, financeRoutes)

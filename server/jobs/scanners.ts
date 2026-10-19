@@ -6,6 +6,11 @@ import {
 import { deadlineStatus, DEFAULT_WORK_SETTINGS, localNow } from '../projects/deadline'
 import type { WorkSettings } from '../projects/deadline'
 import { enqueue } from './queue'
+import { processDeadlines } from '../approvals/engine'
+import { applyDueOwnershipChanges } from '../approvals/ownership'
+import { runDueMandates } from '../charity/service'
+import { expireSupportGrants } from '../support/service'
+import { companyLoanInstallments, companyLoans } from '../db/app-schema'
 import type { NotifyPayload } from './handlers'
 
 /**
@@ -185,8 +190,37 @@ export async function scanAcceptancePending(now: Date): Promise<number> {
   return queued
 }
 
+/**
+ * Loan installments: the borrower is reminded a few days before one is due, and the borrower and finance managers are told once when one
+ * is overdue. Each installment is notified once per stage (job dedupe keys), however often this runs.
+ */
+export async function scanLoanInstallments(now: Date): Promise<number> {
+  const today = now.toISOString().slice(0, 10)
+  const soon = new Date(now.getTime() + 3 * DAY).toISOString().slice(0, 10)
+  const rows = await db.select({ inst: companyLoanInstallments, loan: companyLoans }).from(companyLoanInstallments)
+    .innerJoin(companyLoans, eq(companyLoans.id, companyLoanInstallments.loanId))
+    .where(and(inArray(companyLoanInstallments.status, ['scheduled', 'partial']), eq(companyLoans.status, 'active'), lte(companyLoanInstallments.dueDate, soon))).limit(BATCH * 2)
+  const managers = new Map<string, string[]>()
+  let queued = 0
+  for (const { inst, loan } of rows as Array<{ inst: typeof companyLoanInstallments.$inferSelect; loan: typeof companyLoans.$inferSelect }>) {
+    const owed = (Number(inst.totalDue) - Number(inst.paidAmount)).toFixed(2)
+    if (inst.dueDate >= today) {
+      queued += await notify(inst.workspaceId, `loan-due-soon:${inst.id}`, { recipientUserIds: [loan.borrowerUserId], type: 'loan', title: 'A loan installment is due soon', body: `${loan.loanNumber}: ${owed} is due on ${inst.dueDate}.`, entityType: 'company_loan', entityId: loan.id })
+    } else {
+      if (!managers.has(inst.workspaceId)) managers.set(inst.workspaceId, await usersWithPermission(inst.workspaceId, 'finance.manage'))
+      queued += await notify(inst.workspaceId, `loan-overdue:${inst.id}`, { recipientUserIds: [loan.borrowerUserId, ...managers.get(inst.workspaceId)!], type: 'loan', title: 'A loan installment is overdue', body: `${loan.loanNumber} (${loan.borrowerName}): ${owed} was due on ${inst.dueDate}.`, entityType: 'company_loan', entityId: loan.id })
+    }
+  }
+  return queued
+}
+
 const SCANS: Array<[string, (now: Date) => Promise<number>]> = [
   ['follow-ups', scanFollowUps], ['quotes', scanQuotes], ['deadlines', scanDeadlines], ['forgotten-timers', scanForgottenTimers], ['acceptance', scanAcceptancePending],
+  ['support-access', async (now) => expireSupportGrants(now)],
+  ['loan-installments', async (now) => scanLoanInstallments(now)],
+  ['charity-mandates', async (now) => runDueMandates(now)],
+  ['ownership-effective', async (now) => applyDueOwnershipChanges(now)],
+  ['approvals', async (now) => { const r = await processDeadlines(now); return r.reminded + r.escalated + r.expired + r.continued }],
 ]
 
 export async function recordRun(name: string, startedAt: number, result: Record<string, unknown>, error: string | null) {

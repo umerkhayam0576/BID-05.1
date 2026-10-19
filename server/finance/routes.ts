@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { accrueCommissionForPayment } from '../commissions/engine'
 import { and, desc, eq, inArray, or, sql } from 'drizzle-orm'
 import { Router } from 'express'
@@ -25,10 +25,15 @@ import {
   personalDebtPayments,
   companyLoanEligibilityPolicies,
   companyLoanApplications,
+  workspaces,
 } from '../db/app-schema'
 import { getAuthenticatedUserId, getMembership } from '../auth/middleware'
 import { resolveAuthorizationContext } from '../auth/authorization'
 import { recordAudit } from '../audit/auditLog'
+import { ApprovalError } from '../approvals/engine'
+import { allocateRepayment, createSchedule, registerLoanDeps, submitLoanApproval } from '../loans/service'
+import { ensureBankAccount, ensureSystemAccount, postJournal } from '../ledger/service'
+import { selectPolicy } from '../approvals/engine'
 import { calculateStripeFees } from '../../src/utils/financialRulesEngine'
 import { addMoney, getScope, getUserId, handleRouteError, money, positiveInteger, positiveMoney, requiredText } from './validation'
 const router = Router()
@@ -852,7 +857,16 @@ router.post('/company/loan-applications', async (req, res) => {
     if (applicantUserId !== authenticatedUserId) throw new Error('You can only submit a loan application for your own Personal Finance ID')
     const requestedAmount = positiveMoney(req.body.requestedAmount, 'requestedAmount'); const purpose = requiredText(req.body.purpose, 'purpose')
     const requestedTermMonths = req.body.requestedTermMonths == null ? null : positiveInteger(req.body.requestedTermMonths, 'requestedTermMonths')
+    const [workspaceRow] = await db.select({ currency: workspaces.currency }).from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1)
+    const companyCurrency = workspaceRow?.currency || 'USD'
+    const loanCurrency = String(req.body.currency || companyCurrency).trim().toUpperCase()
+    if (!/^[A-Z]{3}$/.test(loanCurrency)) throw new Error('currency must be a three-letter code such as USD or PKR')
     const eligibility = await evaluateLoanEligibility(workspaceId, applicantUserId, Number(requestedAmount))
+    // Eligibility limits are written in the company currency; they are never compared with an amount in another currency.
+    if (loanCurrency !== companyCurrency) {
+      eligibility.eligible = false
+      eligibility.reasons.push(`Eligibility limits are set in ${companyCurrency}; a loan in ${loanCurrency} needs an approved exception`)
+    }
     const [profile] = await db.select({ personalFinanceId: userProfiles.personalFinanceId }).from(userProfiles).where(eq(userProfiles.userId, applicantUserId)).limit(1)
     let personalFinanceId = profile?.personalFinanceId || null
 
@@ -863,9 +877,15 @@ router.post('/company/loan-applications', async (req, res) => {
         .set({ personalFinanceId })
         .where(eq(userProfiles.userId, applicantUserId))
     }
-    const [application] = await db.insert(companyLoanApplications).values({ workspaceId, applicantUserId, personalFinanceId, applicantName: eligibility.person.name, applicantRole: eligibility.person.role, requestedAmount, requestedTermMonths, purpose, repaymentMethod: req.body.repaymentMethod ? String(req.body.repaymentMethod) : null, status: 'pending', eligibilityStatus: eligibility.eligible ? 'eligible' : 'ineligible', eligibilitySnapshot: { checkedAt: new Date().toISOString(), reasons: eligibility.reasons, maximumEligibleAmount: eligibility.maximumEligibleAmount, activeLoanCount: eligibility.activeLoanCount, tenureDays: eligibility.tenureDays, personType: eligibility.person.personType } }).returning()
-    res.status(201).json({ application, eligibility })
-  } catch (error) { handleRouteError(res, error) }
+    // When the company has a loan approval policy, the application is also submitted to the approval engine (nothing is recorded if that is refused).
+    const applicationId = randomUUID()
+    let approvalRequestId: string | null = null
+    if (await selectPolicy(workspaceId, 'loan', Number(requestedAmount), null, loanCurrency)) {
+      approvalRequestId = (await submitLoanApproval({ workspaceId, applicationId, applicantUserId, amount: requestedAmount, currency: loanCurrency, purpose, reasons: eligibility.reasons, eligible: eligibility.eligible, actor: { userId: authenticatedUserId, req } })).id
+    }
+    const [application] = await db.insert(companyLoanApplications).values({ id: applicationId, currency: loanCurrency, metadata: approvalRequestId ? { approvalRequestId } : {}, workspaceId, applicantUserId, personalFinanceId, applicantName: eligibility.person.name, applicantRole: eligibility.person.role, requestedAmount, requestedTermMonths, purpose, repaymentMethod: req.body.repaymentMethod ? String(req.body.repaymentMethod) : null, status: 'pending', eligibilityStatus: eligibility.eligible ? 'eligible' : 'ineligible', eligibilitySnapshot: { checkedAt: new Date().toISOString(), reasons: eligibility.reasons, maximumEligibleAmount: eligibility.maximumEligibleAmount, activeLoanCount: eligibility.activeLoanCount, tenureDays: eligibility.tenureDays, personType: eligibility.person.personType } }).returning()
+    res.status(201).json({ application, eligibility, approvalRequestId })
+  } catch (error) { if (error instanceof ApprovalError) return void res.status(error.status).json({ error: error.message }); handleRouteError(res, error) }
 })
 async function createCompanyLoanFromApplication(
   tx: any,
@@ -897,6 +917,9 @@ async function createCompanyLoanFromApplication(
 
   const principalAmount = Number(application.requestedAmount)
   const requestedTermMonths = Number(application.requestedTermMonths || 0)
+  if (account.currency !== application.currency) {
+    throw new Error(`The paying account holds ${account.currency}, but the loan is in ${application.currency}. Choose an account in ${application.currency}.`)
+  }
 
   if (!Number.isInteger(requestedTermMonths) || requestedTermMonths <= 0) {
     throw new Error('A valid requestedTermMonths is required before loan approval')
@@ -953,6 +976,7 @@ async function createCompanyLoanFromApplication(
         application.applicantRole === 'partner'
           ? 'Partner Advance'
           : 'Employee Loan',
+      currency: application.currency,
       principalAmount: principalAmount.toFixed(2),
       currentBalance: principalAmount.toFixed(2),
       interestRate: '0',
@@ -987,7 +1011,7 @@ async function createCompanyLoanFromApplication(
       paymentFrequency: 'monthly',
       nextPaymentDate: nextPaymentDueText,
       startDate: originationDateText,
-      currency: 'USD',
+      currency: application.currency,
       status: 'active',
       notes: `Linked to company loan ${loanNumber} (${loan.id})`,
       linkedCompanyLoanId: loan.id,
@@ -1017,6 +1041,11 @@ async function createCompanyLoanFromApplication(
     })
     .returning()
 
+  {
+    const bank = await ensureBankAccount(tx, workspaceId, account, userId)
+    const receivable = await ensureSystemAccount(tx, workspaceId, 'loans_receivable', loan.currency)
+    await postJournal(tx, { workspaceId, entryDate: originationDateText, memo: `Loan disbursement ${loanNumber} to ${application.applicantName}`, currency: loan.currency, sourceType: 'loan_disbursement', sourceId: loan.id, idempotencyKey: `loan-disbursement:${loan.id}`, createdByUserId: userId, lines: [{ accountId: receivable, debit: principalAmount.toFixed(2), dimension: { loanId: loan.id, loanNumber } }, { accountId: bank, credit: principalAmount.toFixed(2) }] })
+  }
   await tx
     .update(companyFinanceAccounts)
     .set({
@@ -1048,6 +1077,8 @@ async function createCompanyLoanFromApplication(
       ),
     )
     .returning()
+
+  await createSchedule(tx, updatedLoan, updatedLoan.principalAmount, requestedTermMonths, originationDateText, 1)
 
   return {
     loan: updatedLoan,
@@ -1089,6 +1120,9 @@ router.patch('/company/loan-applications/:id/decision', async (req, res) => {
 
     if (application.applicantUserId === userId) {
       throw new Error('You cannot approve or reject your own loan application')
+    }
+    if ((application.metadata as { approvalRequestId?: string } | null)?.approvalRequestId) {
+      throw new Error('This company decides loans through Approvals (it has a loan approval policy). Decide this application there.')
     }
 
     const eligibility = await evaluateLoanEligibility(
@@ -1380,6 +1414,7 @@ router.post('/company/loans', async (req, res) => {
           borrowerRole,
           name,
           loanType,
+          currency: account.currency,
           principalAmount,
           currentBalance: principalAmount,
           interestRate,
@@ -1412,7 +1447,7 @@ router.post('/company/loans', async (req, res) => {
           paymentFrequency: 'monthly',
           nextPaymentDate: nextPaymentDue,
           startDate: originationDate,
-          currency: 'USD',
+          currency: account.currency,
           status: 'active',
           notes: `Linked to company loan ${loanNumber} (${loan.id})`,
           linkedCompanyLoanId: loan.id,
@@ -1443,6 +1478,11 @@ router.post('/company/loans', async (req, res) => {
         .returning()
 
 
+      {
+        const bank = await ensureBankAccount(tx, workspaceId, account, userId)
+        const receivable = await ensureSystemAccount(tx, workspaceId, 'loans_receivable', account.currency)
+        await postJournal(tx, { workspaceId, entryDate: originationDate, memo: `Loan disbursement ${loanNumber} to ${borrowerName}`, currency: account.currency, sourceType: 'loan_disbursement', sourceId: loan.id, idempotencyKey: `loan-disbursement:${loan.id}`, createdByUserId: userId, lines: [{ accountId: receivable, debit: Number(principalAmount).toFixed(2), dimension: { loanId: loan.id, loanNumber } }, { accountId: bank, credit: Number(principalAmount).toFixed(2) }] })
+      }
       await tx
         .update(companyFinanceAccounts)
         .set({
@@ -1541,7 +1581,9 @@ router.post('/company/loans/:id/payments', async (req, res) => {
     if (!accountId) {
       throw new Error('accountId is required')
     }
-    const result = await db.transaction(async (tx: any) => {
+    const rawKey = req.get('Idempotency-Key') ?? req.body.idempotencyKey
+    const idempotencyKey = typeof rawKey === 'string' && rawKey.trim() ? rawKey.trim().slice(0, 100) : null
+    const result: any = await db.transaction(async (tx: any) => {
       const [loan] = await tx
         .select()
         .from(companyLoans)
@@ -1555,6 +1597,14 @@ router.post('/company/loans/:id/payments', async (req, res) => {
         .for('update')
       if (!loan) {
         throw new Error('Company loan not found')
+      }
+      // The loan row is locked, so a repeated request waits here and then finds the first one.
+      if (idempotencyKey) {
+        const [previous] = await tx.select().from(companyLoanPayments).where(and(eq(companyLoanPayments.workspaceId, workspaceId), eq(companyLoanPayments.idempotencyKey, idempotencyKey))).limit(1)
+        if (previous) {
+          if (previous.loanId !== loan.id || Number(previous.amount) !== Number(paymentAmount)) throw new Error('This idempotency key was already used for a different repayment')
+          return { replayed: true, payment: previous, loanBalance: loan.currentBalance, loanStatus: loan.status }
+        }
       }
       if (!loan.personalLiabilityId) {
         throw new Error(
@@ -1585,6 +1635,9 @@ router.post('/company/loans/:id/payments', async (req, res) => {
         .for('update')
       if (!account) {
         throw new Error('Company finance account not found')
+      }
+      if (account.currency !== loan.currency) {
+        throw new Error(`This loan is in ${loan.currency}; repay into an account that holds ${loan.currency}, not ${account.currency}`)
       }
       const [liability] = await tx
         .select()
@@ -1656,6 +1709,7 @@ router.post('/company/loans/:id/payments', async (req, res) => {
             ? String(req.body.notes)
             : null,
           recordedByUserId: userId,
+          idempotencyKey,
         })
         .returning()
       const [transaction] = await tx
@@ -1679,6 +1733,20 @@ router.post('/company/loans/:id/payments', async (req, res) => {
           },
         })
         .returning()
+      {
+        const bank = await ensureBankAccount(tx, workspaceId, account, userId)
+        const receivable = await ensureSystemAccount(tx, workspaceId, 'loans_receivable', loan.currency)
+        const credits: Array<{ accountId: string; credit: string; dimension?: Record<string, unknown> }> = []
+        const paid = Math.round(Number(paymentAmount) * 100)
+        const principalCents = Math.min(paid, Math.round(Number(principalAmount) * 100))
+        const interestCents = Math.min(paid - principalCents, Math.round(Number(interestAmount) * 100))
+        const restCents = paid - principalCents - interestCents
+        const fmt = (c: number) => (c / 100).toFixed(2)
+        if (principalCents > 0) credits.push({ accountId: receivable, credit: fmt(principalCents), dimension: { loanId: loan.id, loanNumber: loan.loanNumber } })
+        if (interestCents > 0) credits.push({ accountId: await ensureSystemAccount(tx, workspaceId, 'interest_income', loan.currency), credit: fmt(interestCents), dimension: { loanId: loan.id } })
+        if (restCents > 0) credits.push({ accountId: await ensureSystemAccount(tx, workspaceId, 'unallocated_receipts', loan.currency), credit: fmt(restCents), dimension: { loanId: loan.id, note: 'Received but not split into principal or interest' } })
+        await postJournal(tx, { workspaceId, entryDate: paymentDate, memo: `Loan repayment ${loan.loanNumber} from ${loan.borrowerName}`, currency: loan.currency, sourceType: 'loan_repayment', sourceId: payment.id, idempotencyKey: `loan-repayment:${payment.id}`, createdByUserId: userId, lines: [{ accountId: bank, debit: Number(paymentAmount).toFixed(2) }, ...credits] })
+      }
       await tx
         .update(companyFinanceAccounts)
         .set({
@@ -1722,6 +1790,7 @@ router.post('/company/loans/:id/payments', async (req, res) => {
             ),
           ),
         )
+      await allocateRepayment(tx, workspaceId, loan.id, paymentAmount)
       await tx.insert(personalDebtPayments).values({
         userId: loan.borrowerUserId,
         liabilityId: liability.id,
@@ -1747,6 +1816,7 @@ router.post('/company/loans/:id/payments', async (req, res) => {
         transaction,
       }
     })
+    if (result.replayed) return void res.status(200).json(result)
     await recordAudit(req, { workspaceId, action: 'loan.repayment', entityType: 'loan_payment', entityId: result.payment.id, after: { loanId: req.params.id, amount: paymentAmount, principalAmount, interestAmount, loanStatus: result.loanStatus } })
     res.status(201).json(result)
   } catch (error) {
@@ -1842,6 +1912,14 @@ router.post('/company/transactions', async (req, res) => {
         const newBalance = addMoney(account.currentBalance, amount)
         if (Number(newBalance) < 0) {
           throw new Error('Insufficient company account balance for this adjustment')
+        }
+        {
+          // Double entry: money in is credited to other income, money out is an adjustment expense.
+          const bank = await ensureBankAccount(tx, workspaceId, account, userId)
+          const cents = Math.round(Math.abs(Number(amount)) * 100)
+          const value = (cents / 100).toFixed(2)
+          const counter = await ensureSystemAccount(tx, workspaceId, Number(amount) > 0 ? 'other_income' : 'other_adjustments', account.currency)
+          await postJournal(tx, { workspaceId, entryDate: transactionDate, memo: `${transactionType}: ${description}`, currency: account.currency, sourceType: 'manual_transaction', sourceId: transaction.id, idempotencyKey: `txn:${transaction.id}`, createdByUserId: userId, lines: Number(amount) > 0 ? [{ accountId: bank, debit: value }, { accountId: counter, credit: value, dimension: { category } }] : [{ accountId: counter, debit: value, dimension: { category } }, { accountId: bank, credit: value }] })
         }
         await tx
           .update(companyFinanceAccounts)
@@ -2340,6 +2418,18 @@ router.post('/company/invoices/:invoiceNumber/payments', async (req, res) => {
           status: 'posted',
           metadata: { invoiceId: invoice.id, paymentId: payment.id, paymentMethod },
         })
+        {
+          // Double entry: revenue is credited; the bank receives the amount less the processing fee, which is an expense.
+          const bank = await ensureBankAccount(tx, workspaceId, targetAccount, userId)
+          const revenue = await ensureSystemAccount(tx, workspaceId, 'revenue', targetAccount.currency)
+          const gross = Math.round(Number(amount) * 100)
+          const feeCents = Math.min(gross, Math.round(fee * 100))
+          const f2 = (c: number) => (c / 100).toFixed(2)
+          const lines: Array<{ accountId: string; debit?: string; credit?: string; dimension?: Record<string, unknown> }> = [{ accountId: bank, debit: f2(gross - feeCents) }, { accountId: revenue, credit: f2(gross), dimension: { invoiceId: invoice.id, invoiceNumber: invoice.invoiceNumber, clientId: invoice.clientId, projectId: invoice.projectId } }]
+          if (feeCents > 0) lines.push({ accountId: await ensureSystemAccount(tx, workspaceId, 'processing_fees', targetAccount.currency), debit: f2(feeCents), dimension: { invoiceId: invoice.id } })
+          if (gross - feeCents === 0) lines.shift()
+          await postJournal(tx, { workspaceId, entryDate: paymentDate, memo: `Invoice payment ${invoice.invoiceNumber}`, currency: targetAccount.currency, sourceType: 'invoice_payment', sourceId: payment.id, idempotencyKey: `invoice-payment:${payment.id}`, createdByUserId: userId, lines })
+        }
         let balanceAfter = addMoney(targetAccount.currentBalance, amount)
         if (fee > 0) {
           await tx.insert(companyFinanceTransactions).values({
@@ -2463,3 +2553,6 @@ router.get('/company/tasks', async (req, res) => {
   }
 })
 export { router as financeRoutes }
+
+// The loan approval executor (server/loans) needs the disbursement and eligibility logic defined above.
+registerLoanDeps({ createLoan: createCompanyLoanFromApplication, evaluate: evaluateLoanEligibility as any })

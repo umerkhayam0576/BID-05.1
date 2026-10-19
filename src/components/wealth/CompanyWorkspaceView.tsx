@@ -9,6 +9,11 @@ import { OrganizationSettings } from './OrganizationSettings';
 import { OwnerSalesHub } from '../employee/live/OwnerSalesHub';
 import { OwnerProjectOps } from '../projects/OwnerProjectOps';
 import { SystemHealthPanel } from './SystemHealthPanel';
+import { ApprovalsPanel } from './ApprovalsPanel';
+import { PartnersPanel } from './PartnersPanel';
+import { CharityPanel } from './CharityPanel';
+import { LoansPanel } from './LoansPanel';
+import { FinanceGovernancePanel } from './FinanceGovernancePanel';
 
 interface CompanyWorkspaceViewProps {
   company: CompanyEntity;
@@ -37,6 +42,11 @@ type CompanyTabId =
   | 'sales'
   | 'project-ops'
   | 'system-health'
+  | 'approvals'
+  | 'partners'
+  | 'charity'
+  | 'loans'
+  | 'finance-governance'
   | 'people'
   | 'settings-organization';
 
@@ -424,6 +434,11 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
               { id: 'documents', label: 'Corporate Documents & Vault', icon: 'description' },
               { id: 'sales', label: 'Sales & Clients', icon: 'call' },
               { id: 'project-ops', label: 'Project Operations', icon: 'assignment_ind' },
+              { id: 'partners', label: 'Partners & Ownership', icon: 'handshake' },
+              { id: 'finance-governance', label: 'Payments, Budgets & Ledger', icon: 'balance' },
+              { id: 'loans', label: 'Loans & Repayments', icon: 'request_quote' },
+              { id: 'charity', label: 'Charity & Giving', icon: 'volunteer_activism' },
+              { id: 'approvals', label: 'Approvals & Audit', icon: 'fact_check' },
               { id: 'system-health', label: 'System Health', icon: 'monitor_heart' },
               { id: 'people', label: 'People & Access', icon: 'group' },
               { id: 'ownership-legal', label: 'Ownership & Legal', icon: 'gavel' },
@@ -453,6 +468,21 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
         {/* TAB: PROJECT OPERATIONS (start rules, assignment, workload, timesheets) */}
         {activeTab === 'project-ops' && (company.workspaceId
           ? <OwnerProjectOps workspaceId={company.workspaceId} />
+          : <p className="text-sm text-[#bbcabf]">This company is not linked to a workspace yet.</p>)}
+        {activeTab === 'finance-governance' && (company.workspaceId
+          ? <FinanceGovernancePanel workspaceId={company.workspaceId} />
+          : <p className="text-sm text-[#bbcabf]">This company is not linked to a workspace yet.</p>)}
+        {activeTab === 'loans' && (company.workspaceId
+          ? <LoansPanel workspaceId={company.workspaceId} />
+          : <p className="text-sm text-[#bbcabf]">This company is not linked to a workspace yet.</p>)}
+        {activeTab === 'charity' && (company.workspaceId
+          ? <CharityPanel workspaceId={company.workspaceId} />
+          : <p className="text-sm text-[#bbcabf]">This company is not linked to a workspace yet.</p>)}
+        {activeTab === 'partners' && (company.workspaceId
+          ? <PartnersPanel workspaceId={company.workspaceId} />
+          : <p className="text-sm text-[#bbcabf]">This company is not linked to a workspace yet.</p>)}
+        {activeTab === 'approvals' && (company.workspaceId
+          ? <ApprovalsPanel workspaceId={company.workspaceId} />
           : <p className="text-sm text-[#bbcabf]">This company is not linked to a workspace yet.</p>)}
         {/* TAB: SYSTEM HEALTH (scheduler, email, background jobs) */}
         {activeTab === 'system-health' && (company.workspaceId

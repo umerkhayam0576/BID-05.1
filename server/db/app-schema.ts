@@ -118,9 +118,18 @@ export const entityInvitations = pgTable('app_entity_invitations', {
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   acceptedByUserId: text('accepted_by_user_id'),
   acceptedAt: timestamp('accepted_at', { withTimezone: true }),
+  // Lifecycle: pending -> accepted | declined | revoked | expired. The percentages are what the partner is offered; they do not take
+  // effect on acceptance. Ownership only changes through an approved ownership change.
+  message: text('message'),
+  respondedAt: timestamp('responded_at', { withTimezone: true }),
+  declineReason: text('decline_reason'),
+  resendCount: integer('resend_count').default(0).notNull(),
+  lastSentAt: timestamp('last_sent_at', { withTimezone: true }),
   createdAt: timestamps.createdAt,
 }, (table) => ({
   tokenUnique: unique('app_entity_invitations_token_unique').on(table.tokenHash),
+  statusCheck: check('app_entity_invitations_status_check', sql`${table.status} in ('draft', 'pending', 'accepted', 'declined', 'expired', 'revoked')`),
+  onePendingPerEmail: uniqueIndex('app_entity_invitations_pending_unique').on(table.workspaceId, sql`lower(${table.email})`).where(sql`${table.status} = 'pending'`),
 }))
 
 export const workspaceInvitations = pgTable('app_workspace_invitations', {
@@ -459,7 +468,20 @@ export const auditLogs = pgTable('app_audit_logs', {
   beforeData: jsonb('before_data'),
   afterData: jsonb('after_data'),
   createdAt: timestamps.createdAt,
-})
+  // Tamper evidence: events of a company form a hash chain (sequence 1, 2, 3... each event's hash covers the previous hash).
+  // Rows written before the chain existed have no sequence and are reported as "unchained", never silently trusted.
+  sequence: integer('sequence'),
+  prevHash: text('prev_hash'),
+  eventHash: text('event_hash'),
+  actorRole: text('actor_role'),
+  correlationId: text('correlation_id'),
+  // human = a person acting; automation = a scheduled job or workflow under a policy; admin = platform/exceptional access.
+  source: text('source').default('human').notNull(),
+  reason: text('reason'),
+}, (table) => ({
+  chainUnique: unique('app_audit_logs_workspace_sequence_unique').on(table.workspaceId, table.sequence),
+  sourceCheck: check('app_audit_logs_source_check', sql`${table.source} in ('human', 'automation', 'admin')`),
+}))
 
 
 // Personal finance is owned by the authenticated person, not by a company workspace.
@@ -538,6 +560,7 @@ export const companyLoans = pgTable('app_company_loans', {
   borrowerRole: text('borrower_role'),
   name: text('name').notNull(),
   loanType: text('loan_type').notNull(),
+  currency: text('currency').default('USD').notNull(),
   principalAmount: numeric('principal_amount', { precision: 14, scale: 2 }).default('0').notNull(),
   currentBalance: numeric('current_balance', { precision: 14, scale: 2 }).default('0').notNull(),
   interestRate: numeric('interest_rate', { precision: 7, scale: 4 }).default('0').notNull(),
@@ -589,6 +612,7 @@ export const companyLoanApplications = pgTable('app_company_loan_applications', 
   applicantName: text('applicant_name').notNull(),
   applicantRole: text('applicant_role').notNull(),
   requestedAmount: numeric('requested_amount', { precision: 14, scale: 2 }).notNull(),
+  currency: text('currency').default('USD').notNull(),
   requestedTermMonths: integer('requested_term_months'),
   purpose: text('purpose').notNull(),
   repaymentMethod: text('repayment_method'),
@@ -618,8 +642,12 @@ export const companyLoanPayments = pgTable('app_company_loan_payments', {
   financeTransactionId: uuid('finance_transaction_id'),
   notes: text('notes'),
   recordedByUserId: text('recorded_by_user_id').notNull(),
+  // Sent by the caller so that repeating the same repayment (a double click, a retry after a timeout) records it once.
+  idempotencyKey: text('idempotency_key'),
   ...timestamps,
-})
+}, (table) => ({
+  idempotencyUnique: unique('app_company_loan_payments_idempotency_unique').on(table.workspaceId, table.idempotencyKey),
+}))
 export const personalDebtPayments = pgTable('app_personal_debt_payments', {
   id: uuid('id').defaultRandom().primaryKey(),
   userId: uuid('user_id').notNull(),
@@ -716,9 +744,14 @@ export const ownershipChangeRequests = pgTable('app_ownership_change_requests', 
   effectiveDate: date('effective_date'),
   proposedOwnership: jsonb('proposed_ownership').default([]).notNull(),
   agreementId: uuid('agreement_id'),
+  // The approval request that decides it, and when the new split was actually put into effect.
+  approvalRequestId: uuid('approval_request_id'),
+  appliedAt: timestamp('applied_at', { withTimezone: true }),
   createdAt: timestamps.createdAt,
   updatedAt: timestamps.updatedAt,
-})
+}, (table) => ({
+  statusCheck: check('app_ownership_change_requests_status_check', sql`${table.status} in ('draft', 'pending', 'approved', 'rejected', 'cancelled', 'needs_revision', 'applied')`),
+}))
 
 export const legalDocuments = pgTable('app_legal_documents', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -1603,6 +1636,466 @@ export const deliveryEvents = pgTable('app_delivery_events', {
   typeCheck: check('app_delivery_events_type_check', sql`${table.eventType} in ('published', 'email_sent', 'viewed', 'downloaded', 'accepted', 'revision_requested', 'reminder_sent')`),
 }))
 
+// ---------------------------------------------------------------------------------------------
+// Unified approval engine. One engine for every kind of request (payments, loans, donations, ownership changes...).
+// Policies are immutable and versioned; a request keeps a snapshot of the policy that applied when it was submitted.
+export const approvalPolicies = pgTable('app_approval_policies', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  requestType: text('request_type').notNull(),
+  name: text('name').notNull(),
+  version: integer('version').default(1).notNull(),
+  status: text('status').default('active').notNull(),
+  // single = one of the eligible approvers; n_of_m = requiredCount distinct approvers; majority = more than half of eligible;
+  // unanimous = every eligible approver; sequential = each stage in order (stages).
+  mode: text('mode').notNull(),
+  requiredCount: integer('required_count'),
+  // Who may approve: any of these roles and/or these specific people. Never the requester or beneficiary unless allowed below.
+  eligibleRoles: jsonb('eligible_roles').default([]).notNull(),
+  eligibleUserIds: jsonb('eligible_user_ids').default([]).notNull(),
+  // [{ name, roles: [], userIds: [], required: number | 'all' }] for mode = sequential
+  stages: jsonb('stages').default([]).notNull(),
+  // The policy applies to requests whose amount is in [amountMin, amountMax). Null = no bound. Category null = any.
+  amountMin: numeric('amount_min', { precision: 16, scale: 2 }),
+  amountMax: numeric('amount_max', { precision: 16, scale: 2 }),
+  // The currency the amount limits are written in. A request in another currency never matches a policy with limits.
+  currency: text('currency'),
+  category: text('category'),
+  riskClass: text('risk_class').default('standard').notNull(),
+  allowRequesterApprove: boolean('allow_requester_approve').default(false).notNull(),
+  allowBeneficiaryApprove: boolean('allow_beneficiary_approve').default(false).notNull(),
+  deadlineHours: integer('deadline_hours'),
+  reminderHoursBefore: jsonb('reminder_hours_before').default([]).notNull(),
+  // What happens when the deadline passes without a decision. NEVER counts silence as approval.
+  timeoutBehavior: text('timeout_behavior').default('escalate').notNull(),
+  escalationUserIds: jsonb('escalation_user_ids').default([]).notNull(),
+  // People who become eligible approvers when the request is escalated.
+  backupUserIds: jsonb('backup_user_ids').default([]).notNull(),
+  // Only for low-risk, pre-authorised routine operations: after the deadline, continue if at least this many people approved.
+  preAuthorizedContinue: boolean('pre_authorized_continue').default(false).notNull(),
+  continueMinApprovals: integer('continue_min_approvals').default(1).notNull(),
+  createdByUserId: text('created_by_user_id').notNull(),
+  createdAt: timestamps.createdAt,
+}, (table) => ({
+  versionUnique: unique('app_approval_policies_version_unique').on(table.workspaceId, table.requestType, table.name, table.version),
+  lookupIndex: index('app_approval_policies_lookup_idx').on(table.workspaceId, table.requestType, table.status),
+  statusCheck: check('app_approval_policies_status_check', sql`${table.status} in ('active', 'superseded')`),
+  modeCheck: check('app_approval_policies_mode_check', sql`${table.mode} in ('single', 'n_of_m', 'majority', 'unanimous', 'sequential')`),
+  riskCheck: check('app_approval_policies_risk_check', sql`${table.riskClass} in ('low', 'standard', 'high', 'critical')`),
+  timeoutCheck: check('app_approval_policies_timeout_check', sql`${table.timeoutBehavior} in ('escalate', 'expire', 'continue')`),
+  // Continuing without full approval is only ever allowed for low-risk operations that were pre-authorised in the policy.
+  continueCheck: check('app_approval_policies_continue_check', sql`${table.timeoutBehavior} <> 'continue' or (${table.riskClass} = 'low' and ${table.preAuthorizedContinue})`),
+  currencyCheck: check('app_approval_policies_currency_check', sql`${table.currency} is null or ${table.currency} ~ '^[A-Z]{3}$'`),
+  limitsNeedCurrencyCheck: check('app_approval_policies_limits_currency_check', sql`(${table.amountMin} is null and ${table.amountMax} is null) or ${table.currency} is not null`),
+  boundsCheck: check('app_approval_policies_bounds_check', sql`${table.amountMax} is null or ${table.amountMin} is null or ${table.amountMax} > ${table.amountMin}`),
+}))
+
+export const approvalRequests = pgTable('app_approval_requests', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  requestType: text('request_type').notNull(),
+  title: text('title').notNull(),
+  linkedEntityType: text('linked_entity_type'),
+  linkedEntityId: text('linked_entity_id'),
+  requesterUserId: text('requester_user_id').notNull(),
+  beneficiaryUserId: text('beneficiary_user_id'),
+  amount: numeric('amount', { precision: 16, scale: 2 }),
+  currency: text('currency'),
+  category: text('category'),
+  justification: text('justification'),
+  policyId: uuid('policy_id').notNull(),
+  // Everything needed to evaluate this request exactly as it was when submitted: policy, version, eligible approvers per stage.
+  policySnapshot: jsonb('policy_snapshot').notNull(),
+  state: text('state').default('pending').notNull(),
+  // Approval is not execution: a request can be approved and its action not yet (or never) carried out.
+  executionState: text('execution_state').default('not_started').notNull(),
+  executionNote: text('execution_note'),
+  currentStage: integer('current_stage').default(0).notNull(),
+  submittedAt: timestamp('submitted_at', { withTimezone: true }).defaultNow().notNull(),
+  deadlineAt: timestamp('deadline_at', { withTimezone: true }),
+  escalatedAt: timestamp('escalated_at', { withTimezone: true }),
+  decidedAt: timestamp('decided_at', { withTimezone: true }),
+  executedAt: timestamp('executed_at', { withTimezone: true }),
+  // How it was approved: 'votes' (the normal way) or 'policy_continuation' (low-risk pre-authorised, after the deadline).
+  approvalBasis: text('approval_basis'),
+  idempotencyKey: text('idempotency_key'),
+  ...timestamps,
+}, (table) => ({
+  stateIndex: index('app_approval_requests_state_idx').on(table.workspaceId, table.state, table.deadlineAt),
+  requesterIndex: index('app_approval_requests_requester_idx').on(table.workspaceId, table.requesterUserId),
+  linkedIndex: index('app_approval_requests_linked_idx').on(table.workspaceId, table.linkedEntityType, table.linkedEntityId),
+  idempotencyUnique: unique('app_approval_requests_idempotency_unique').on(table.workspaceId, table.idempotencyKey),
+  stateCheck: check('app_approval_requests_state_check', sql`${table.state} in ('pending', 'approved', 'rejected', 'cancelled', 'expired', 'needs_revision')`),
+  executionCheck: check('app_approval_requests_execution_check', sql`${table.executionState} in ('not_started', 'not_applicable', 'scheduled', 'executing', 'completed', 'failed')`),
+  basisCheck: check('app_approval_requests_basis_check', sql`${table.approvalBasis} is null or ${table.approvalBasis} in ('votes', 'policy_continuation')`),
+  amountCheck: check('app_approval_requests_amount_check', sql`${table.amount} is null or ${table.amount} >= 0`),
+  // A request can only be executed (or be executing) after it has been approved.
+  executionAfterApproval: check('app_approval_requests_exec_after_approval_check', sql`${table.executionState} in ('not_started', 'not_applicable') or ${table.state} = 'approved'`),
+}))
+
+export const approvalDecisions = pgTable('app_approval_decisions', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  requestId: uuid('request_id').notNull(),
+  stage: integer('stage').default(0).notNull(),
+  // The eligible approver whose vote this is, and the person who actually cast it (a delegate acts under their own identity).
+  slotUserId: text('slot_user_id').notNull(),
+  actorUserId: text('actor_user_id').notNull(),
+  delegationId: uuid('delegation_id'),
+  decision: text('decision').notNull(),
+  comment: text('comment'),
+  createdAt: timestamps.createdAt,
+}, (table) => ({
+  // One vote per eligible approver per stage: no duplicate or repeated approvals, even by racing requests.
+  oneVotePerSlot: unique('app_approval_decisions_slot_unique').on(table.requestId, table.stage, table.slotUserId),
+  // And one vote per person: nobody can vote twice by also holding a delegation.
+  oneVotePerActor: unique('app_approval_decisions_actor_unique').on(table.requestId, table.stage, table.actorUserId),
+  requestIndex: index('app_approval_decisions_request_idx').on(table.workspaceId, table.requestId),
+  decisionCheck: check('app_approval_decisions_decision_check', sql`${table.decision} in ('approve', 'reject', 'request_revision')`),
+}))
+
+// A delegate may act for someone only after accepting, only within the stated window and scope, and always under their own identity.
+export const approvalDelegations = pgTable('app_approval_delegations', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  delegatorUserId: text('delegator_user_id').notNull(),
+  delegateUserId: text('delegate_user_id').notNull(),
+  // { requestTypes?: string[], maxAmount?: number } ; empty = all request types, any amount
+  scope: jsonb('scope').default({}).notNull(),
+  startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
+  endsAt: timestamp('ends_at', { withTimezone: true }).notNull(),
+  status: text('status').default('pending_acceptance').notNull(),
+  reason: text('reason'),
+  respondedAt: timestamp('responded_at', { withTimezone: true }),
+  createdAt: timestamps.createdAt,
+}, (table) => ({
+  delegatorIndex: index('app_approval_delegations_delegator_idx').on(table.workspaceId, table.delegatorUserId, table.status),
+  delegateIndex: index('app_approval_delegations_delegate_idx').on(table.workspaceId, table.delegateUserId, table.status),
+  statusCheck: check('app_approval_delegations_status_check', sql`${table.status} in ('pending_acceptance', 'active', 'declined', 'revoked')`),
+  windowCheck: check('app_approval_delegations_window_check', sql`${table.endsAt} > ${table.startsAt}`),
+  notSelfCheck: check('app_approval_delegations_not_self_check', sql`${table.delegatorUserId} <> ${table.delegateUserId}`),
+}))
+
+// A declared period of unavailability. It never reduces the approvals a request needs: it only changes who is reminded and escalated to.
+export const approvalAbsences = pgTable('app_approval_absences', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  userId: text('user_id').notNull(),
+  startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
+  endsAt: timestamp('ends_at', { withTimezone: true }).notNull(),
+  note: text('note'),
+  createdAt: timestamps.createdAt,
+}, (table) => ({
+  userIndex: index('app_approval_absences_user_idx').on(table.workspaceId, table.userId, table.endsAt),
+  windowCheck: check('app_approval_absences_window_check', sql`${table.endsAt} > ${table.startsAt}`),
+}))
+
+// ---------------------------------------------------------------------------------------------
+// Charity: one-off requests and bounded recurring mandates. Both are decided by the approval engine; paying is a separate step that
+// records an outflow in the company ledger (the system never moves real money itself).
+export const charityRequests = pgTable('app_charity_requests', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  requesterUserId: text('requester_user_id').notNull(),
+  recipientName: text('recipient_name').notNull(),
+  recipientDetails: text('recipient_details'),
+  category: text('category'),
+  purpose: text('purpose').notNull(),
+  amount: numeric('amount', { precision: 14, scale: 2 }).notNull(),
+  currency: text('currency').notNull(),
+  // The account the donation is paid from. Set by someone with finance rights, not by the requester.
+  accountId: uuid('account_id'),
+  status: text('status').default('pending').notNull(),
+  approvalRequestId: uuid('approval_request_id'),
+  ...timestamps,
+}, (table) => ({
+  workspaceIndex: index('app_charity_requests_workspace_idx').on(table.workspaceId, table.status),
+  statusCheck: check('app_charity_requests_status_check', sql`${table.status} in ('pending', 'approved', 'rejected', 'cancelled', 'needs_revision', 'paid')`),
+  amountCheck: check('app_charity_requests_amount_check', sql`${table.amount} > 0`),
+}))
+
+export const charityMandates = pgTable('app_charity_mandates', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  createdByUserId: text('created_by_user_id').notNull(),
+  recipientName: text('recipient_name').notNull(),
+  recipientDetails: text('recipient_details'),
+  category: text('category'),
+  purpose: text('purpose').notNull(),
+  amount: numeric('amount', { precision: 14, scale: 2 }).notNull(),
+  currency: text('currency').notNull(),
+  frequency: text('frequency').notNull(),
+  startDate: date('start_date').notNull(),
+  // A mandate always has a limit: this many payments in total, counting skipped ones. The approval covers amount x totalOccurrences.
+  totalOccurrences: integer('total_occurrences').notNull(),
+  occurrencesDone: integer('occurrences_done').default(0).notNull(),
+  occurrencesSkipped: integer('occurrences_skipped').default(0).notNull(),
+  accountId: uuid('account_id'),
+  status: text('status').default('pending_approval').notNull(),
+  approvalRequestId: uuid('approval_request_id'),
+  ...timestamps,
+}, (table) => ({
+  workspaceIndex: index('app_charity_mandates_workspace_idx').on(table.workspaceId, table.status),
+  statusCheck: check('app_charity_mandates_status_check', sql`${table.status} in ('pending_approval', 'active', 'paused', 'completed', 'rejected', 'cancelled', 'needs_revision')`),
+  frequencyCheck: check('app_charity_mandates_frequency_check', sql`${table.frequency} in ('weekly', 'monthly', 'quarterly', 'yearly')`),
+  amountCheck: check('app_charity_mandates_amount_check', sql`${table.amount} > 0`),
+  limitCheck: check('app_charity_mandates_limit_check', sql`${table.totalOccurrences} between 1 and 240 and ${table.occurrencesDone} + ${table.occurrencesSkipped} <= ${table.totalOccurrences}`),
+}))
+
+export const charityPayments = pgTable('app_charity_payments', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  requestId: uuid('request_id'),
+  mandateId: uuid('mandate_id'),
+  dueDate: date('due_date').notNull(),
+  amount: numeric('amount', { precision: 14, scale: 2 }).notNull(),
+  currency: text('currency').notNull(),
+  accountId: uuid('account_id'),
+  status: text('status').default('blocked').notNull(),
+  transactionId: uuid('transaction_id'),
+  note: text('note'),
+  postedAt: timestamp('posted_at', { withTimezone: true }),
+  createdAt: timestamps.createdAt,
+}, (table) => ({
+  // One payment per request and one per mandate date, however many times a job, scan or retry runs.
+  requestUnique: unique('app_charity_payments_request_unique').on(table.requestId),
+  mandateDateUnique: unique('app_charity_payments_mandate_date_unique').on(table.mandateId, table.dueDate),
+  workspaceIndex: index('app_charity_payments_workspace_idx').on(table.workspaceId, table.status),
+  statusCheck: check('app_charity_payments_status_check', sql`${table.status} in ('posted', 'blocked')`),
+  sourceCheck: check('app_charity_payments_source_check', sql`(${table.requestId} is null) <> (${table.mandateId} is null)`),
+  amountCheck: check('app_charity_payments_amount_check', sql`${table.amount} > 0`),
+}))
+
+// A loan's repayment schedule. Restructuring never edits history: unpaid installments are superseded and a new version is created.
+export const companyLoanInstallments = pgTable('app_company_loan_installments', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  loanId: uuid('loan_id').notNull(),
+  scheduleVersion: integer('schedule_version').default(1).notNull(),
+  sequence: integer('sequence').notNull(),
+  dueDate: date('due_date').notNull(),
+  principalDue: numeric('principal_due', { precision: 14, scale: 2 }).notNull(),
+  interestDue: numeric('interest_due', { precision: 14, scale: 2 }).default('0').notNull(),
+  totalDue: numeric('total_due', { precision: 14, scale: 2 }).notNull(),
+  paidAmount: numeric('paid_amount', { precision: 14, scale: 2 }).default('0').notNull(),
+  status: text('status').default('scheduled').notNull(),
+  paidAt: timestamp('paid_at', { withTimezone: true }),
+  createdAt: timestamps.createdAt,
+}, (table) => ({
+  sequenceUnique: unique('app_company_loan_installments_sequence_unique').on(table.loanId, table.scheduleVersion, table.sequence),
+  loanIndex: index('app_company_loan_installments_loan_idx').on(table.workspaceId, table.loanId, table.status, table.dueDate),
+  statusCheck: check('app_company_loan_installments_status_check', sql`${table.status} in ('scheduled', 'partial', 'paid', 'superseded')`),
+  amountCheck: check('app_company_loan_installments_amount_check', sql`${table.totalDue} >= 0 and ${table.paidAmount} >= 0`),
+}))
+
+export const companyLoanRestructures = pgTable('app_company_loan_restructures', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  loanId: uuid('loan_id').notNull(),
+  requestedByUserId: text('requested_by_user_id').notNull(),
+  newTermMonths: integer('new_term_months').notNull(),
+  effectiveDate: date('effective_date').notNull(),
+  reason: text('reason').notNull(),
+  status: text('status').default('pending').notNull(),
+  approvalRequestId: uuid('approval_request_id'),
+  balanceAtRequest: numeric('balance_at_request', { precision: 14, scale: 2 }).notNull(),
+  appliedAt: timestamp('applied_at', { withTimezone: true }),
+  ...timestamps,
+}, (table) => ({
+  loanIndex: index('app_company_loan_restructures_loan_idx').on(table.workspaceId, table.loanId, table.status),
+  statusCheck: check('app_company_loan_restructures_status_check', sql`${table.status} in ('pending', 'applied', 'rejected', 'cancelled', 'needs_revision')`),
+  termCheck: check('app_company_loan_restructures_term_check', sql`${table.newTermMonths} between 1 and 120`),
+}))
+
+// ---------------------------------------------------------------------------------------------
+// Double-entry ledger. Every journal entry is in ONE currency and balances to the cent (enforced by the database, not only by the
+// application). Entries are never edited or deleted: a mistake is corrected by a reversing entry. Currencies are never mixed or converted.
+export const ledgerAccounts = pgTable('app_ledger_accounts', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  code: text('code').notNull(),
+  name: text('name').notNull(),
+  accountType: text('account_type').notNull(),
+  currency: text('currency').notNull(),
+  // A bank/cash ledger account mirrors one company finance account.
+  financeAccountId: uuid('finance_account_id'),
+  status: text('status').default('active').notNull(),
+  createdAt: timestamps.createdAt,
+}, (table) => ({
+  codeUnique: unique('app_ledger_accounts_workspace_code_unique').on(table.workspaceId, table.code),
+  financeAccountUnique: unique('app_ledger_accounts_finance_account_unique').on(table.financeAccountId),
+  typeCheck: check('app_ledger_accounts_type_check', sql`${table.accountType} in ('asset', 'liability', 'equity', 'income', 'expense')`),
+  currencyCheck: check('app_ledger_accounts_currency_check', sql`${table.currency} ~ '^[A-Z]{3}$'`),
+}))
+
+export const journalEntries = pgTable('app_journal_entries', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  entryNumber: integer('entry_number').notNull(),
+  entryDate: date('entry_date').notNull(),
+  memo: text('memo').notNull(),
+  currency: text('currency').notNull(),
+  sourceType: text('source_type').notNull(),
+  sourceId: text('source_id'),
+  reversalOfId: uuid('reversal_of_id'),
+  createdByUserId: text('created_by_user_id'),
+  idempotencyKey: text('idempotency_key'),
+  createdAt: timestamps.createdAt,
+}, (table) => ({
+  numberUnique: unique('app_journal_entries_workspace_number_unique').on(table.workspaceId, table.entryNumber),
+  idempotencyUnique: unique('app_journal_entries_idempotency_unique').on(table.workspaceId, table.idempotencyKey),
+  reversalUnique: unique('app_journal_entries_reversal_unique').on(table.reversalOfId),
+  sourceIndex: index('app_journal_entries_source_idx').on(table.workspaceId, table.sourceType, table.sourceId),
+  currencyCheck: check('app_journal_entries_currency_check', sql`${table.currency} ~ '^[A-Z]{3}$'`),
+}))
+
+export const journalLines = pgTable('app_journal_lines', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  entryId: uuid('entry_id').notNull(),
+  accountId: uuid('account_id').notNull(),
+  debit: numeric('debit', { precision: 16, scale: 2 }).default('0').notNull(),
+  credit: numeric('credit', { precision: 16, scale: 2 }).default('0').notNull(),
+  // What the money was for: category, cost centre, budget. Used for budget and expense reports.
+  dimension: jsonb('dimension').default({}).notNull(),
+}, (table) => ({
+  entryIndex: index('app_journal_lines_entry_idx').on(table.entryId),
+  accountIndex: index('app_journal_lines_account_idx').on(table.workspaceId, table.accountId),
+  oneSideCheck: check('app_journal_lines_one_side_check', sql`${table.debit} >= 0 and ${table.credit} >= 0 and ((${table.debit} > 0) <> (${table.credit} > 0))`),
+}))
+
+// ---------------------------------------------------------------------------------------------
+// Budgets, payment requests, partner distributions and platform support access. All of them are decided by the approval engine; paying
+// records an entry in the double-entry ledger. Every amount has its own currency and is never added to another currency.
+export const budgets = pgTable('app_budgets', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  name: text('name').notNull(),
+  // Null = covers every category / cost centre.
+  category: text('category'),
+  costCentre: text('cost_centre'),
+  currency: text('currency').notNull(),
+  periodStart: date('period_start').notNull(),
+  periodEnd: date('period_end').notNull(),
+  limitAmount: numeric('limit_amount', { precision: 16, scale: 2 }).notNull(),
+  status: text('status').default('active').notNull(),
+  createdByUserId: text('created_by_user_id').notNull(),
+  ...timestamps,
+}, (table) => ({
+  workspaceIndex: index('app_budgets_workspace_idx').on(table.workspaceId, table.status, table.currency),
+  statusCheck: check('app_budgets_status_check', sql`${table.status} in ('active', 'closed')`),
+  limitCheck: check('app_budgets_limit_check', sql`${table.limitAmount} > 0`),
+  periodCheck: check('app_budgets_period_check', sql`${table.periodEnd} >= ${table.periodStart}`),
+  currencyCheck: check('app_budgets_currency_check', sql`${table.currency} ~ '^[A-Z]{3}$'`),
+}))
+
+export const budgetChanges = pgTable('app_budget_changes', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  budgetId: uuid('budget_id').notNull(),
+  requestedByUserId: text('requested_by_user_id').notNull(),
+  oldLimit: numeric('old_limit', { precision: 16, scale: 2 }).notNull(),
+  newLimit: numeric('new_limit', { precision: 16, scale: 2 }).notNull(),
+  reason: text('reason').notNull(),
+  status: text('status').default('pending').notNull(),
+  approvalRequestId: uuid('approval_request_id'),
+  appliedAt: timestamp('applied_at', { withTimezone: true }),
+  ...timestamps,
+}, (table) => ({
+  budgetIndex: index('app_budget_changes_budget_idx').on(table.workspaceId, table.budgetId, table.status),
+  statusCheck: check('app_budget_changes_status_check', sql`${table.status} in ('pending', 'applied', 'rejected', 'cancelled', 'needs_revision')`),
+  limitCheck: check('app_budget_changes_limit_check', sql`${table.newLimit} > 0`),
+}))
+
+export const paymentRequests = pgTable('app_payment_requests', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  requesterUserId: text('requester_user_id').notNull(),
+  payeeName: text('payee_name').notNull(),
+  payeeDetails: text('payee_details'),
+  category: text('category'),
+  costCentre: text('cost_centre'),
+  budgetId: uuid('budget_id'),
+  amount: numeric('amount', { precision: 16, scale: 2 }).notNull(),
+  currency: text('currency').notNull(),
+  purpose: text('purpose').notNull(),
+  // Set when the request would exceed its budget; approvers see this, and the requester had to give a reason.
+  overBudget: boolean('over_budget').default(false).notNull(),
+  overBudgetReason: text('over_budget_reason'),
+  // The account the payment is paid from. Chosen by someone with finance rights, not by the requester.
+  accountId: uuid('account_id'),
+  status: text('status').default('pending').notNull(),
+  approvalRequestId: uuid('approval_request_id'),
+  paidAt: timestamp('paid_at', { withTimezone: true }),
+  transactionId: uuid('transaction_id'),
+  journalEntryId: uuid('journal_entry_id'),
+  ...timestamps,
+}, (table) => ({
+  workspaceIndex: index('app_payment_requests_workspace_idx').on(table.workspaceId, table.status, table.currency),
+  budgetIndex: index('app_payment_requests_budget_idx').on(table.budgetId, table.status),
+  statusCheck: check('app_payment_requests_status_check', sql`${table.status} in ('pending', 'approved', 'rejected', 'cancelled', 'needs_revision', 'paid')`),
+  amountCheck: check('app_payment_requests_amount_check', sql`${table.amount} > 0`),
+  currencyCheck: check('app_payment_requests_currency_check', sql`${table.currency} ~ '^[A-Z]{3}$'`),
+}))
+
+export const distributions = pgTable('app_distributions', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  requesterUserId: text('requester_user_id').notNull(),
+  currency: text('currency').notNull(),
+  totalAmount: numeric('total_amount', { precision: 16, scale: 2 }).notNull(),
+  reason: text('reason').notNull(),
+  accountId: uuid('account_id'),
+  status: text('status').default('pending').notNull(),
+  approvalRequestId: uuid('approval_request_id'),
+  paidAt: timestamp('paid_at', { withTimezone: true }),
+  journalEntryId: uuid('journal_entry_id'),
+  ...timestamps,
+}, (table) => ({
+  workspaceIndex: index('app_distributions_workspace_idx').on(table.workspaceId, table.status, table.currency),
+  statusCheck: check('app_distributions_status_check', sql`${table.status} in ('pending', 'approved', 'rejected', 'cancelled', 'needs_revision', 'paid')`),
+  amountCheck: check('app_distributions_amount_check', sql`${table.totalAmount} > 0`),
+  currencyCheck: check('app_distributions_currency_check', sql`${table.currency} ~ '^[A-Z]{3}$'`),
+}))
+
+// Each partner's share, frozen when the distribution was proposed (profit-share percentages can change later without altering it).
+export const distributionLines = pgTable('app_distribution_lines', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  distributionId: uuid('distribution_id').notNull(),
+  partnerUserId: text('partner_user_id').notNull(),
+  profitSharePercent: numeric('profit_share_percent', { precision: 7, scale: 4 }).notNull(),
+  amount: numeric('amount', { precision: 16, scale: 2 }).notNull(),
+  status: text('status').default('pending').notNull(),
+  transactionId: uuid('transaction_id'),
+  paidAt: timestamp('paid_at', { withTimezone: true }),
+}, (table) => ({
+  partnerUnique: unique('app_distribution_lines_partner_unique').on(table.distributionId, table.partnerUserId),
+  statusCheck: check('app_distribution_lines_status_check', sql`${table.status} in ('pending', 'paid')`),
+  amountCheck: check('app_distribution_lines_amount_check', sql`${table.amount} >= 0`),
+}))
+
+// Platform support can only see a company's diagnostics after the company approves, for a limited time, and every use is logged
+// in the company's own audit trail. There is no permanent or hidden access.
+export const supportAccessGrants = pgTable('app_support_access_grants', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  supportUserId: text('support_user_id').notNull(),
+  reason: text('reason').notNull(),
+  requestedHours: integer('requested_hours').notNull(),
+  status: text('status').default('requested').notNull(),
+  approvalRequestId: uuid('approval_request_id'),
+  activatedAt: timestamp('activated_at', { withTimezone: true }),
+  expiresAt: timestamp('expires_at', { withTimezone: true }),
+  revokedByUserId: text('revoked_by_user_id'),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  ...timestamps,
+}, (table) => ({
+  workspaceIndex: index('app_support_access_grants_workspace_idx').on(table.workspaceId, table.status),
+  statusCheck: check('app_support_access_grants_status_check', sql`${table.status} in ('requested', 'active', 'rejected', 'revoked', 'expired', 'cancelled')`),
+  hoursCheck: check('app_support_access_grants_hours_check', sql`${table.requestedHours} between 1 and 24`),
+}))
+
 export const appSchema = {
   users,
   userCredentials,
@@ -1680,6 +2173,25 @@ export const appSchema = {
   salesLeadOwnershipEvents,
   jobs,
   schedulerRuns,
+  budgets,
+  budgetChanges,
+  paymentRequests,
+  distributions,
+  distributionLines,
+  supportAccessGrants,
+  ledgerAccounts,
+  journalEntries,
+  journalLines,
+  companyLoanInstallments,
+  companyLoanRestructures,
+  charityRequests,
+  charityMandates,
+  charityPayments,
+  approvalPolicies,
+  approvalRequests,
+  approvalDecisions,
+  approvalDelegations,
+  approvalAbsences,
   qaTemplates,
   deliverableReviews,
   deliverableDefects,
