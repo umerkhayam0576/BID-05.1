@@ -1,0 +1,177 @@
+import { and, eq, gte, inArray, isNull, lte, ne, sql } from 'drizzle-orm'
+import { db } from '../db'
+import {
+  permissions, projectAccess, projectDeliverables, projectSettings, projects, rolePermissions, salesLeads, salesQuotes, schedulerRuns, timeEntries, userRoles,
+} from '../db/app-schema'
+import { deadlineStatus, DEFAULT_WORK_SETTINGS, localNow } from '../projects/deadline'
+import type { WorkSettings } from '../projects/deadline'
+import { enqueue } from './queue'
+import type { NotifyPayload } from './handlers'
+
+/**
+ * Recurring scans. Each scan looks for things that need attention and queues notification jobs with a deterministic
+ * dedupe key, so running a scan again (or on two servers) never notifies anyone twice.
+ *
+ * To avoid flooding people when the scheduler is first switched on for an existing company, a scan only looks back
+ * a limited window (follow-ups 7 days, quotes 14 days, deadlines 14 days).
+ *
+ * Clients are never notified by these scans: the company has not defined a client-notification policy yet.
+ */
+
+const DAY = 86_400_000
+export const QUOTE_FOLLOW_UP_AFTER_DAYS = 3
+export const FOLLOW_UP_ESCALATE_AFTER_HOURS = 24
+export const FORGOTTEN_TIMER_HOURS = 12
+const BATCH = 500
+
+async function notify(workspaceId: string, dedupeKey: string, payload: NotifyPayload): Promise<number> {
+  if (!payload.recipientUserIds.length) return 0
+  return (await enqueue({ workspaceId, kind: 'notify', dedupeKey, payload: payload as unknown as Record<string, unknown> })) ? 1 : 0
+}
+
+/** Everyone in the company whose role holds the permission. */
+export async function usersWithPermission(workspaceId: string, code: string): Promise<string[]> {
+  const rows = await db.selectDistinct({ userId: userRoles.userId }).from(userRoles)
+    .innerJoin(rolePermissions, eq(rolePermissions.roleId, userRoles.roleId))
+    .innerJoin(permissions, eq(permissions.id, rolePermissions.permissionId))
+    .where(and(eq(userRoles.workspaceId, workspaceId), eq(userRoles.status, 'active'), eq(permissions.code, code)))
+  return rows.map((row: { userId: string }) => row.userId)
+}
+
+function managerLookup() {
+  const cache = new Map<string, string[]>()
+  return async (workspaceId: string) => {
+    if (!cache.has(workspaceId)) cache.set(workspaceId, await usersWithPermission(workspaceId, 'sales.leads.assign'))
+    return cache.get(workspaceId)!
+  }
+}
+
+export async function scanFollowUps(now: Date): Promise<number> {
+  const leads = await db.select().from(salesLeads).where(and(
+    isNull(salesLeads.mergedIntoLeadId), sql`${salesLeads.nextFollowUpAt} is not null`,
+    lte(salesLeads.nextFollowUpAt, now), gte(salesLeads.nextFollowUpAt, new Date(now.getTime() - 7 * DAY)),
+    sql`${salesLeads.stage} not in ('won', 'lost')`,
+  )).orderBy(salesLeads.nextFollowUpAt).limit(BATCH)
+  const managers = managerLookup()
+  let queued = 0
+  for (const lead of leads as Array<typeof salesLeads.$inferSelect>) {
+    const due = lead.nextFollowUpAt!
+    // The key includes the follow-up time, so rescheduling a follow-up earns a fresh reminder and a retry earns none.
+    queued += await notify(lead.workspaceId, `followup:${lead.id}:${due.getTime()}`, {
+      recipientUserIds: [lead.ownerUserId], type: 'follow_up', title: 'Follow-up due',
+      body: `${lead.companyName} (${lead.clientName}) is due for a follow-up.`, entityType: 'sales_lead', entityId: lead.id, email: true,
+    })
+    if (now.getTime() - due.getTime() >= FOLLOW_UP_ESCALATE_AFTER_HOURS * 3_600_000) {
+      const team = (await managers(lead.workspaceId)).filter((id) => id !== lead.ownerUserId)
+      queued += await notify(lead.workspaceId, `followup-escalation:${lead.id}:${due.getTime()}`, {
+        recipientUserIds: team, type: 'follow_up', title: 'Follow-up overdue',
+        body: `${lead.companyName}: the follow-up has been overdue for more than a day and still has not happened.`, entityType: 'sales_lead', entityId: lead.id,
+      })
+    }
+  }
+  return queued
+}
+
+export async function scanQuotes(now: Date): Promise<number> {
+  const rows = await db.select({ quote: salesQuotes, ownerUserId: salesLeads.ownerUserId, company: salesLeads.companyName }).from(salesQuotes)
+    .innerJoin(salesLeads, and(eq(salesLeads.id, salesQuotes.leadId), eq(salesLeads.workspaceId, salesQuotes.workspaceId)))
+    .where(and(
+      eq(salesQuotes.status, 'sent'),
+      lte(salesQuotes.sentAt, new Date(now.getTime() - QUOTE_FOLLOW_UP_AFTER_DAYS * DAY)),
+      gte(salesQuotes.sentAt, new Date(now.getTime() - 14 * DAY)),
+    )).limit(BATCH)
+  let queued = 0
+  for (const row of rows as Array<{ quote: typeof salesQuotes.$inferSelect; ownerUserId: string; company: string }>) {
+    queued += await notify(row.quote.workspaceId, `quote-followup:${row.quote.id}`, {
+      recipientUserIds: [row.ownerUserId], type: 'follow_up', title: 'Quotation has had no answer',
+      body: `${row.company}: quotation ${row.quote.quoteNumber} was sent ${QUOTE_FOLLOW_UP_AFTER_DAYS}+ days ago and the client has not replied.`,
+      entityType: 'sales_quote', entityId: row.quote.id, email: true,
+    })
+  }
+  return queued
+}
+
+export async function scanDeadlines(now: Date): Promise<number> {
+  const earliest = new Date(now.getTime() - 14 * DAY).toISOString().slice(0, 10)
+  const rows = await db.select().from(projects).where(and(
+    inArray(projects.status, ['planning', 'active', 'on_hold']), sql`${projects.dueDate} is not null`, gte(projects.dueDate, earliest),
+  )).limit(BATCH)
+  if (!rows.length) return 0
+  const list = rows as Array<typeof projects.$inferSelect>
+  const workspaceIds = Array.from(new Set(list.map((p) => p.workspaceId)))
+  const settingsRows = await db.select().from(projectSettings).where(inArray(projectSettings.workspaceId, workspaceIds))
+  const settingsFor = (workspaceId: string): WorkSettings => {
+    const row = settingsRows.find((s: { workspaceId: string }) => s.workspaceId === workspaceId)
+    return row ? { workingDays: row.workingDays as number[], holidays: row.holidays as string[], timezone: row.timezone } : DEFAULT_WORK_SETTINGS
+  }
+  const waiting = await db.select({ projectId: projectDeliverables.projectId }).from(projectDeliverables)
+    .where(and(inArray(projectDeliverables.projectId, list.map((p) => p.id)), eq(projectDeliverables.status, 'submitted')))
+  const awaiting = new Set(waiting.map((w: { projectId: string }) => w.projectId))
+  const access = await db.select({ projectId: projectAccess.projectId, userId: projectAccess.userId, role: projectAccess.accessRole }).from(projectAccess)
+    .where(and(inArray(projectAccess.projectId, list.map((p) => p.id)), ne(projectAccess.accessRole, 'client')))
+
+  let queued = 0
+  for (const project of list) {
+    const settings = settingsFor(project.workspaceId)
+    const status = deadlineStatus({ dueDate: project.dueDate, projectStatus: project.status, awaitingClient: awaiting.has(project.id), now, settings })
+    const people = access.filter((a: { projectId: string }) => a.projectId === project.id)
+    const everyone = people.map((a: { userId: string }) => a.userId)
+    const managers = people.filter((a: { role: string }) => a.role === 'manager').map((a: { userId: string }) => a.userId)
+    const today = localNow(now, settings.timezone).date
+    if (status.state === 'due_soon' || status.state === 'due_today') {
+      queued += await notify(project.workspaceId, `deadline:${project.id}:${status.state}:${today}`, {
+        recipientUserIds: everyone, type: 'deadline', title: status.state === 'due_today' ? 'Project due today' : 'Project deadline approaching',
+        body: `${project.name}: ${status.text}.`, entityType: 'project', entityId: project.id, email: status.state === 'due_today',
+      })
+    } else if (status.state === 'overdue') {
+      queued += await notify(project.workspaceId, `deadline-overdue:${project.id}:${project.dueDate}`, {
+        recipientUserIds: managers.length ? managers : everyone, type: 'deadline', title: 'Project is overdue',
+        body: `${project.name}: ${status.text}.`, entityType: 'project', entityId: project.id, email: true,
+      })
+    }
+  }
+  return queued
+}
+
+export async function scanForgottenTimers(now: Date): Promise<number> {
+  const rows = await db.select().from(timeEntries).where(and(
+    eq(timeEntries.status, 'running'), lte(timeEntries.lastResumedAt, new Date(now.getTime() - FORGOTTEN_TIMER_HOURS * 3_600_000)),
+  )).limit(BATCH)
+  let queued = 0
+  for (const entry of rows as Array<typeof timeEntries.$inferSelect>) {
+    queued += await notify(entry.workspaceId, `timer:${entry.id}`, {
+      recipientUserIds: [entry.userId], type: 'time', title: 'Your timer is still running',
+      body: `A timer has been running for more than ${FORGOTTEN_TIMER_HOURS} hours. If you forgot to stop it, stop it and ask your manager to correct the time.`,
+      entityType: 'time_entry', entityId: entry.id,
+    })
+  }
+  return queued
+}
+
+const SCANS: Array<[string, (now: Date) => Promise<number>]> = [
+  ['follow-ups', scanFollowUps], ['quotes', scanQuotes], ['deadlines', scanDeadlines], ['forgotten-timers', scanForgottenTimers],
+]
+
+export async function recordRun(name: string, startedAt: number, result: Record<string, unknown>, error: string | null) {
+  const values = { lastRunAt: new Date(), lastDurationMs: Date.now() - startedAt, lastResult: result, lastError: error }
+  await db.insert(schedulerRuns).values({ name, ...values }).onConflictDoUpdate({ target: schedulerRuns.name, set: values })
+}
+
+/** Runs every scan; one failing scan never stops the others, and each failure is recorded where administrators can see it. */
+export async function runScans(now: Date = new Date()): Promise<Record<string, number | string>> {
+  const out: Record<string, number | string> = {}
+  for (const [name, scan] of SCANS) {
+    const started = Date.now()
+    try {
+      const queued = await scan(now)
+      out[name] = queued
+      await recordRun(`scan:${name}`, started, { queued }, null)
+    } catch (error) {
+      const message = error instanceof Error ? error.message.slice(0, 300) : 'scan failed'
+      out[name] = `error: ${message}`
+      console.error(`[scheduler] scan "${name}" failed:`, message)
+      await recordRun(`scan:${name}`, started, {}, message).catch(() => undefined)
+    }
+  }
+  return out
+}
