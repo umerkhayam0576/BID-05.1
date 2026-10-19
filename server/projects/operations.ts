@@ -95,6 +95,7 @@ projectOpsRoutes.get('/settings', async (req, res) => {
     const settings = workSettingsFrom(row)
     return res.json({
       startRule: row?.startRule ?? 'none', depositPercent: row?.depositPercent ?? null, ...settings, configured: Boolean(row),
+      qaRequired: row?.qaRequired ?? false, notifyClientsByEmail: row?.notifyClientsByEmail ?? true, acceptanceReminderDays: row?.acceptanceReminderDays ?? null, remindClients: row?.remindClients ?? false,
       canConfigure: ctx.permissions.includes('projects.override'),
     })
   } catch (error) { return fail(res, error, 'Could not load project settings') }
@@ -123,12 +124,27 @@ projectOpsRoutes.put('/settings', async (req, res) => {
     const timezone = body.timezone === undefined ? 'UTC' : String(body.timezone)
     if (!isValidTimezone(timezone)) throw new HttpError(400, 'Unknown time zone')
     const before = await loadSettings(workspaceId)
-    const values = { startRule, depositPercent, workingDays: [...workingDays].sort(), holidays: [...new Set(holidays as string[])].sort(), timezone, updatedByUserId: ctx.userId, updatedAt: new Date() }
+    // Quality and delivery policy. Anything not sent keeps its current value, so saving the start rule never silently changes it.
+    const flag = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback)
+    let acceptanceReminderDays: number | null = before?.acceptanceReminderDays ?? null
+    if (body.acceptanceReminderDays !== undefined) {
+      if (body.acceptanceReminderDays === null || body.acceptanceReminderDays === '') acceptanceReminderDays = null
+      else {
+        const days = Number(body.acceptanceReminderDays)
+        if (!Number.isInteger(days) || days < 1 || days > 365) throw new HttpError(400, 'acceptanceReminderDays must be a whole number of days between 1 and 365, or empty to turn it off')
+        acceptanceReminderDays = days
+      }
+    }
+    const values = {
+      startRule, depositPercent, workingDays: [...workingDays].sort(), holidays: [...new Set(holidays as string[])].sort(), timezone,
+      qaRequired: flag(body.qaRequired, before?.qaRequired ?? false), notifyClientsByEmail: flag(body.notifyClientsByEmail, before?.notifyClientsByEmail ?? true),
+      acceptanceReminderDays, remindClients: flag(body.remindClients, before?.remindClients ?? false), updatedByUserId: ctx.userId, updatedAt: new Date(),
+    }
     await db.insert(projectSettings).values({ workspaceId, ...values }).onConflictDoUpdate({ target: projectSettings.workspaceId, set: values })
     await recordAudit(req, {
       workspaceId, action: 'project.settings_changed', entityType: 'project_settings',
       before: before ? { startRule: before.startRule, depositPercent: before.depositPercent, timezone: before.timezone } : undefined,
-      after: { startRule, depositPercent, workingDays: values.workingDays, holidays: values.holidays.length, timezone },
+      after: { startRule, depositPercent, workingDays: values.workingDays, holidays: values.holidays.length, timezone, qaRequired: values.qaRequired, notifyClientsByEmail: values.notifyClientsByEmail, acceptanceReminderDays, remindClients: values.remindClients },
     })
     return res.json({ ok: true })
   } catch (error) { return fail(res, error, 'Could not save project settings') }

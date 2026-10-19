@@ -69,6 +69,8 @@ export async function startHarness(shotsDir: string): Promise<Harness> {
       const body = url.includes('/api/') && response.status() >= 400 ? await response.text().catch(() => '') : ''
       if (url.includes('/api/') && response.status() >= 400) problems.push(`[${label}] [http ${response.status()}] ${response.request().method()} ${url.replace(baseUrl, '').replace(/workspaceId=[0-9a-f-]+/, 'workspaceId=…')} ${body.slice(0, 120)}`)
     })
+    // Screens ask people to confirm or type a reason with the browser's own dialogs; answer them as a person would.
+    page.on('dialog', (dialog) => { void (dialog.type() === 'prompt' ? dialog.accept('Checked and confirmed by the test') : dialog.accept()) })
     if (sessionToken) {
       const { SESSION_COOKIE_NAME } = await import('../server/auth/service')
       await page.setCookie({ name: SESSION_COOKIE_NAME, value: sessionToken, url: baseUrl })

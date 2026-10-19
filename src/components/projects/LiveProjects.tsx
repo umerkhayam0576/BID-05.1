@@ -1,3 +1,4 @@
+import { DeliverableQuality } from './DeliverableQuality'
 import { FormEvent, useState } from 'react'
 import { ArrowLeft, CheckCircle2, ClipboardList, Download, FileUp, MessageSquare, Plus, Send, Users } from 'lucide-react'
 import { useLive } from '../employee/live/liveApi'
@@ -197,6 +198,7 @@ function DeliverablesTab({ d, staff, myUserId, workspaceId, projectId, run }: { 
               {x.status === 'submitted' && <span className="text-[#c084fc]">Waiting for the client</span>}
               {x.status === 'accepted' && <span className="inline-flex items-center gap-1 text-[#4edea3]"><CheckCircle2 className="h-3 w-3" />Accepted by the client</span>}
             </div>
+            <DeliverableQuality workspaceId={workspaceId} deliverable={x} reviewing={reviewing} responsibleMe={responsibleMe} canManage={d.canManage} onChanged={() => void run(async () => undefined)} />
           </li>)
       })}</ul>
     </div>

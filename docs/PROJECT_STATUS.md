@@ -8,7 +8,7 @@ Updated 2026-10-19. Source of truth for requirements is `MASTER_COMPLETION_CHECK
 |---|---|---|
 | Type check | `npx tsc --noEmit` | passes (was briefly failing with 20 errors in sales/finance routes after the sales work; fixed 2026-10-19) |
 | Unit tests | `npm test` | 10 files, 59 tests, all pass |
-| Integration tests (real PostgreSQL, real Express app) | `npm run test:int` | 22 files, 374 tests, all pass (22 telephony, 24 lead, 20 commission, 20 project-operations, 12 time-clock, 23 background-job tests and the upgrade-script test); unit tests 59 |
+| Integration tests (real PostgreSQL, real Express app) | `npm run test:int` | 23 files, 396 tests, all pass (22 telephony, 24 lead, 20 commission, 20 project-operations, 12 time-clock, 23 background-job tests and the upgrade-script test); unit tests 59 |
 | Frontend build | `npx vite build` | passes (large-chunk warning only) |
 | Server bundle | `esbuild server.ts ...` | passes |
 | CI | written, not yet run | `.github/workflows/ci.yml` (type check, unit, integration, build) |

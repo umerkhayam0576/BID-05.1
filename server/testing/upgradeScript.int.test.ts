@@ -19,6 +19,7 @@ describe('existing-database upgrade script', () => {
       'app_sales_lead_ownership_events', 'app_commission_policies', 'app_client_acquisitions', 'app_commissions', 'app_commission_events',
       'app_telephony_calls', 'app_telephony_connections', 'app_telephony_do_not_call', 'app_telephony_webhook_events',
       'app_project_settings', 'app_project_events', 'app_time_entries', 'app_jobs', 'app_scheduler_runs',
+      'app_qa_templates', 'app_deliverable_reviews', 'app_deliverable_defects', 'app_deliveries', 'app_delivery_events',
     ]
     try {
       // Put the database back into its "before" state.
@@ -31,6 +32,10 @@ describe('existing-database upgrade script', () => {
       await client.query(`insert into app_sales_leads (workspace_id, company_name, client_name, owner_user_id) values ($1, 'Pre-existing lead', 'Someone', 'u')`, [workspace.id])
 
       await client.query(script)
+      // A database that already had app_project_settings from an earlier upgrade lacks the newer columns: the script must add them.
+      await client.query(`alter table app_project_deliverables drop column approved_at, drop column approved_by_user_id`)
+      await client.query(`alter table app_project_settings drop column qa_required, drop column notify_clients_by_email, drop column acceptance_reminder_days, drop column remind_clients`)
+      await client.query(script)
       await client.query(script) // idempotent
 
       const tables = (await client.query(`select table_name from information_schema.tables where table_schema = 'public'`)).rows.map((r) => r.table_name)
@@ -39,6 +44,10 @@ describe('existing-database upgrade script', () => {
       expect(columns).toEqual(expect.arrayContaining(['email', 'phone', 'website', 'created_by_user_id', 'merged_into_lead_id', 'merged_at']))
       const inviteColumns = (await client.query(`select column_name from information_schema.columns where table_name = 'app_workspace_invitations'`)).rows.map((r) => r.column_name)
       expect(inviteColumns).toEqual(expect.arrayContaining(['client_id', 'project_ids']))
+      const settingsColumns = (await client.query(`select column_name from information_schema.columns where table_name = 'app_project_settings'`)).rows.map((r) => r.column_name)
+      expect(settingsColumns).toEqual(expect.arrayContaining(['qa_required', 'notify_clients_by_email', 'acceptance_reminder_days', 'remind_clients']))
+      const deliverableColumns = (await client.query(`select column_name from information_schema.columns where table_name = 'app_project_deliverables'`)).rows.map((r) => r.column_name)
+      expect(deliverableColumns).toEqual(expect.arrayContaining(['approved_at', 'approved_by_user_id']))
       // Existing rows survive and the new columns start empty.
       const lead = (await client.query(`select company_name, email, merged_into_lead_id from app_sales_leads where workspace_id = $1`, [workspace.id])).rows[0]
       expect(lead).toEqual({ company_name: 'Pre-existing lead', email: null, merged_into_lead_id: null })

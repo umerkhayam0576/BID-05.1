@@ -5,6 +5,7 @@ import { pipeline } from 'node:stream/promises'
 import { db } from '../db'
 import { assertPermission, resolveAuthorizationContext, type AuthorizationContext } from '../auth/authorization'
 import { recordAudit } from '../audit/auditLog'
+import { assertReadyForReview, assertReadyToApprove, parseDefects, qualitySettings, recordDefects, recordDelivery, recordDeliveryEvent, currentDelivery } from '../quality/gates'
 import { notifyUsers } from '../communications/routes'
 import {
   clients, deliverableVersions, memberships, messagePolicies, projectAccess, projectDeliverables, projectMessages,
@@ -26,11 +27,11 @@ export const projectRoutes = Router()
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-class HttpError extends Error {
+export class HttpError extends Error {
   constructor(public status: number, message: string) { super(message) }
 }
 
-function fail(res: Response, error: unknown, fallback: string) {
+export function fail(res: Response, error: unknown, fallback: string) {
   const err = error as { status?: number; message?: string }
   const message = err?.message ?? ''
   if (message === 'Authentication required') return res.status(401).json({ error: message })
@@ -64,7 +65,7 @@ function idParam(value: unknown, label = 'Not found'): string {
   return v
 }
 
-async function context(req: Request) {
+export async function context(req: Request) {
   const workspaceId = workspaceOf(req)
   const ctx = await resolveAuthorizationContext(req, workspaceId)
   return { workspaceId, ctx, isClient: ctx.membershipRole === 'client', canManage: ctx.permissions.includes('projects.manage') }
@@ -100,7 +101,7 @@ async function internalMemberIds(workspaceId: string, ids: string[]): Promise<Se
   return new Set(rows.map((row: { userId: string }) => row.userId))
 }
 
-async function accessUserIds(projectId: string, roles: string[]): Promise<string[]> {
+export async function accessUserIds(projectId: string, roles: string[]): Promise<string[]> {
   const rows = await db.select({ userId: projectAccess.userId }).from(projectAccess).where(and(eq(projectAccess.projectId, projectId), inArray(projectAccess.accessRole, roles)))
   return rows.map((row: { userId: string }) => row.userId)
 }
@@ -110,7 +111,7 @@ async function grantAccess(workspaceId: string, projectId: string, userId: strin
     .onConflictDoNothing()
 }
 
-async function names(workspaceId: string, ids: string[]): Promise<Map<string, string>> {
+export async function names(workspaceId: string, ids: string[]): Promise<Map<string, string>> {
   const unique = Array.from(new Set(ids.filter(Boolean)))
   if (unique.length === 0) return new Map()
   const rows = await db.select({ userId: memberships.userId, name: users.displayName }).from(memberships)
@@ -239,7 +240,13 @@ projectRoutes.get('/:projectId', async (req, res) => {
     const { project, isManager, isClientUser } = await loadProject(workspaceId, idParam(req.params.projectId, 'Project not found'), ctx, isClient, canManage)
 
     let deliverableRows = await db.select().from(projectDeliverables).where(eq(projectDeliverables.projectId, project.id)).orderBy(asc(projectDeliverables.createdAt))
-    if (isClientUser) deliverableRows = deliverableRows.filter((d: { status: string }) => CLIENT_VISIBLE.includes(d.status))
+    if (isClientUser) {
+      deliverableRows = deliverableRows.filter((d: { status: string }) => CLIENT_VISIBLE.includes(d.status))
+      // Opening the project while a delivery is waiting counts as having seen it (once per person).
+      for (const waiting of deliverableRows.filter((d: { status: string }) => d.status === 'submitted')) {
+        await recordDeliveryEvent(workspaceId, waiting.id, 'viewed', ctx.userId, {}, true).catch(() => null)
+      }
+    }
     const versions = deliverableRows.length
       ? await db.select().from(deliverableVersions).where(inArray(deliverableVersions.deliverableId, deliverableRows.map((d: { id: string }) => d.id))).orderBy(asc(deliverableVersions.version))
       : []
@@ -464,7 +471,7 @@ projectRoutes.post('/:projectId/deliverables', async (req, res) => {
   } catch (error) { return fail(res, error, 'Failed to create the deliverable') }
 })
 
-async function loadDeliverable(req: Request) {
+export async function loadDeliverable(req: Request) {
   const { workspaceId, ctx, isClient, canManage } = await context(req)
   const [deliverable] = await db.select().from(projectDeliverables)
     .where(and(eq(projectDeliverables.id, idParam(req.params.deliverableId, 'Deliverable not found')), eq(projectDeliverables.workspaceId, workspaceId))).limit(1)
@@ -548,6 +555,7 @@ projectRoutes.get('/deliverables/:deliverableId/versions/:version/download', asy
     const downloadName = encodeURIComponent(version.fileName).replace(/[!'()*]/g, (character) =>
       `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
     )
+    if (view.isClientUser) await recordDeliveryEvent(workspaceId, deliverable.id, 'downloaded', (await context(req)).ctx.userId, { version: versionNumber })
     await recordAudit(req, {
       workspaceId, action: 'deliverable.file_downloaded', entityType: 'deliverable',
       entityId: deliverable.id, after: { version: versionNumber, client: view.isClientUser },
@@ -615,6 +623,10 @@ projectRoutes.post('/deliverables/:deliverableId/transition', async (req, res) =
       if (view.isClientUser) throw new HttpError(404, 'Deliverable not found')
       throw new HttpError(403, `Permission denied: you cannot ${action.replace(/_/g, ' ')} this deliverable`)
     }
+    // Quality gates: earlier defects must be dealt with before another review, and approval needs them verified (and a passed checklist if the company requires one).
+    if (action === 'submit_review') await assertReadyForReview(deliverable)
+    if (action === 'approve') await assertReadyToApprove(deliverable, await qualitySettings(workspaceId))
+    const defectsInput = action === 'return' ? parseDefects(req.body?.defects) : []
     if (action === 'submit_review') {
       if (deliverable.currentVersion < 1) throw new HttpError(409, 'Upload a version before sending it for review')
       if (!deliverable.reviewerUserId) throw new HttpError(409, 'Assign a reviewer before sending it for review')
@@ -625,6 +637,8 @@ projectRoutes.post('/deliverables/:deliverableId/transition', async (req, res) =
 
     const patch: Record<string, unknown> = { status: rule.to, updatedAt: new Date() }
     if (action === 'submit_client') patch.submittedAt = new Date()
+    if (action === 'approve') { patch.approvedAt = new Date(); patch.approvedByUserId = ctx.userId }
+    if (action === 'return') { patch.approvedAt = null; patch.approvedByUserId = null }
     if (action === 'submit_client') patch.clientVisibleVersion = deliverable.currentVersion
     if (action === 'accept') {
       patch.acceptedAt = new Date()
@@ -635,8 +649,13 @@ projectRoutes.post('/deliverables/:deliverableId/transition', async (req, res) =
       .where(and(eq(projectDeliverables.id, deliverable.id), inArray(projectDeliverables.status, rule.from))).returning({ id: projectDeliverables.id })
     if (!updated) throw new HttpError(409, `A deliverable that is ${deliverable.status.replace(/_/g, ' ')} cannot be moved that way`)
 
+    if (defectsInput.length) await recordDefects(workspaceId, deliverable, ctx.userId, defectsInput)
     const managers = await accessUserIds(view.project.id, ['manager'])
     const clientUsers = await accessUserIds(view.project.id, ['client'])
+    // The delivery record keeps each fact apart: published, emailed, viewed, downloaded, accepted. Acceptance is the client's act alone.
+    if (action === 'submit_client') await recordDelivery({ workspaceId, projectId: view.project.id, projectName: view.project.name, projectNumber: view.project.projectNumber, deliverable: { ...deliverable, currentVersion: deliverable.currentVersion }, publishedByUserId: ctx.userId, clientUserIds: clientUsers })
+    if (action === 'accept') await recordDeliveryEvent(workspaceId, deliverable.id, 'accepted', ctx.userId, { version: deliverable.clientVisibleVersion })
+    if (action === 'request_revision') await recordDeliveryEvent(workspaceId, deliverable.id, 'revision_requested', ctx.userId, { note })
     let recipients: string[] = []
     let title = ''
     if (action === 'submit_review') { recipients = [deliverable.reviewerUserId ?? '']; title = 'A deliverable is waiting for your review' }

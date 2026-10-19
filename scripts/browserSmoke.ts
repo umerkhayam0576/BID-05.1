@@ -32,6 +32,17 @@ async function clickByText(page: Page, text: string, selector = 'button, a, [rol
   return true
 }
 
+/** Opens the Quality & delivery panel, clicking again if the screen re-rendered under the first click. */
+async function openQuality(page: Page) {
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const open = await page.evaluate(() => Array.from(document.querySelectorAll('button[aria-expanded]')).some((b) => (b as HTMLElement).innerText.includes('Quality & delivery') && b.getAttribute('aria-expanded') === 'true'))
+    if (open) return true
+    await clickByText(page, 'Quality & delivery', 'button[aria-expanded]')
+    await sleep(700)
+  }
+  return false
+}
+
 /** Clicks a button inside the card (article) that contains `cardText`, so the right lead is used. */
 async function clickInCard(page: Page, cardText: string, buttonText: string) {
   const handle = await page.evaluateHandle((c, b) => {
@@ -76,7 +87,7 @@ async function main() {
     const deliverQueuedMail = async () => { await sleep(1200); await jobs.drain(new Date(Date.now() + 2000)) }
 
     // ---------------------------------------------------------------- seed a company through the real API
-    const co = await createTenant('Northwind Detailing', { owner: 'OWNER', rep: 'SALES', ann: 'EMPLOYEE', fin: 'FINANCE', client1: 'CLIENT' })
+    const co = await createTenant('Northwind Detailing', { owner: 'OWNER', rep: 'SALES', ann: 'EMPLOYEE', dan: 'EMPLOYEE', fin: 'FINANCE', client1: 'CLIENT' })
     // The sales rep and the detailer sign in to employee portals: employee membership + employee record + portal role.
     const employee = async (who: 'rep' | 'ann', portalRole: string) => {
       await db.update(schema.memberships).set({ role: 'employee' }).where(eq(schema.memberships.userId, co.users[who].id))
@@ -84,6 +95,8 @@ async function main() {
     }
     await employee('rep', 'sales')
     await employee('ann', 'services')
+    await db.update(schema.memberships).set({ role: 'employee' }).where(eq(schema.memberships.userId, co.users.dan.id))
+    await db.insert(schema.employees).values({ workspaceId: co.id, userId: co.users.dan.id, name: 'Dan Checker', portalRole: 'services', status: 'active', employeeNumber: 'E-dan' })
     await db.update(schema.users).set({ displayName: 'Olivia Owner' }).where(eq(schema.users.id, co.users.owner.id))
 
     const call = async (who: string, method: string, url: string, body?: Record<string, unknown>) => {
@@ -115,6 +128,11 @@ async function main() {
     await call('owner', 'POST', `/api/projects/${projectId}/activate`)
     await call('owner', 'POST', `/api/projects/${projectId}/auto-assign`, { skills: ['bim'] })
     await call('owner', 'POST', `/api/projects/${projectId}/tasks`, { title: 'Model the frame', estimatedHours: 12 })
+    // A deliverable that ann has finished and dan will review.
+    await call('owner', 'POST', `/api/projects/${projectId}/access`, { userId: co.users.dan.id, accessRole: 'member' })
+    const deliverable = await call('owner', 'POST', `/api/projects/${projectId}/deliverables`, { title: 'Frame drawing set', responsibleUserId: co.users.ann.id, reviewerUserId: co.users.dan.id })
+    await fetch(`${h.baseUrl}/api/projects/deliverables/${deliverable.id}/versions?workspaceId=${co.id}`, { method: 'POST', headers: { ...bearer(co.users.ann), 'X-File-Name': 'frame-drawings.pdf', 'X-File-Note': '', 'Content-Type': 'application/octet-stream' }, body: Buffer.from('drawing set contents') })
+    await call('ann', 'POST', `/api/projects/deliverables/${deliverable.id}/transition`, { action: 'submit_review' })
     await call('owner', 'POST', '/api/projects', { name: 'Warehouse extension', budget: 40000 })
     await call('owner', 'POST', '/api/finance/company/accounts', { name: 'Operating', openingBalance: 5000 })
     await call('owner', 'POST', '/api/finance/company/invoices', { invoiceNumber: 'INV-1001', issueDate: '2026-03-01', dueDate: '2026-04-01', amount: 4000, currency: 'USD', client: 'Apex Fabrication', project: 'Frame detailing', projectId })
@@ -292,6 +310,78 @@ async function main() {
     check('owner sees the submitted timesheet', await waitForText(ownerPage, 'Approve') && await waitForText(ownerPage, 'Frame detailing'))
     check('owner can approve the timesheet', await clickByText(ownerPage, 'Approve') && await waitForText(ownerPage, 'Time approved'))
     await h.shot(ownerPage, '16-owner-timesheet')
+
+    // ---------------------------------------------------------------- 3b. the reviewer, the owner and the client: quality review and delivery
+    const danPage = await h.newPage(await sessionFor(co.users.dan.id), 'reviewer')
+    await danPage.goto(h.baseUrl, { waitUntil: 'networkidle2' })
+    await sleep(800)
+    await clickByText(danPage, 'Projects')
+    check('reviewer: opens the project', await waitForText(danPage, 'Frame detailing') && await clickByText(danPage, 'Frame detailing'))
+    await h.shot(danPage, '18-reviewer-project')
+    check('reviewer: sees the deliverable waiting for review', await clickByText(danPage, 'Deliverables') && await waitForText(danPage, 'Frame drawing set'))
+    check('reviewer: opens Quality & delivery', await clickByText(danPage, 'Quality & delivery') && await waitForText(danPage, 'Delivery timeline'))
+    check('reviewer: timeline shows upload but nothing delivered yet', await waitForText(danPage, 'File uploaded') && await waitForText(danPage, 'Delivered to the client'))
+    await danPage.type('textarea[aria-label="Quick checklist items"]', 'Sheets are numbered\nRevisions are logged')
+    check('reviewer: starts a checklist', await clickByText(danPage, 'Start checklist') && await waitForText(danPage, 'Checklist started'))
+    for (let i = 0; i < 2; i++) {
+      // One result at a time, as a person would: the next button is enabled again once the screen has refreshed.
+      await danPage.waitForFunction(() => Array.from(document.querySelectorAll('button')).some((b) => (b as HTMLElement).innerText.trim() === 'pass' && !(b as HTMLButtonElement).disabled && !b.className.includes('border-[#4edea3]')), { timeout: 8000 }).catch(() => undefined)
+      await danPage.evaluate(() => { const next = Array.from(document.querySelectorAll('button')).find((b) => (b as HTMLElement).innerText.trim() === 'pass' && !(b as HTMLButtonElement).disabled && !b.className.includes('border-[#4edea3]')); (next as HTMLElement | undefined)?.click() })
+      await danPage.waitForFunction((n) => Array.from(document.querySelectorAll('button')).filter((b) => (b as HTMLElement).innerText.trim() === 'pass' && b.className.includes('border-[#4edea3]')).length >= (n as number), { timeout: 8000 }, i + 1).catch(() => undefined)
+      await sleep(400)
+    }
+    check('reviewer: completes the checklist', await clickByText(danPage, 'Complete checklist') && await waitForText(danPage, 'Checklist passed'))
+    await h.shot(danPage, '18-reviewer-checklist')
+    check('reviewer: approves the deliverable', await clickByText(danPage, 'Approve') && await waitForText(danPage, 'Approved'))
+
+    await clickByText(ownerPage, 'Project Operations')
+    await clickByText(ownerPage, 'Projects & deliverables', OPS_TABS)
+    check('owner: reaches the live project view from the company workspace', await waitForText(ownerPage, 'Frame detailing') && await clickByText(ownerPage, 'Frame detailing'))
+    await waitForText(ownerPage, 'Deliverables (')
+    await clickByText(ownerPage, 'Deliverables (')
+    await sleep(800)
+    await h.shot(ownerPage, '18b-owner-deliverables')
+    check('owner: sees the approved deliverable ready to hand over', await waitForText(ownerPage, 'Submit to client'))
+    inbox.length = 0
+    check('owner: hands it to the client', await clickByText(ownerPage, 'Submit to client') && await waitForText(ownerPage, 'Waiting for the client'))
+    await waitForText(ownerPage, 'Frame drawing set')
+    await openQuality(ownerPage)
+    check('owner: timeline shows it was delivered but not yet seen or accepted', await waitForText(ownerPage, 'Delivered to the client') && (await bodyText(ownerPage)).toLowerCase().includes('client accepted'))
+    await deliverQueuedMail()
+    const deliveryMail = inbox.find((m) => m.to.includes(clientEmail))
+    const deliveryText = (deliveryMail?.raw ?? '').replace(/=\r?\n/g, '').replace(/=([0-9A-F]{2})/g, (_m, hex) => String.fromCharCode(parseInt(hex, 16)))
+    check('client is emailed about the delivery: project, deliverable, version and time, no file or password', !!deliveryMail && deliveryText.includes('Frame drawing set') && deliveryText.includes('Frame detailing') && /Delivered: 20\d\d-\d\d-\d\d/.test(deliveryText) && !/password:|attachment/i.test(deliveryText))
+    await h.shot(ownerPage, '19-owner-delivery-timeline')
+
+    const deliveredClient = await h.newPage(await sessionFor(co.users.client1.id), 'client-delivery')
+    await deliveredClient.goto(h.baseUrl, { waitUntil: 'networkidle2' })
+    check('client sees the delivery waiting for them', await waitForText(deliveredClient, 'waiting for your review') && await clickByText(deliveredClient, 'Frame detailing'))
+    check('client sees their own delivery history', await waitForText(deliveredClient, 'Delivered to you') && await waitForText(deliveredClient, 'You opened it'))
+    const clientDeliveryText = await bodyText(deliveredClient)
+    check('client sees nothing about internal review or defects', !/checklist|defect|reviewer|Dan Checker|Ann Detailer/i.test(clientDeliveryText))
+    await h.shot(deliveredClient, '20-client-delivery')
+    check('client accepts the delivery', await clickByText(deliveredClient, 'Accept') && await waitForText(deliveredClient, 'Accepted'))
+    await clickByText(ownerPage, 'Project Operations')
+    await clickByText(ownerPage, 'Projects & deliverables', OPS_TABS)
+    await waitForText(ownerPage, 'Warehouse extension')
+    await sleep(500)
+    await clickByText(ownerPage, 'Frame detailing')
+    await waitForText(ownerPage, 'Deliverables (')
+    await clickByText(ownerPage, 'Deliverables (')
+    await waitForText(ownerPage, 'Frame drawing set')
+    await waitForText(ownerPage, 'Frame drawing set')
+    await openQuality(ownerPage)
+    check('owner: timeline now records the client opening it and accepting it, as separate steps', await waitForText(ownerPage, 'Client opened it') && await waitForText(ownerPage, 'Accepted by the client'))
+    await h.shot(ownerPage, '21-owner-accepted-timeline')
+
+    // owner: quality & delivery policy screen
+    await clickByText(ownerPage, 'Project Operations')
+    await clickByText(ownerPage, 'Quality & delivery', OPS_TABS)
+    check('owner: delivery policy and review standards screen', await waitForText(ownerPage, 'Delivery policy') && await waitForText(ownerPage, 'Review standards'))
+    await ownerPage.type('input[aria-label="Standard name"]', 'Structural drawings')
+    await ownerPage.type('textarea[aria-label="Checks"]', 'Grid lines match the model\nTitle block complete')
+    check('owner: creates a review standard', await clickByText(ownerPage, 'Create standard') && await waitForText(ownerPage, 'Review standard created'))
+    await h.shot(ownerPage, '22-owner-quality-policy')
 
     // ---------------------------------------------------------------- 4. the client
     const clientPage = await h.newPage(await sessionFor(co.users.client1.id), 'client')

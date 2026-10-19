@@ -396,6 +396,46 @@ CREATE TABLE "app_company_loans" (
 	CONSTRAINT "app_company_loans_workspace_number_unique" UNIQUE("workspace_id","loan_number")
 );
 
+CREATE TABLE "app_deliverable_defects" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"deliverable_id" uuid NOT NULL,
+	"review_id" uuid,
+	"review_item_id" text,
+	"found_in_version" integer NOT NULL,
+	"description" text NOT NULL,
+	"severity" text DEFAULT 'major' NOT NULL,
+	"status" text DEFAULT 'open' NOT NULL,
+	"found_by_user_id" text NOT NULL,
+	"fixed_in_version" integer,
+	"fixed_by_user_id" text,
+	"fix_note" text,
+	"verified_by_user_id" text,
+	"waived_by_user_id" text,
+	"resolution_note" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_deliverable_defects_review_item_unique" UNIQUE("review_id","review_item_id"),
+	CONSTRAINT "app_deliverable_defects_severity_check" CHECK ("app_deliverable_defects"."severity" in ('minor', 'major', 'critical')),
+	CONSTRAINT "app_deliverable_defects_status_check" CHECK ("app_deliverable_defects"."status" in ('open', 'fixed', 'verified', 'waived'))
+);
+
+CREATE TABLE "app_deliverable_reviews" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"deliverable_id" uuid NOT NULL,
+	"version" integer NOT NULL,
+	"template_id" uuid,
+	"template_name" text,
+	"items" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"reviewer_user_id" text NOT NULL,
+	"status" text DEFAULT 'in_progress' NOT NULL,
+	"completed_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_deliverable_reviews_version_unique" UNIQUE("deliverable_id","version"),
+	CONSTRAINT "app_deliverable_reviews_status_check" CHECK ("app_deliverable_reviews"."status" in ('in_progress', 'passed', 'failed'))
+);
+
 CREATE TABLE "app_deliverable_versions" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"workspace_id" uuid NOT NULL,
@@ -412,6 +452,27 @@ CREATE TABLE "app_deliverable_versions" (
 	CONSTRAINT "app_deliverable_versions_deliverable_version_unique" UNIQUE("deliverable_id","version"),
 	CONSTRAINT "app_deliverable_versions_sha256_check" CHECK ("app_deliverable_versions"."sha256" IS NULL OR "app_deliverable_versions"."sha256" ~ '^[0-9a-f]{64}$'),
 	CONSTRAINT "app_deliverable_versions_file_size_check" CHECK ("app_deliverable_versions"."file_size_bytes" IS NULL OR "app_deliverable_versions"."file_size_bytes" >= 0)
+);
+
+CREATE TABLE "app_deliveries" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"project_id" uuid NOT NULL,
+	"deliverable_id" uuid NOT NULL,
+	"version" integer NOT NULL,
+	"published_by_user_id" text NOT NULL,
+	"published_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "app_delivery_events" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"delivery_id" uuid NOT NULL,
+	"event_type" text NOT NULL,
+	"actor_user_id" text,
+	"detail" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_delivery_events_type_check" CHECK ("app_delivery_events"."event_type" in ('published', 'email_sent', 'viewed', 'downloaded', 'accepted', 'revision_requested', 'reminder_sent'))
 );
 
 CREATE TABLE "app_departments" (
@@ -1031,6 +1092,8 @@ CREATE TABLE "app_project_deliverables" (
 	"submitted_at" timestamp with time zone,
 	"accepted_at" timestamp with time zone,
 	"accepted_by_user_id" text,
+	"approved_at" timestamp with time zone,
+	"approved_by_user_id" text,
 	"created_by_user_id" text NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -1073,6 +1136,10 @@ CREATE TABLE "app_project_settings" (
 	"working_days" jsonb DEFAULT '[1,2,3,4,5]'::jsonb NOT NULL,
 	"holidays" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"timezone" text DEFAULT 'UTC' NOT NULL,
+	"qa_required" boolean DEFAULT false NOT NULL,
+	"notify_clients_by_email" boolean DEFAULT true NOT NULL,
+	"acceptance_reminder_days" integer,
+	"remind_clients" boolean DEFAULT false NOT NULL,
 	"updated_by_user_id" text,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "app_project_settings_workspace_unique" UNIQUE("workspace_id"),
@@ -1115,6 +1182,19 @@ CREATE TABLE "app_projects" (
 	"metadata" jsonb DEFAULT '{}'::jsonb NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "app_qa_templates" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"name" text NOT NULL,
+	"description" text,
+	"items" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"active" boolean DEFAULT true NOT NULL,
+	"created_by_user_id" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_qa_templates_workspace_name_unique" UNIQUE("workspace_id","name")
 );
 
 CREATE TABLE "app_reminder_targets" (
@@ -1503,6 +1583,9 @@ CREATE INDEX "app_commission_events_commission_idx" ON "app_commission_events" U
 CREATE INDEX "app_commission_policies_lookup_idx" ON "app_commission_policies" USING btree ("workspace_id","kind","effective_from");
 CREATE INDEX "app_commissions_recipient_idx" ON "app_commissions" USING btree ("workspace_id","recipient_user_id","status");
 CREATE INDEX "app_commissions_status_idx" ON "app_commissions" USING btree ("workspace_id","status","created_at");
+CREATE INDEX "app_deliverable_defects_deliverable_idx" ON "app_deliverable_defects" USING btree ("workspace_id","deliverable_id","status");
+CREATE INDEX "app_deliveries_deliverable_idx" ON "app_deliveries" USING btree ("workspace_id","deliverable_id","published_at");
+CREATE INDEX "app_delivery_events_delivery_idx" ON "app_delivery_events" USING btree ("workspace_id","delivery_id","created_at");
 CREATE INDEX "app_group_companies_workspace_idx" ON "app_group_companies" USING btree ("workspace_id");
 CREATE INDEX "app_group_members_user_idx" ON "app_group_members" USING btree ("user_id");
 CREATE INDEX "app_jobs_due_idx" ON "app_jobs" USING btree ("status","run_at");

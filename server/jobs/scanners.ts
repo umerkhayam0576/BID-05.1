@@ -1,7 +1,7 @@
-import { and, eq, gte, inArray, isNull, lte, ne, sql } from 'drizzle-orm'
+import { and, desc, eq, gte, inArray, isNull, lte, ne, sql } from 'drizzle-orm'
 import { db } from '../db'
 import {
-  permissions, projectAccess, projectDeliverables, projectSettings, projects, rolePermissions, salesLeads, salesQuotes, schedulerRuns, timeEntries, userRoles,
+  deliveries, permissions, projectAccess, projectDeliverables, projectSettings, projects, rolePermissions, salesLeads, salesQuotes, schedulerRuns, timeEntries, userRoles,
 } from '../db/app-schema'
 import { deadlineStatus, DEFAULT_WORK_SETTINGS, localNow } from '../projects/deadline'
 import type { WorkSettings } from '../projects/deadline'
@@ -148,8 +148,45 @@ export async function scanForgottenTimers(now: Date): Promise<number> {
   return queued
 }
 
+/**
+ * A delivery the client has not answered after the company's acceptance period. Managers are told once; the client is only
+ * reminded if the company switched that on. NOTHING is ever accepted automatically: acceptance stays the client's own decision.
+ */
+export async function scanAcceptancePending(now: Date): Promise<number> {
+  const rules = await db.select().from(projectSettings).where(sql`${projectSettings.acceptanceReminderDays} is not null`)
+  let queued = 0
+  for (const rule of rules as Array<typeof projectSettings.$inferSelect>) {
+    const days = rule.acceptanceReminderDays!
+    const waiting = await db.select({ deliverable: projectDeliverables, projectName: projects.name }).from(projectDeliverables)
+      .innerJoin(projects, eq(projects.id, projectDeliverables.projectId))
+      .where(and(
+        eq(projectDeliverables.workspaceId, rule.workspaceId), eq(projectDeliverables.status, 'submitted'),
+        lte(projectDeliverables.submittedAt, new Date(now.getTime() - days * DAY)), gte(projectDeliverables.submittedAt, new Date(now.getTime() - 90 * DAY)),
+      )).limit(BATCH)
+    for (const { deliverable, projectName } of waiting as Array<{ deliverable: typeof projectDeliverables.$inferSelect; projectName: string }>) {
+      const stamp = deliverable.submittedAt!.getTime()
+      const people = await db.select({ userId: projectAccess.userId, role: projectAccess.accessRole }).from(projectAccess).where(eq(projectAccess.projectId, deliverable.projectId))
+      const managers = people.filter((p: { role: string }) => p.role === 'manager').map((p: { userId: string }) => p.userId)
+      queued += await notify(rule.workspaceId, `acceptance-overdue:${deliverable.id}:${stamp}`, {
+        recipientUserIds: managers.length ? managers : people.filter((p: { role: string }) => p.role !== 'client').map((p: { userId: string }) => p.userId),
+        type: 'delivery', title: 'Client has not responded to a delivery',
+        body: `${projectName}: "${deliverable.title}" was delivered ${days}+ days ago and has not been accepted or sent back for revision.`, entityType: 'project_deliverable', entityId: deliverable.id, email: true,
+      })
+      if (rule.remindClients) {
+        const [delivery] = await db.select({ id: deliveries.id }).from(deliveries).where(and(eq(deliveries.deliverableId, deliverable.id))).orderBy(desc(deliveries.publishedAt)).limit(1)
+        for (const userId of people.filter((p: { role: string }) => p.role === 'client').map((p: { userId: string }) => p.userId)) {
+          const base = { recipientUserIds: [userId], projectId: deliverable.projectId }
+          if (await enqueue({ workspaceId: rule.workspaceId, kind: 'client_notify', dedupeKey: `acceptance-remind-app:${deliverable.id}:${stamp}:${userId}`, payload: { ...base, inApp: true, type: 'delivery', title: 'A delivery is waiting for your response', body: `${projectName}: "${deliverable.title}" is waiting for you to accept it or ask for a revision.`, entityType: 'project_deliverable', entityId: deliverable.id } })) queued++
+          if (await enqueue({ workspaceId: rule.workspaceId, kind: 'client_notify', dedupeKey: `acceptance-remind-mail:${deliverable.id}:${stamp}:${userId}`, payload: { ...base, email: true, deliveryId: delivery?.id, eventType: 'reminder_sent', emailSubject: 'A delivery is waiting for your response', emailText: `${projectName}: "${deliverable.title}" was delivered and is waiting for you to accept it or ask for a revision.` } })) queued++
+        }
+      }
+    }
+  }
+  return queued
+}
+
 const SCANS: Array<[string, (now: Date) => Promise<number>]> = [
-  ['follow-ups', scanFollowUps], ['quotes', scanQuotes], ['deadlines', scanDeadlines], ['forgotten-timers', scanForgottenTimers],
+  ['follow-ups', scanFollowUps], ['quotes', scanQuotes], ['deadlines', scanDeadlines], ['forgotten-timers', scanForgottenTimers], ['acceptance', scanAcceptancePending],
 ]
 
 export async function recordRun(name: string, startedAt: number, result: Record<string, unknown>, error: string | null) {

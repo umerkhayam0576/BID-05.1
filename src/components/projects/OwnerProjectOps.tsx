@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { projectsApi } from './projectsApi'
+import { LiveProjects } from './LiveProjects'
 
 interface Project { id: string; name: string; projectNumber: string | null; status: string; dueDate: string | null; budget?: string }
 interface Readiness { rule: string; satisfied: boolean; missing: string | null; budget: string; collected: string; required: string | null; purchaseOrder: string | null; creditApproved: boolean }
@@ -74,6 +75,18 @@ function WorkloadTab({ workspaceId }: { workspaceId: string }) {
       </div>
     </div>
   )
+}
+
+/** The same live project view employees use (tasks, deliverables, review, hand to client), for owners and managers. */
+function ProjectsTab({ workspaceId }: { workspaceId: string }) {
+  const [myUserId, setMyUserId] = useState('')
+  const [error, setError] = useState('')
+  useEffect(() => {
+    fetch('/api/auth/me', { credentials: 'include' }).then((r) => (r.ok ? r.json() : Promise.reject(new Error('Could not identify you')))).then((p) => setMyUserId(p.user.id)).catch((e) => setError(e instanceof Error ? e.message : 'Could not identify you'))
+  }, [])
+  if (error) return <p role="alert" className="text-sm text-red-300">{error}</p>
+  if (!myUserId) return <p className="text-sm text-[#86948a]">Loading projects…</p>
+  return <LiveProjects workspaceId={workspaceId} myUserId={myUserId} canCreate onChanged={() => undefined} />
 }
 
 function StartAssignTab({ workspaceId }: { workspaceId: string }) {
@@ -259,7 +272,67 @@ function RulesTab({ workspaceId }: { workspaceId: string }) {
   )
 }
 
-const TABS = [{ id: 'workload', label: 'Workload' }, { id: 'start', label: 'Start & assign' }, { id: 'timesheets', label: 'Timesheets' }, { id: 'rules', label: 'Rules & skills' }] as const
+interface QaTemplate { id: string; name: string; description: string | null; active: boolean; items: Array<{ id: string; text: string; required: boolean }> }
+
+function QualityTab({ workspaceId }: { workspaceId: string }) {
+  const [templates, setTemplates] = useState<QaTemplate[]>([])
+  const [settings, setSettings] = useState<(Settings & { qaRequired: boolean; notifyClientsByEmail: boolean; acceptanceReminderDays: number | null; remindClients: boolean }) | null>(null)
+  const [form, setForm] = useState({ name: '', items: '' })
+  const load = useCallback(async () => {
+    setTemplates((await projectsApi<{ templates: QaTemplate[] }>(workspaceId, '/qa-templates')).templates)
+    setSettings(await projectsApi(workspaceId, '/settings'))
+  }, [workspaceId])
+  const { run, banners } = useAction(load)
+  useEffect(() => { void load().catch(() => undefined) }, [load])
+
+  // Saving a policy sends the whole current configuration with the one change, so nothing else is altered.
+  const savePolicy = (changes: Record<string, unknown>, done: string) => run(async () => {
+    if (!settings) return ''
+    await projectsApi(workspaceId, '/settings', { method: 'PUT', body: { startRule: settings.startRule, depositPercent: settings.depositPercent ?? undefined, workingDays: settings.workingDays, holidays: settings.holidays, timezone: settings.timezone, ...changes } })
+    return done
+  })
+  const create = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    void run(async () => {
+      await projectsApi(workspaceId, '/qa-templates', { method: 'POST', body: { name: form.name, items: form.items.split('\n').map((t) => t.trim()).filter(Boolean).map((text) => ({ text, required: true })) } })
+      setForm({ name: '', items: '' })
+      return 'Review standard created. Reviewers can choose it when they start a checklist.'
+    })
+  }
+  if (!settings) return <p className="text-sm text-[#86948a]">Loading…</p>
+  return (
+    <div className="space-y-4">
+      {banners}
+      <section className={`${card} space-y-3`}>
+        <h3 className="text-sm font-semibold text-white">Delivery policy</h3>
+        <label className="flex items-start gap-2 text-xs text-[#bbcabf]"><input type="checkbox" disabled={!settings.canConfigure} checked={settings.qaRequired} onChange={(e) => void savePolicy({ qaRequired: e.target.checked }, 'Saved.')} /><span><span className="text-white">Require a passed review checklist before approval.</span> A deliverable cannot be approved until its reviewer has completed a checklist for the current version with no failed items.</span></label>
+        <label className="flex items-start gap-2 text-xs text-[#bbcabf]"><input type="checkbox" disabled={!settings.canConfigure} checked={settings.notifyClientsByEmail} onChange={(e) => void savePolicy({ notifyClientsByEmail: e.target.checked }, 'Saved.')} /><span><span className="text-white">Email clients when something is delivered.</span> The email says what was delivered and when, and points to the signed-in portal. It never contains a file, a file link or a password. The in-app notice is always sent.</span></label>
+        <div className="flex flex-wrap items-center gap-2 text-xs text-[#bbcabf]">
+          <span className="text-white">Tell managers when a client has not responded after</span>
+          <input aria-label="Acceptance reminder days" type="number" min="1" max="365" disabled={!settings.canConfigure} className={`${field} w-20`} defaultValue={settings.acceptanceReminderDays ?? ''} onBlur={(e) => { const v = e.target.value.trim(); if ((v === '' ? null : Number(v)) !== settings.acceptanceReminderDays) void savePolicy({ acceptanceReminderDays: v === '' ? null : Number(v) }, v === '' ? 'Escalation switched off.' : 'Saved.') }} />
+          <span>days (leave empty for never). Nothing is ever accepted automatically.</span>
+        </div>
+        <label className="flex items-start gap-2 text-xs text-[#bbcabf]"><input type="checkbox" disabled={!settings.canConfigure || settings.acceptanceReminderDays === null} checked={settings.remindClients} onChange={(e) => void savePolicy({ remindClients: e.target.checked }, 'Saved.')} /><span><span className="text-white">Also remind the client.</span> Off by default.</span></label>
+        {!settings.canConfigure && <p className="text-xs text-[#f0b44d]">You can view these settings; changing them needs the project configuration permission.</p>}
+      </section>
+      <section className={`${card} space-y-3`}>
+        <h3 className="text-sm font-semibold text-white">Review standards</h3>
+        <p className="text-[11px] text-[#86948a]">A review standard is a checklist your reviewers work through, for example "Structural drawings" or "BIM model". Editing one never changes a review already in progress.</p>
+        {templates.length === 0 ? <p className="text-xs text-[#86948a]">No standards yet. Reviewers can still type a quick checklist.</p> : <ul className="space-y-1.5">{templates.map((t) => <li key={t.id} className="rounded-lg bg-[#080d18] px-3 py-2 text-xs text-[#bbcabf]">
+          <div className="flex flex-wrap items-center justify-between gap-2"><span><span className="font-semibold text-white">{t.name}</span> · {t.items.length} checks{!t.active && <span className="ml-2 text-[#f0b44d]">retired</span>}</span>
+            {settings.canConfigure && <button type="button" onClick={() => void run(async () => { await projectsApi(workspaceId, `/qa-templates/${t.id}`, { method: 'PATCH', body: { active: !t.active } }); return t.active ? 'Standard retired.' : 'Standard restored.' })} className="rounded border border-[#2b3851] px-2 py-1 text-white">{t.active ? 'Retire' : 'Restore'}</button>}</div>
+          <p className="mt-1 text-[#86948a]">{t.items.map((i) => i.text).join(' · ')}</p></li>)}</ul>}
+        {settings.canConfigure && <form onSubmit={create} className="space-y-2 border-t border-[#222a3d] pt-3">
+          <input aria-label="Standard name" required maxLength={120} placeholder="Name, e.g. Structural drawings" className={`${field} w-full`} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+          <textarea aria-label="Checks" required placeholder="One check per line" className={`${field} h-24 w-full`} value={form.items} onChange={(e) => setForm({ ...form, items: e.target.value })} />
+          <button className="rounded-lg bg-[#4edea3] px-3 py-2 text-xs font-bold text-[#07101f]">Create standard</button>
+        </form>}
+      </section>
+    </div>
+  )
+}
+
+const TABS = [{ id: 'workload', label: 'Workload' }, { id: 'projects', label: 'Projects & deliverables' }, { id: 'start', label: 'Start & assign' }, { id: 'timesheets', label: 'Timesheets' }, { id: 'quality', label: 'Quality & delivery' }, { id: 'rules', label: 'Rules & skills' }] as const
 
 /** Owner / project manager view of starting, staffing and measuring projects. Every action is permission-checked by the server. */
 export function OwnerProjectOps({ workspaceId }: { workspaceId: string }) {
@@ -270,8 +343,10 @@ export function OwnerProjectOps({ workspaceId }: { workspaceId: string }) {
         {TABS.map((t) => <button key={t.id} type="button" aria-current={tab === t.id ? 'page' : undefined} onClick={() => setTab(t.id)} className={`rounded-lg border px-3 py-2 text-xs font-mono ${tab === t.id ? 'border-[#4edea3]/40 bg-[#4edea3]/10 font-bold text-[#4edea3]' : 'border-transparent text-[#bbcabf] hover:bg-[#131b2e]'}`}>{t.label}</button>)}
       </nav>
       {tab === 'workload' && <WorkloadTab workspaceId={workspaceId} />}
+      {tab === 'projects' && <ProjectsTab workspaceId={workspaceId} />}
       {tab === 'start' && <StartAssignTab workspaceId={workspaceId} />}
       {tab === 'timesheets' && <TimesheetsTab workspaceId={workspaceId} />}
+      {tab === 'quality' && <QualityTab workspaceId={workspaceId} />}
       {tab === 'rules' && <RulesTab workspaceId={workspaceId} />}
     </div>
   )

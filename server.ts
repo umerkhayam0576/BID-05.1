@@ -13,6 +13,7 @@ import { communicationRoutes } from './server/communications/routes'
 import { groupRoutes } from './server/groups/routes'
 import { projectRoutes } from './server/projects/routes'
 import { projectOpsRoutes } from './server/projects/operations'
+import { qualityRoutes } from './server/quality/routes'
 import { salesRoutes } from './server/sales/routes'
 import { telephonyRoutes, telephonyWebhookRoutes } from './server/telephony/routes'
 import { commissionRoutes } from './server/commissions/routes'
@@ -72,6 +73,7 @@ export function createApp() {
   app.use('/api/groups', requireAuthentication, groupRoutes)
   // Operations first: fixed paths such as /workload must not be read as a project id by the main router.
   app.use('/api/projects', requireAuthentication, projectOpsRoutes)
+  app.use('/api/projects', requireAuthentication, qualityRoutes)
   app.use('/api/projects', requireAuthentication, projectRoutes)
   app.use('/api/sales', requireAuthentication, salesRoutes)
   app.use('/api/telephony', requireAuthentication, telephonyRoutes)

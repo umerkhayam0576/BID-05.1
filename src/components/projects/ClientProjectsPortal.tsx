@@ -110,6 +110,14 @@ function ClientProjectList({ workspaceId, onOpen }: { workspaceId: string; onOpe
   )
 }
 
+/** What the client can see about one delivery: when it reached them and what they did with it. Nothing internal. */
+function ClientDeliveryHistory({ workspaceId, deliverableId }: { workspaceId: string; deliverableId: string }) {
+  const history = useLive(() => projectsApi<{ milestones: Array<{ key: string; label: string; at: string | null }> }>(workspaceId, `/deliverables/${deliverableId}/timeline`), [workspaceId, deliverableId], 60_000)
+  const items = history.data?.milestones ?? []
+  if (items.length === 0) return null
+  return <ol className="mt-3 space-y-0.5 text-[11px]" aria-label="Delivery history">{items.map((m) => <li key={m.key} className="flex gap-2"><span className={m.at ? 'text-[#4edea3]' : 'text-[#475569]'}>{m.at ? '●' : '○'}</span><span className={m.at ? 'text-white' : 'text-[#667085]'}>{m.label}</span><span className="text-[#86948a]">{m.at ? when(m.at) : ''}</span></li>)}</ol>
+}
+
 function ClientProject({ workspaceId, projectId, onBack }: { workspaceId: string; projectId: string; onBack: () => void }) {
   const detail = useLive(() => projectsApi<ClientDetail>(workspaceId, `/${projectId}`), [workspaceId, projectId], 15_000)
   const [error, setError] = useState('')
@@ -142,6 +150,7 @@ function ClientProject({ workspaceId, projectId, onBack }: { workspaceId: string
             {x.description && <p className="mt-1 text-xs text-[#aeb8c8]">{x.description}</p>}
             <ul className="mt-2 space-y-1 text-[11px] text-[#aeb8c8]">{x.versions.map((v) => <li key={v.version} className="flex flex-wrap items-center gap-2">Version {v.version} · {v.fileName}{v.note ? ` — ${v.note}` : ''} <span className="text-[#667085]">({when(v.uploadedAt)})</span>{v.hasFile && <a href={projectFileUrl(workspaceId, x.id, v.version)} download className="inline-flex items-center gap-1 rounded border border-[#2b3851] px-2 py-1 text-[#7db2ff]"><Download className="h-3 w-3" />Download</a>}</li>)}</ul>
             {x.status === 'submitted' && <div className="mt-3 flex flex-wrap gap-2"><button type="button" onClick={() => decide(x, 'accept')} className="rounded-lg bg-[#4edea3] px-4 py-2 text-xs font-bold text-[#07101f]">Accept</button><button type="button" onClick={() => decide(x, 'request_revision')} className="rounded-lg border border-[#f0b44d]/50 px-4 py-2 text-xs font-semibold text-[#f0b44d]">Request a revision</button></div>}
+            {['submitted', 'accepted', 'revision_requested'].includes(x.status) && <ClientDeliveryHistory workspaceId={workspaceId} deliverableId={x.id} />}
             {x.status === 'revision_requested' && <p className="mt-3 text-xs text-[#f0b44d]">Revision requested. The team is working on a new version.</p>}
             {x.status === 'accepted' && <p className="mt-3 inline-flex items-center gap-1 text-xs text-[#4edea3]"><CheckCircle2 className="h-3.5 w-3.5" />Accepted {when(x.acceptedAt)}</p>}
           </li>))}</ul>

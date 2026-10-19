@@ -1,6 +1,6 @@
 import { and, eq, inArray, ne } from 'drizzle-orm'
 import { db } from '../db'
-import { jobs, memberships, notifications, users, workspaceInvitations, workspaces } from '../db/app-schema'
+import { deliveryEvents, jobs, memberships, notifications, projectAccess, users, workspaceInvitations, workspaces } from '../db/app-schema'
 import { BlockedError, enqueue, registerHandler } from './queue'
 import { emailConfigured, isDeliverableAddress, sendEmail } from './email'
 import { decryptSecret } from '../telephony/crypto'
@@ -90,6 +90,39 @@ export function registerJobHandlers() {
       ].join('\n'),
     })
     await scrub()
+  })
+
+  // Messages to CLIENT contacts (delivery notices, reminders). Only active client members who still have access to the project
+  // receive anything. An email never carries a file, a permanent file link or a password: it points to the signed-in portal.
+  registerHandler('client_notify', async (job) => {
+    const p = job.payload as {
+      recipientUserIds?: string[]; projectId?: string; inApp?: boolean; email?: boolean; type?: string; title?: string; body?: string
+      entityType?: string; entityId?: string; emailSubject?: string; emailText?: string; deliveryId?: string; eventType?: string
+    }
+    if (!job.workspaceId || !p.projectId || !p.recipientUserIds?.length) throw Object.assign(new Error('A client notification needs a workspace, a project and recipients'), { fatal: true })
+    const eligible = await db.select({ userId: memberships.userId }).from(memberships)
+      .innerJoin(projectAccess, and(eq(projectAccess.userId, memberships.userId), eq(projectAccess.projectId, p.projectId), eq(projectAccess.accessRole, 'client')))
+      .where(and(eq(memberships.workspaceId, job.workspaceId), eq(memberships.status, 'active'), eq(memberships.role, 'client'), inArray(memberships.userId, p.recipientUserIds)))
+    const recipients = eligible.map((row: { userId: string }) => row.userId)
+    if (!recipients.length) return
+    if (p.inApp) {
+      await db.insert(notifications).values(recipients.map((recipientUserId: string) => ({
+        workspaceId: job.workspaceId, recipientUserId, type: p.type ?? 'delivery', title: (p.title ?? 'Update on your project').slice(0, 200), body: (p.body ?? '').slice(0, 500),
+        entityType: p.entityType ?? null, entityId: p.entityId && UUID.test(p.entityId) ? p.entityId : null,
+      })))
+    }
+    if (p.email) {
+      if (!emailConfigured()) throw new BlockedError('Email is not configured on the server (SMTP_HOST and SMTP_FROM)')
+      const base = (process.env.APP_URL || '').replace(/\/+$/, '')
+      if (!base) throw new BlockedError('APP_URL is not configured, so the portal link cannot be built')
+      for (const userId of recipients) {
+        const [user] = await db.select({ email: users.email }).from(users).where(eq(users.id, userId)).limit(1)
+        if (!user?.email || !isDeliverableAddress(user.email)) throw new BlockedError('A client contact has no valid email address on file')
+        await sendEmail({ to: user.email, subject: p.emailSubject ?? 'An update on your project', text: `${p.emailText ?? ''}\n\nSign in to your project portal to see it: ${base}\nWe never send passwords or files by email.` })
+        // Recorded only after the mail server accepted it. "Sent" is not "seen".
+        if (p.deliveryId) await db.insert(deliveryEvents).values({ workspaceId: job.workspaceId, deliveryId: p.deliveryId, eventType: p.eventType ?? 'email_sent', actorUserId: userId, detail: { channel: 'email' } })
+      }
+    }
   })
 
   registerHandler('email', async (job) => {

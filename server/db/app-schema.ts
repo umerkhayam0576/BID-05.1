@@ -1178,6 +1178,9 @@ export const projectDeliverables = pgTable('app_project_deliverables', {
   submittedAt: timestamp('submitted_at', { withTimezone: true }),
   acceptedAt: timestamp('accepted_at', { withTimezone: true }),
   acceptedByUserId: text('accepted_by_user_id'),
+  // When and by whom the internal review was passed; cleared if the deliverable is sent back.
+  approvedAt: timestamp('approved_at', { withTimezone: true }),
+  approvedByUserId: text('approved_by_user_id'),
   createdByUserId: text('created_by_user_id').notNull(),
   ...timestamps,
 }, (table) => ({
@@ -1413,6 +1416,12 @@ export const projectSettings = pgTable('app_project_settings', {
   workingDays: jsonb('working_days').default([1, 2, 3, 4, 5]).notNull(),
   holidays: jsonb('holidays').default([]).notNull(),
   timezone: text('timezone').default('UTC').notNull(),
+  // Quality and delivery policy.
+  qaRequired: boolean('qa_required').default(false).notNull(),
+  notifyClientsByEmail: boolean('notify_clients_by_email').default(true).notNull(),
+  // Days after delivery before managers are alerted that the client has not responded. Null = no alert. Nothing is ever auto-accepted.
+  acceptanceReminderDays: integer('acceptance_reminder_days'),
+  remindClients: boolean('remind_clients').default(false).notNull(),
   updatedByUserId: text('updated_by_user_id'),
   updatedAt: timestamps.updatedAt,
 }, (table) => ({
@@ -1505,6 +1514,95 @@ export const schedulerRuns = pgTable('app_scheduler_runs', {
   lastError: text('last_error'),
 })
 
+// ---------------------------------------------------------------------------------------------
+// Quality review and delivery. Templates are the company's review standards; a review snapshots a template's items so editing the
+// template later never changes a review in progress. Defects are structured findings that must be fixed and independently verified.
+export const qaTemplates = pgTable('app_qa_templates', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  name: text('name').notNull(),
+  description: text('description'),
+  // [{ id, text, required }]
+  items: jsonb('items').default([]).notNull(),
+  active: boolean('active').default(true).notNull(),
+  createdByUserId: text('created_by_user_id').notNull(),
+  ...timestamps,
+}, (table) => ({
+  nameUnique: unique('app_qa_templates_workspace_name_unique').on(table.workspaceId, table.name),
+}))
+
+export const deliverableReviews = pgTable('app_deliverable_reviews', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  deliverableId: uuid('deliverable_id').notNull(),
+  version: integer('version').notNull(),
+  templateId: uuid('template_id'),
+  templateName: text('template_name'),
+  // [{ id, text, required, result: 'pending'|'pass'|'fail'|'na', note }]
+  items: jsonb('items').default([]).notNull(),
+  reviewerUserId: text('reviewer_user_id').notNull(),
+  status: text('status').default('in_progress').notNull(),
+  completedAt: timestamp('completed_at', { withTimezone: true }),
+  createdAt: timestamps.createdAt,
+}, (table) => ({
+  oneReviewPerVersion: unique('app_deliverable_reviews_version_unique').on(table.deliverableId, table.version),
+  statusCheck: check('app_deliverable_reviews_status_check', sql`${table.status} in ('in_progress', 'passed', 'failed')`),
+}))
+
+export const deliverableDefects = pgTable('app_deliverable_defects', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  deliverableId: uuid('deliverable_id').notNull(),
+  reviewId: uuid('review_id'),
+  reviewItemId: text('review_item_id'),
+  foundInVersion: integer('found_in_version').notNull(),
+  description: text('description').notNull(),
+  severity: text('severity').default('major').notNull(),
+  status: text('status').default('open').notNull(),
+  foundByUserId: text('found_by_user_id').notNull(),
+  fixedInVersion: integer('fixed_in_version'),
+  fixedByUserId: text('fixed_by_user_id'),
+  fixNote: text('fix_note'),
+  verifiedByUserId: text('verified_by_user_id'),
+  waivedByUserId: text('waived_by_user_id'),
+  resolutionNote: text('resolution_note'),
+  ...timestamps,
+}, (table) => ({
+  deliverableIndex: index('app_deliverable_defects_deliverable_idx').on(table.workspaceId, table.deliverableId, table.status),
+  // The same failed checklist item of the same review is recorded once.
+  reviewItemUnique: unique('app_deliverable_defects_review_item_unique').on(table.reviewId, table.reviewItemId),
+  severityCheck: check('app_deliverable_defects_severity_check', sql`${table.severity} in ('minor', 'major', 'critical')`),
+  statusCheck: check('app_deliverable_defects_status_check', sql`${table.status} in ('open', 'fixed', 'verified', 'waived')`),
+}))
+
+// One row each time a deliverable is handed to the client.
+export const deliveries = pgTable('app_deliveries', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  projectId: uuid('project_id').notNull(),
+  deliverableId: uuid('deliverable_id').notNull(),
+  version: integer('version').notNull(),
+  publishedByUserId: text('published_by_user_id').notNull(),
+  publishedAt: timestamp('published_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => ({
+  deliverableIndex: index('app_deliveries_deliverable_idx').on(table.workspaceId, table.deliverableId, table.publishedAt),
+}))
+
+// What happened to a delivery. Each fact is recorded separately: an email being sent is not the client having seen it, and
+// neither is the client having accepted it.
+export const deliveryEvents = pgTable('app_delivery_events', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  deliveryId: uuid('delivery_id').notNull(),
+  eventType: text('event_type').notNull(),
+  actorUserId: text('actor_user_id'),
+  detail: jsonb('detail').default({}).notNull(),
+  createdAt: timestamps.createdAt,
+}, (table) => ({
+  deliveryIndex: index('app_delivery_events_delivery_idx').on(table.workspaceId, table.deliveryId, table.createdAt),
+  typeCheck: check('app_delivery_events_type_check', sql`${table.eventType} in ('published', 'email_sent', 'viewed', 'downloaded', 'accepted', 'revision_requested', 'reminder_sent')`),
+}))
+
 export const appSchema = {
   users,
   userCredentials,
@@ -1582,6 +1680,11 @@ export const appSchema = {
   salesLeadOwnershipEvents,
   jobs,
   schedulerRuns,
+  qaTemplates,
+  deliverableReviews,
+  deliverableDefects,
+  deliveries,
+  deliveryEvents,
   projectSettings,
   projectEvents,
   timeEntries,
