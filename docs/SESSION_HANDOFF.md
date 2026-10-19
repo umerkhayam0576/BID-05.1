@@ -1,25 +1,45 @@
 # Session Handoff
 
 ## Last completed (2026-10-19)
-Baseline audit, documentation set, test framework, and three P0 security fixes (SEC-01, SEC-02, SEC-03). See `PROJECT_STATUS.md`.
+Sales lead pipeline foundation: persistent workspace-scoped lead and activity endpoints, audit records and a live sales employee portal. Verification is deferred by request. Continue the sales-to-cash chain with won-lead conversion, quotations/proposals, project creation and invoice generation.
+Quote drafting, per-quote currency, quote line items and the approval gate are implemented. Owners/Admins and Manager memberships can approve; a custom manager role can be granted `sales.quotes.approve`. Tax is not calculated. Matched client accounts can accept/decline quotes in the client portal; accepted quotes can create a client/project and grant project access. Existing databases need a backup and `database/sales_quotes_upgrade.sql` (or reviewed `npm run db:push`). Testing remains deferred by request.
+Finance users can now create a manual invoice for an accepted deliverable, entering the amount, invoice number and dates. The invoice is linked to the source deliverable, limited to one invoice per deliverable, and uses the project's quote currency when present. Existing databases need a backup and `database/invoice_deliverable_upgrade.sql` (or a reviewed `npm run db:push`). Neither upgrade has been applied. Sales and invoice changes remain untested by request.
+
+PRJ-09 first slice: private streamed deliverable storage, access-controlled downloads, SHA-256 and size/quota controls, exact client-visible and accepted version tracking. Disposable-PostgreSQL integration suite has 234 tests. See `IMPLEMENTATION_LOG.md` and `MASTER_COMPLETION_CHECKLIST.md`.
+
+## Telephony (added 2026-10-19)
+Provider-independent telephony in `server/telephony/` (adapters for Quo, CallHippo, Google Voice, generic webhook, manual). See `docs/INTEGRATIONS.md`. Needs `INTEGRATION_ENCRYPTION_KEY` in `.env` to store signing secrets. New tables are in `database/schema.sql` (regenerated); existing databases need `npm run db:push` after a backup. New permissions: `integrations.manage`, `sales.calls.view_all` (Owner/Admin).
+Lead entry (added 2026-10-19): leads now have email/phone/website, duplicate detection (409 `duplicate_lead` unless `confirmDuplicate`), ownership history, `POST /leads/:id/reassign`, `POST /leads/:id/merge`, `GET /assignees`, and the sales screen has a per-lead "Calls & ownership" panel (dial link, call log, history, reassign, merge). New permission `sales.leads.assign` (Owner/Admin). Existing databases: back up, then run `database/leads_telephony_upgrade.sql` (idempotent, generated from the schema, NOT yet executed against a copy of a real database) or a reviewed `npm run db:push`.
+Commission engine (added 2026-10-19): see `docs/COMMISSIONS.md` for the rules and limits. NO POLICY IS SEEDED: a manager must create the new-client and repeat-client policies (Commissions section of the sales portal, or `POST /api/commissions/policies`) before any commission accrues. New permissions `commissions.view|manage|approve|pay` (Owner/Admin all; Finance view+pay). `database/leads_telephony_upgrade.sql` now also creates the 4 commission tables. The invoice payment endpoint now returns `commission: {created, skipped}`.
+Browser verification (2026-10-19): `npm run test:browser` drives the real app in Edge/Chrome (54 checks, all pass). It found and I fixed two defects: the company workspace could not be opened by anyone because `GET /api/workspace/context/:id` had been deleted by an earlier commit (restored, with tests), and the lead list used a malformed URL. NOT fixed, found by eye: hard-coded demo identity in the owner dashboard ("Good morning, Umer") and the employee portal ("BID EXACT LLC", fixed "40% capacity") (FND-09).
+Scheduler, reminders and email (added 2026-10-19): `docs/BACKGROUND_JOBS.md`. The server now starts a scheduler that scans every minute for due follow-ups, unanswered quotations, deadlines and forgotten timers, and notifies each person once (in-app, plus email where configured). New dependencies: `nodemailer`, dev `smtp-server`. New tables app_jobs and app_scheduler_runs (added to `database/leads_telephony_upgrade.sql`). To enable email set SMTP_HOST and SMTP_FROM (see `.env.example`), then System Health > Send me a test email; until then email jobs wait as "blocked" and nothing is lost. System Health tab: company workspace > System Health.
+Still open: workflow engine, QA/delivery acceptance flow, client portal invitation emails, notification preferences, browser testing of all new screens, real-provider verification of Quo/CallHippo/SMTP.
+Previously: Owner access + project operations (added 2026-10-19): the company workspace now has **Sales & Clients** (follow-ups, pipeline/dialer, clients, call log, commissions, phone providers) and **Project Operations** (workload, start & assign, timesheets, rules & skills) tabs for owners/managers; employees get a time clock on their Projects page and salespeople a follow-ups panel. Rules and limits: `docs/PROJECT_OPERATIONS.md`. New permission `projects.override` (Owner/Admin). **Changed behaviour:** a project can no longer be started by editing its status; use Start project (it checks the company's start rule, default none). `database/leads_telephony_upgrade.sql` now also creates app_project_settings, app_project_events and app_time_entries (verified by a test).
+Still open: scheduler/outbox for follow-up and deadline alerts by email/push; workflow engine; QA/delivery acceptance flow; browser testing of every new screen.
+Previously: UI for telephony connections and do-not-call; browser test; commission engine (CRM-02 flags feed it); real-provider verification needs credentials.
 
 ## Commands run and results
 - `npx tsc --noEmit`: pass
-- `npm test`: 29/29 pass
-- `npx vite build`: pass; server `esbuild` bundle: pass
+- `npm test`: 59/59 pass
+- `npm run test:int`: 359/359 pass
+- `npx vite build`: pass
 
-## Files changed this session (security and tests)
-`server/auth/middleware.ts`, `server/middleware/tenantAuth.ts`, `server/portal/routes.ts`, their `*.test.ts` files, `src/components/employee/portalStore.test.ts`, `vitest.config.ts`, `package.json`, `.env.example`, `docs/*`.
-
-Earlier in this session (uncommitted, mixed with other branch work): HR payroll lifecycle and clock-in/out (`workspace/routes.ts`, `app-schema.ts`, `workspaceRbac.ts`, migration `0007`, payroll and self-service components), employee portal (`src/components/employee/*`, `views/EmployeePortalView.tsx`, `EmployeeRolePortal.tsx`).
+## Uncommitted work
+Not committed because the route files also hold the user's earlier uncommitted work:
+- Harness and tests: `database/schema.sql`, `server/projects/*` and `src/components/projects/*` (project delivery workflow, client portal), `src/App.tsx` (client routing), `server/groups/*` and `src/components/wealth/GroupCommandCenter.tsx` (multi-company owner), `scripts/dbInit.ts`, `docs/OPERATIONS.md`, `drizzle/README.md` (database setup), CHECK constraints in `server/db/app-schema.ts`, `server/audit/*` (audit trail), `server/communications/*` and `src/components/employee/live/*` and `src/shared/messagePolicy.ts` (live communications), schema additions in `server/db/app-schema.ts` plus regenerated `database/schema.sql`, `.github/workflows/ci.yml`, `src/components/views/InvoicesArView.tsx` (account picker), `server/testing/*`, `server/workspace/*.int.test.ts`, `server/finance/*.int.test.ts`, `server/entity/isolation.int.test.ts`, `vitest.integration.config.ts`, `vitest.config.ts`, `package.json`/`package-lock.json` (embedded-postgres), docs.
+- Route fixes in `server/workspace/routes.ts` (error-code helper, status mapping, payroll PATCH, clock-in/out, invitation permissions and revoke), `server/finance/routes.ts` (row locks, positive amounts, ledger adjustments) and `validation.ts`, `server/entity/routes.ts`, `server/ownership-legal/routes.ts`, `server.ts` (async error handling, sanitizer), `server/middleware/safeErrors.ts`, plus new dependency `express-async-errors`.
+- The integration tests depend on those route changes, so commit them together (a clean partial commit of the route files needs `git add -p`).
+- PRJ-09 file changes are also uncommitted: `server/projects/fileStorage.ts`, project routes/screens/API, `database/deliverable_file_storage_upgrade.sql`, regenerated schema and related documentation.
 
 ## Not verified
-Migration 0007 against a database; payroll and clock routes; invitation list permission; everything database-backed.
+Compensation history; expense approval (not built); the Stripe webhook; entities, ownership-legal and personal-finance isolation; browser UI.
 
 ## Next actions (in order)
-1. Provision a disposable PostgreSQL database and build the test harness (QA-03).
-2. Apply migrations 0001-0007 there; write cross-tenant and RBAC tests for `/api/workspace` (SEC-05, SEC-04, FND-03).
-3. Test HR payroll and attendance routes (HR-03, HR-06).
-4. Persist reminders, notifications and job/chat messages server-side and move the employee portal off the demo store (COM-01..04), including audit of message policy alerts.
-5. Add CI (QA-02).
-6. Clean up repository root (patch scripts, backups) after owner confirmation.
+1. Back up the development database, apply `database/deliverable_file_storage_upgrade.sql` (or a reviewed `npm run db:push`), configure `FILE_STORAGE_ROOT`, then browser-test staff and client upload/download paths. Do not truncate `app_memberships` to satisfy the previously encountered unique-constraint prompt.
+2. Select production storage: approved region/retention and either a durable shared private volume or an S3-compatible adapter. Add malware scanning, resumable upload and recovery/reconciliation before calling PRJ-09 complete.
+3. Browser-test the live portal pages and Personal Hub > Group Command Center.
+4. Client onboarding: invite a client contact by email into a client account tied to a client record (PRJ-01); add actual email delivery for quotations.
+5. Run the backup and restore runbook once on the real server (OPS-05); push and confirm CI.
+6. HR gaps: leave policies and balances (HR-05), payslips (HR-08), onboarding (HR-09).
+7. Finance gaps needing business rules: expense approval (FIN-08), loan interest and schedule (FIN-09).
+8. Run the requested full test/build pass after the remaining feature work is complete; include the sales-to-cash and invoice paths.
