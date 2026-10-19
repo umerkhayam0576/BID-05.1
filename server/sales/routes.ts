@@ -653,8 +653,10 @@ salesRoutes.post('/quotes', async (req, res) => {
     })
     const subtotalCents = items.reduce((sum: bigint, item: { amountCents: bigint }) => sum + item.amountCents, 0n)
     if (subtotalCents > 99999999999999n) throw new HttpError(400, 'Quotation subtotal exceeds the supported amount')
-    const quoteNumber = `Q-${Date.now()}-${randomBytes(3).toString('hex').toUpperCase()}`
     const quote = await db.transaction(async (tx: any) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${workspaceId + ':quote-number'}))`)
+      const [{ issued }] = await tx.select({ issued: sql<number>`count(*)::int` }).from(salesQuotes).where(eq(salesQuotes.workspaceId, workspaceId))
+      const quoteNumber = `Q-${new Date().getUTCFullYear()}-${String(issued + 1).padStart(4, '0')}`
       const [created] = await tx.insert(salesQuotes).values({
         workspaceId,
         leadId,
@@ -678,7 +680,7 @@ salesRoutes.post('/quotes', async (req, res) => {
       action: 'sales.quote_created',
       entityType: 'sales_quote',
       entityId: quote.id,
-      after: { quoteNumber, leadId, currency, subtotal: quote.subtotal },
+      after: { quoteNumber: quote.quoteNumber, leadId, currency, subtotal: quote.subtotal },
     })
     return res.status(201).json(quote)
   } catch (error) {
@@ -1015,7 +1017,9 @@ salesRoutes.post('/quotes/:quoteId/convert-to-project', async (req, res) => {
         email: quote.clientEmail,
         ownerUserId: context.userId,
       }).returning({ id: clients.id }))[0].id
-      const projectNumber = `PRJ-${quote.quoteNumber}`
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${workspaceId + ':project-number'}))`)
+      const [{ existing: projectCount }] = await tx.select({ existing: sql<number>`count(*)::int` }).from(projects).where(eq(projects.workspaceId, workspaceId))
+      const projectNumber = `PRJ-${String(projectCount + 1).padStart(4, '0')}`
       const [project] = await tx.insert(projects).values({
         workspaceId,
         clientId,

@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { Phone } from 'lucide-react'
 import { LiveSales } from './LiveSales'
 import { LiveFollowUps } from './LiveFollowUps'
 import { LiveCommissions } from './LiveCommissions'
 import { LiveTelephonySettings } from './LiveTelephonySettings'
+import { ClientPortalPanel } from './ClientPortalPanel'
 
 interface ClientRow { id: string; name: string; company: string | null; email: string | null; phone: string | null; status: string }
 interface Acquisition { clientId: string; acquirerUserId: string; accountManagerUserId: string; attributionStatus: string }
@@ -32,6 +33,10 @@ function Clients({ workspaceId }: { workspaceId: string }) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [loading, setLoading] = useState(true)
+  const [portalStatus, setPortalStatus] = useState<Record<string, { status: string; contacts: number; active: number }>>({})
+  const [openPortal, setOpenPortal] = useState('')
+  const loadPortalStatus = useCallback(() => { get<{ statuses: Record<string, { status: string; contacts: number; active: number }> }>(workspaceId, '/clients/portal-status').then((r) => setPortalStatus(r.statuses)).catch(() => undefined) }, [workspaceId])
+  useEffect(() => { loadPortalStatus() }, [loadPortalStatus])
 
   useEffect(() => {
     let cancelled = false
@@ -86,17 +91,21 @@ function Clients({ workspaceId }: { workspaceId: string }) {
         {notice && <div role="status" className="rounded-xl border border-[#4edea3]/30 bg-[#4edea3]/10 px-4 py-3 text-sm text-[#8ff0bf]">{notice}</div>}
         {loading ? <p className="text-sm text-[#86948a]">Loading clients…</p> : shown.length === 0 ? <p className="text-sm text-[#86948a]">{clients.length === 0 ? 'No clients yet. A client is created when an accepted quotation becomes a project.' : 'No clients match your search.'}</p> : (
           <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-left text-xs">
-            <thead className="text-[#86948a]"><tr><th className="py-2 pr-3">Client</th><th className="pr-3">Contact</th><th className="pr-3">Won by</th><th className="pr-3">Account manager</th><th className="pr-3">Status</th><th /></tr></thead>
+            <thead className="text-[#86948a]"><tr><th className="py-2 pr-3">Client</th><th className="pr-3">Contact</th><th className="pr-3">Won by</th><th className="pr-3">Account manager</th><th className="pr-3">Status</th><th className="pr-3">Portal access</th><th /></tr></thead>
             <tbody>{shown.map((client) => {
               const acq = acquisitions.find((a) => a.clientId === client.id)
-              return <tr key={client.id} className="border-t border-[#222a3d] text-[#bbcabf]">
+              const portal = portalStatus[client.id]?.status ?? 'not_invited'
+              const portalLabel: Record<string, string> = { not_invited: 'not invited', invited: 'invited', active: 'active', expired: 'invitation expired', revoked: 'invitation withdrawn' }
+              return <Fragment key={client.id}><tr className="border-t border-[#222a3d] text-[#bbcabf]">
                 <td className="py-2 pr-3"><span className="font-semibold text-white">{client.name}</span>{client.company && <span className="block text-[#86948a]">{client.company}</span>}</td>
                 <td className="pr-3">{client.email ?? '—'}<span className="block text-[#86948a]">{client.phone ?? 'no phone'}</span></td>
                 <td className="pr-3">{acq ? nameOf(acq.acquirerUserId) : <span className="text-[#86948a]">not recorded</span>}{acq?.attributionStatus === 'review_required' && <span className="ml-1 rounded bg-[#f0b44d]/20 px-1.5 py-0.5 text-[10px] text-[#f0b44d]">review</span>}</td>
                 <td className="pr-3">{acq ? nameOf(acq.accountManagerUserId) : '—'}</td>
                 <td className="pr-3">{client.status}</td>
+                <td className="pr-3"><button type="button" aria-expanded={openPortal === client.id} onClick={() => setOpenPortal(openPortal === client.id ? '' : client.id)} className={`rounded border border-[#2b3851] px-2 py-1 ${portal === 'active' ? 'text-[#4edea3]' : portal === 'invited' ? 'text-[#f0b44d]' : 'text-white'}`}>{portalLabel[portal] ?? portal} · manage</button></td>
                 <td><button type="button" disabled={!client.phone} onClick={() => void dial(client)} title={client.phone ?? 'No phone number saved'} className="inline-flex items-center gap-1 rounded bg-[#4edea3] px-2 py-1 font-bold text-[#07101f] disabled:opacity-40"><Phone className="h-3 w-3" /> Call</button></td>
               </tr>
+              {openPortal === client.id && <tr><td colSpan={7} className="pb-3"><ClientPortalPanel workspaceId={workspaceId} clientId={client.id} onChanged={loadPortalStatus} /></td></tr>}</Fragment>
             })}</tbody>
           </table></div>
         )}

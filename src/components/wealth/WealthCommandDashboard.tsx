@@ -87,6 +87,18 @@ export const WealthCommandDashboard: React.FC<WealthCommandDashboardProps> = ({
     };
   }, []);
 
+  const [firstName, setFirstName] = useState('');
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/auth/me', { credentials: 'include' })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((payload) => { if (!cancelled && payload?.user?.displayName) setFirstName(String(payload.user.displayName).trim().split(/\s+/)[0]); })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, []);
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+
   const personalCash = personalSummary ? Number(personalSummary.cashBalance) : metrics.personalCash;
   const personalNetWorth = personalSummary ? Number(personalSummary.netWorth) : metrics.personalNetWorth;
 
@@ -100,7 +112,7 @@ export const WealthCommandDashboard: React.FC<WealthCommandDashboardProps> = ({
           <div className="flex flex-1 min-w-0 flex-col space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-['Manrope'] font-bold text-xl sm:text-2xl text-[#dae2fd]">
-                Good morning, Umer
+                {greeting}{firstName ? `, ${firstName}` : ''}
               </span>
               <span className="text-xs sm:text-sm text-[#bbcabf] font-mono">
                 — Consolidated Personal Wealth & Multi-Company Command

@@ -8,6 +8,9 @@ ALTER TABLE "app_sales_leads" ADD COLUMN IF NOT EXISTS "website" text;
 ALTER TABLE "app_sales_leads" ADD COLUMN IF NOT EXISTS "created_by_user_id" text;
 ALTER TABLE "app_sales_leads" ADD COLUMN IF NOT EXISTS "merged_into_lead_id" uuid;
 ALTER TABLE "app_sales_leads" ADD COLUMN IF NOT EXISTS "merged_at" timestamp with time zone;
+ALTER TABLE "app_workspace_invitations" ADD COLUMN IF NOT EXISTS "client_id" uuid;
+ALTER TABLE "app_workspace_invitations" ADD COLUMN IF NOT EXISTS "project_ids" jsonb DEFAULT '[]'::jsonb NOT NULL;
+CREATE INDEX IF NOT EXISTS "app_workspace_invitations_client_idx" ON "app_workspace_invitations" USING btree ("workspace_id","client_id");
 CREATE INDEX IF NOT EXISTS "app_sales_leads_email_idx" ON "app_sales_leads" USING btree ("workspace_id","email");
 CREATE INDEX IF NOT EXISTS "app_sales_leads_phone_idx" ON "app_sales_leads" USING btree ("workspace_id","phone");
 CREATE TABLE IF NOT EXISTS "app_sales_lead_ownership_events" (

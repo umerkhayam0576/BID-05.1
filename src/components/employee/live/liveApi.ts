@@ -52,6 +52,7 @@ export function useLive<T>(load: () => Promise<T>, deps: unknown[], intervalMs =
 
 export interface Summary {
   me: { userId: string; name: string; role: string }
+  workspace?: { id: string; name: string }
   unreadNotifications: number
   openReminders: number
   unreadChats: number

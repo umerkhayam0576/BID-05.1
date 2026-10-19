@@ -165,7 +165,7 @@ export function InvitationOnboarding({
   return (
     <div className="min-h-screen bg-[#0b1326] text-[#dae2fd] flex items-center justify-center p-6">
       <div className="w-full max-w-lg rounded-xl border border-[#2d3449] bg-[#131b2e] p-6 shadow-xl">
-        <div className="text-[10px] font-mono tracking-[0.2em] text-[#4edea3]">BID EXACT • SECURE INVITATION</div>
+        <div className="text-[10px] font-mono tracking-[0.2em] text-[#4edea3]">SECURE INVITATION</div>
         <h1 className="mt-2 text-2xl font-bold text-white">Join {invitation.companyName}</h1>
         <p className="mt-2 text-sm text-[#86948a]">
           You have been invited as a <span className="font-semibold text-white">{invitation.role}</span>.

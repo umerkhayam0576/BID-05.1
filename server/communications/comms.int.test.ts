@@ -306,3 +306,13 @@ describe('portal summary', () => {
     expect((await request(app).get(`/api/comms/summary?workspaceId=${acme.id}`).set(as(globex, 'boss'))).status).toBe(403)
   })
 })
+
+describe('portal summary names the company', () => {
+  it('returns the signed-in company\'s own name so screens never need a hard-coded one', async () => {
+    const res = await request(app).get(`/api/comms/summary?workspaceId=${acme.id}`).set(bearer(acme.users.owner))
+    expect(res.status).toBe(200)
+    expect(res.body.workspace).toEqual({ id: acme.id, name: expect.any(String) })
+    expect(res.body.workspace.name.length).toBeGreaterThan(0)
+    expect(res.body.workspace.name).toBe('CommsAcme')
+  })
+})

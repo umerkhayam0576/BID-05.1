@@ -25,6 +25,8 @@ describe('existing-database upgrade script', () => {
       for (const table of NEW_TABLES) await client.query(`drop table if exists "${table}" cascade`)
       await client.query(`alter table app_sales_leads drop column if exists email, drop column if exists phone, drop column if exists website,
         drop column if exists created_by_user_id, drop column if exists merged_into_lead_id, drop column if exists merged_at`)
+      await client.query(`drop index if exists app_workspace_invitations_client_idx`)
+      await client.query(`alter table app_workspace_invitations drop column if exists client_id, drop column if exists project_ids`)
       const [workspace] = (await client.query(`insert into app_workspaces (name, slug, created_by_user_id) values ('Upgrade Co', 'upgrade-co-' || floor(random()*1e9)::text, 'u') returning id`)).rows
       await client.query(`insert into app_sales_leads (workspace_id, company_name, client_name, owner_user_id) values ($1, 'Pre-existing lead', 'Someone', 'u')`, [workspace.id])
 
@@ -35,6 +37,8 @@ describe('existing-database upgrade script', () => {
       for (const table of NEW_TABLES) expect(tables, table).toContain(table)
       const columns = (await client.query(`select column_name from information_schema.columns where table_name = 'app_sales_leads'`)).rows.map((r) => r.column_name)
       expect(columns).toEqual(expect.arrayContaining(['email', 'phone', 'website', 'created_by_user_id', 'merged_into_lead_id', 'merged_at']))
+      const inviteColumns = (await client.query(`select column_name from information_schema.columns where table_name = 'app_workspace_invitations'`)).rows.map((r) => r.column_name)
+      expect(inviteColumns).toEqual(expect.arrayContaining(['client_id', 'project_ids']))
       // Existing rows survive and the new columns start empty.
       const lead = (await client.query(`select company_name, email, merged_into_lead_id from app_sales_leads where workspace_id = $1`, [workspace.id])).rows[0]
       expect(lead).toEqual({ company_name: 'Pre-existing lead', email: null, merged_into_lead_id: null })

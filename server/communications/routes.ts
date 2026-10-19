@@ -6,7 +6,7 @@ import { assertPermission, resolveAuthorizationContext } from '../auth/authoriza
 import { recordAudit } from '../audit/auditLog'
 import {
   chatMembers, chatMessages, chats, employees, memberships, messagePolicies, notifications,
-  reminderTargets, reminders, securityAlerts, users,
+  reminderTargets, reminders, securityAlerts, users, workspaces,
 } from '../db/app-schema'
 import { DEFAULT_RULES, POLICY_RULES, ruleLabels, scanWithRules, severityOf, type RuleId, type RuleToggles } from '../../src/shared/messagePolicy'
 
@@ -91,6 +91,8 @@ communicationRoutes.get('/summary', async (req, res) => {
     const internal = context.membershipRole !== 'client'
     const auditor = context.permissions.includes('security.audit')
     const names = await nameMap(workspaceId)
+    const [workspaceRow] = await db.select({ name: workspaces.name }).from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1)
+    const workspaceName = workspaceRow?.name ?? 'Your company'
 
     const [{ unreadNotifications }] = await db.select({ unreadNotifications: sql<number>`count(*)::int` }).from(notifications)
       .where(and(eq(notifications.workspaceId, workspaceId), eq(notifications.recipientUserId, context.userId), sql`${notifications.readAt} is null`))
@@ -111,6 +113,7 @@ communicationRoutes.get('/summary', async (req, res) => {
     }
     return res.json({
       me: { userId: context.userId, name: names.get(context.userId) ?? 'You', role: context.role.name },
+      workspace: { id: workspaceId, name: workspaceName },
       unreadNotifications, openReminders, unreadChats, openAlerts,
       canAudit: auditor,
       canEditPolicy: context.permissions.includes('roles.manage'),

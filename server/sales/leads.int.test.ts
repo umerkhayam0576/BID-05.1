@@ -315,3 +315,22 @@ describe('follow-ups and owner access', () => {
     expect((await request(app).get(`/api/telephony/connections?workspaceId=${co.id}`).set(as('owner'))).status).toBe(200)
   })
 })
+
+describe('readable document numbers', () => {
+  it('quotations are numbered Q-<year>-0001, 0002... and stay unique when created at the same moment', async () => {
+    const lead = await newLead('sales', { companyName: 'Numbering Co', clientName: 'N' })
+    const make = (n: number) => api.post('sales', '/quotes', { leadId: lead.id, title: `Q${n}`, clientEmail: 'n@example.test', currency: 'USD', items: [{ description: 'x', quantity: '1', unitPrice: '10.00' }] })
+    const results = await Promise.all(Array.from({ length: 6 }, (_, i) => make(i)))
+    expect(results.every((r) => r.status === 201)).toBe(true)
+    const numbers = results.map((r) => r.body.quoteNumber as string)
+    expect(new Set(numbers).size).toBe(6)
+    const year = new Date().getUTCFullYear()
+    for (const n of numbers) expect(n).toMatch(new RegExp('^Q-' + year + '-[0-9]{4}$'))
+    const seqs = numbers.map((n) => Number(n.slice(-4))).sort((a, b) => a - b)
+    expect(seqs[5] - seqs[0]).toBe(5) // consecutive, no gaps
+    // Another company starts again from 0001.
+    const theirs = await newLead('boss', { companyName: 'Other Numbering', clientName: 'O' }, other)
+    const first = await api.post('boss', '/quotes', { leadId: theirs.id, title: 'First', clientEmail: 'o@example.test', currency: 'USD', items: [{ description: 'x', quantity: '1', unitPrice: '10.00' }] }, other)
+    expect(first.body.quoteNumber).toBe(`Q-${year}-0001`)
+  })
+})

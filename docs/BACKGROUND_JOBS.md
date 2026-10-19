@@ -50,3 +50,7 @@ For people with `integrations.manage` or `security.audit`: whether scans ran in 
 - Push/SMS/browser notifications are not built (in-app and email only).
 - Deadline warnings use whole days; there is no hour-level warning.
 - The scheduler is in-process: if the server is down nothing runs, and a restart resumes where the queue left off. A separate worker process is a deployment choice for later.
+
+## Client invitation emails
+
+Kind `invitation_email` (see `server/clients/routes.ts`). The one-time link is AES-GCM encrypted in the job payload (needs `INTEGRATION_ENCRYPTION_KEY`) and erased as soon as the mail is sent; a withdrawn, replaced, used or expired invitation is never emailed and its stored link is erased. Needs `APP_URL` to build the link; without email or `APP_URL` the job waits as blocked. Without the encryption key nothing is queued and the staff member is shown the link to share themselves.

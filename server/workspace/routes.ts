@@ -1792,6 +1792,9 @@ workspaceRoutes.post('/invitations/:id/accept', async (req, res) => {
         ))
         .returning({
           workspaceId: workspaceInvitations.workspaceId,
+          invitedByUserId: workspaceInvitations.invitedByUserId,
+          clientId: workspaceInvitations.clientId,
+          projectIds: workspaceInvitations.projectIds,
           role: workspaceInvitations.role,
           department: workspaceInvitations.department,
           portalRole: workspaceInvitations.portalRole,
@@ -1901,6 +1904,27 @@ workspaceRoutes.post('/invitations/:id/accept', async (req, res) => {
             ...employeeValues,
           })
         }
+      } else if (claimed.clientId) {
+        // Invited as a contact of a specific client: link them to that client and give access to exactly the invited projects.
+        const [linkedClient] = await tx.select({ id: clients.id, name: clients.name, status: clients.status }).from(clients)
+          .where(and(eq(clients.id, claimed.clientId), eq(clients.workspaceId, claimed.workspaceId))).limit(1)
+        if (!linkedClient || linkedClient.status !== 'active') {
+          const error: any = new Error('The client this invitation belongs to is no longer active')
+          error.status = 409
+          throw error
+        }
+        const invitedProjectIds = (Array.isArray(claimed.projectIds) ? claimed.projectIds : []).filter((id: unknown): id is string => typeof id === 'string')
+        const stillTheirs = invitedProjectIds.length
+          ? await tx.select({ id: projects.id }).from(projects).where(and(eq(projects.workspaceId, claimed.workspaceId), eq(projects.clientId, linkedClient.id), inArray(projects.id, invitedProjectIds)))
+          : []
+        for (const project of stillTheirs) {
+          await tx.insert(projectAccess).values({ workspaceId: claimed.workspaceId, projectId: project.id, userId, accessRole: 'client' }).onConflictDoNothing()
+        }
+        await tx.insert(notifications).values([claimed.invitedByUserId].map((recipientUserId: string) => ({
+          workspaceId: claimed.workspaceId, recipientUserId, type: 'client_onboarded', title: 'A client joined the portal',
+          body: `${claimed.name || user.displayName} (${linkedClient.name}) accepted the portal invitation and can now see ${stillTheirs.length} project(s).`,
+          entityType: 'client', entityId: linkedClient.id,
+        })))
       } else {
         const clientRows = await tx.select({
           id: clients.id,

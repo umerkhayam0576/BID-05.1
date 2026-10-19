@@ -9,6 +9,7 @@
 import path from 'node:path'
 import { randomBytes } from 'node:crypto'
 import type { Page } from 'puppeteer-core'
+import { SMTPServer } from 'smtp-server'
 import { startHarness } from './browserHarness'
 
 const shotsDir = path.resolve(process.argv[2] ?? 'smoke-screenshots')
@@ -55,6 +56,24 @@ async function main() {
     const { createTenant, bearer } = await import('../server/testing/fixtures')
     const { hashSessionToken, sessionExpiry } = await import('../server/auth/service')
     const { eq } = await import('drizzle-orm')
+
+    // A real mail server on localhost, so the invitation email is genuinely sent and read back.
+    const inbox: Array<{ to: string[]; raw: string }> = []
+    const smtp = new SMTPServer({
+      authOptional: true, disabledCommands: ['STARTTLS', 'AUTH'], logger: false,
+      onData(stream, session, callback) {
+        const chunks: Buffer[] = []
+        stream.on('data', (c: Buffer) => chunks.push(c))
+        stream.on('end', () => { inbox.push({ to: session.envelope.rcptTo.map((r) => r.address), raw: Buffer.concat(chunks).toString('utf8') }); callback() })
+      },
+    })
+    await new Promise<void>((resolve) => smtp.listen(0, '127.0.0.1', () => resolve()))
+    process.env.SMTP_HOST = '127.0.0.1'; process.env.SMTP_PORT = String((smtp.server.address() as { port: number }).port)
+    process.env.SMTP_FROM = 'noreply@northwind.test'; process.env.SMTP_ALLOW_INSECURE = 'true'; process.env.APP_URL = h.baseUrl
+    const jobs = await import('../server/jobs/queue')
+    const { registerJobHandlers } = await import('../server/jobs/handlers')
+    registerJobHandlers()
+    const deliverQueuedMail = async () => { await sleep(1200); await jobs.drain(new Date(Date.now() + 2000)) }
 
     // ---------------------------------------------------------------- seed a company through the real API
     const co = await createTenant('Northwind Detailing', { owner: 'OWNER', rep: 'SALES', ann: 'EMPLOYEE', fin: 'FINANCE', client1: 'CLIENT' })
@@ -111,6 +130,9 @@ async function main() {
     const ownerPage = await h.newPage(await sessionFor(co.users.owner.id), 'owner')
     await ownerPage.goto(h.baseUrl, { waitUntil: 'networkidle2' })
     check('owner dashboard loads and lists the company', await waitForText(ownerPage, 'Northwind Detailing'))
+    await ownerPage.waitForFunction(() => /Good (morning|afternoon|evening), /.test(document.body.innerText), { timeout: 8000 }).catch(() => undefined)
+    const landing = await bodyText(ownerPage)
+    check('owner dashboard greets the signed-in person, not a hard-coded name', /Good (morning|afternoon|evening), Olivia/.test(landing) && !/Good (morning|afternoon|evening), Umer/.test(landing), landing.slice(Math.max(0, landing.indexOf('Good')), Math.max(0, landing.indexOf('Good')) + 50))
     await clickByText(ownerPage, 'Northwind Detailing')
     check('owner opens the company workspace', await waitForText(ownerPage, 'Company Navigation'))
     await h.shot(ownerPage, '02-company-workspace')
@@ -131,6 +153,49 @@ async function main() {
     await clickByText(ownerPage, 'Clients', SALES_TABS)
     check('clients: list shows the converted client and who won them', await waitForText(ownerPage, 'Sam Lee') && await waitForText(ownerPage, 'Won by'))
     await h.shot(ownerPage, '05-owner-clients')
+
+    // ---- client portal invitation: the whole journey, end to end
+    check('clients: portal access column', await waitForText(ownerPage, 'Portal access'))
+    check('clients: opens the portal panel', await clickByText(ownerPage, 'not invited') && await waitForText(ownerPage, 'Invite a contact'))
+    await ownerPage.type('input[aria-label="Contact email"]', 'pat.buyer@apexfab.example')
+    await ownerPage.type('input[aria-label="Contact name"]', 'Pat Buyer')
+    check('invite: owner sends the invitation', await clickByText(ownerPage, 'Send invitation') && await waitForText(ownerPage, 'Invitation created'))
+    check('invite: shows it is waiting, not yet joined', await waitForText(ownerPage, 'invited, not joined yet'))
+    await deliverQueuedMail()
+    const mail = inbox.find((m) => m.to.includes('pat.buyer@apexfab.example'))
+    check('invite: the email really arrived at the contact', !!mail)
+    const mailText = (mail?.raw ?? '').replace(/=\r?\n/g, '').replace(/=([0-9A-F]{2})/g, (_m, hex) => String.fromCharCode(parseInt(hex, 16)))
+    const link = /(http:\/\/127\.0\.0\.1:\d+\/\?invite=[A-Za-z0-9_%-]+)/.exec(mailText)?.[1] ?? ''
+    check('invite: the email names the company, has a one-time link and no password', mailText.includes('Northwind Detailing') && !!link && !/password:/i.test(mailText))
+    await h.shot(ownerPage, '05b-owner-invited')
+    await clickByText(ownerPage, 'Call log', SALES_TABS)
+    await clickByText(ownerPage, 'Clients', SALES_TABS)
+    await waitForText(ownerPage, 'Sam Lee')
+    await clickByText(ownerPage, 'manage')
+    check('invite: owner now sees the email was sent', await waitForText(ownerPage, 'email sent'))
+
+    const inviteePage = await h.newPage(undefined, 'invitee')
+    await inviteePage.goto(link, { waitUntil: 'networkidle2' })
+    check('invitee: link opens a secure invitation for the right company', await waitForText(inviteePage, 'Join Northwind Detailing') && (await bodyText(inviteePage)).includes('pat.buyer@apexfab.example'))
+    check('invitee: screen shows no other company\'s branding', !/bid exact/i.test(await bodyText(inviteePage)))
+    await h.shot(inviteePage, '05c-invitee-landing')
+    await clickByText(inviteePage, 'Create account', 'button')
+    await inviteePage.type('input[autocomplete="name"]', 'Pat Buyer')
+    await inviteePage.select('select', 'United States')
+    await inviteePage.type('input[type="tel"]', '+15557778888')
+    await inviteePage.type('input[type="password"]', 'a-long-test-password-123')
+    check('invitee: creates an account and accepts', await clickByText(inviteePage, 'Create account & accept invitation', 'button'))
+    check('invitee: lands in the client portal with the client\'s project', await waitForText(inviteePage, 'Frame detailing', 15000))
+    const inviteeText = await bodyText(inviteePage)
+    check('invitee: sees nothing from other clients or the company\'s inside', !inviteeText.includes('Warehouse extension') && !inviteeText.includes('Harbor Steel') && !inviteeText.includes('Model the frame'))
+    await h.shot(inviteePage, '05d-invitee-portal')
+    await clickByText(ownerPage, 'Call log', SALES_TABS)
+    await clickByText(ownerPage, 'Clients', SALES_TABS)
+    await waitForText(ownerPage, 'Sam Lee')
+    await clickByText(ownerPage, 'manage')
+    check('invite: owner now sees the contact as joined', await waitForText(ownerPage, 'joined'))
+    check('invite: the inviter was notified', (await (await fetch(`${h.baseUrl}/api/comms/notifications?workspaceId=${co.id}`, { headers: bearer(co.users.owner) })).json() as { notifications: Array<{ title: string }> }).notifications.some((n) => n.title === 'A client joined the portal'))
+    await h.shot(ownerPage, '05e-owner-joined')
     await clickByText(ownerPage, 'Call log', SALES_TABS)
     check('call log: all team calls', await waitForText(ownerPage, 'All team calls') && await waitForText(ownerPage, '+15552001001'))
     await clickByText(ownerPage, 'Commissions', SALES_TABS)
@@ -170,7 +235,7 @@ async function main() {
     // System Health
     await clickByText(ownerPage, 'System Health')
     check('system health: scheduler status is honest', await waitForText(ownerPage, 'Background scheduler') && await waitForText(ownerPage, 'not running'))
-    check('system health: email is not claimed to work', await waitForText(ownerPage, 'not configured'))
+    check('system health: email is configured but not claimed to be verified until a test succeeds', await waitForText(ownerPage, 'configured, not verified'))
     await h.shot(ownerPage, '11-system-health')
 
     // ---------------------------------------------------------------- 2. the salesperson
@@ -196,9 +261,13 @@ async function main() {
     const annPage = await h.newPage(await sessionFor(co.users.ann.id), 'detailer')
     await annPage.goto(h.baseUrl, { waitUntil: 'networkidle2' })
     await sleep(800)
+    const annShell = await bodyText(annPage)
+    check('employee portal shows the real company name, not a hard-coded one', annShell.includes('Northwind Detailing') && !/bid exact/i.test(annShell))
+    check('employee portal shows no invented capacity figure', !annShell.includes('40%') && !/estimating team workflow/i.test(annShell))
     await clickByText(annPage, 'Projects')
     check('time clock: shown on the Projects page', await waitForText(annPage, 'Time clock'))
     check('time clock: lists active projects with a deadline', await waitForText(annPage, 'My active projects') && await waitForText(annPage, 'working days remaining'))
+    check('project and quote numbers are readable', (await bodyText(annPage)).includes('PRJ-0001'))
     await h.shot(annPage, '14-time-clock')
     await annPage.select('select[aria-label="Project"]', projectId)
     check('time clock: start', await clickByText(annPage, 'Start timer') && await waitForText(annPage, 'Timer started'))

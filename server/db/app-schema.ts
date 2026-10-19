@@ -137,9 +137,13 @@ export const workspaceInvitations = pgTable('app_workspace_invitations', {
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   acceptedByUserId: text('accepted_by_user_id'),
   acceptedAt: timestamp('accepted_at', { withTimezone: true }),
+  // Client-portal invitations: which client record this contact belongs to and which of its projects they may see.
+  clientId: uuid('client_id'),
+  projectIds: jsonb('project_ids').default([]).notNull(),
   createdAt: timestamps.createdAt,
 }, (table) => ({
   tokenUnique: unique('app_workspace_invitations_token_unique').on(table.tokenHash),
+  clientIndex: index('app_workspace_invitations_client_idx').on(table.workspaceId, table.clientId),
 }));
  
 export const clients = pgTable('app_clients', {

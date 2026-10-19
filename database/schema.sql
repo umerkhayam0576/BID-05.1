@@ -1460,6 +1460,8 @@ CREATE TABLE "app_workspace_invitations" (
 	"expires_at" timestamp with time zone NOT NULL,
 	"accepted_by_user_id" text,
 	"accepted_at" timestamp with time zone,
+	"client_id" uuid,
+	"project_ids" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "app_workspace_invitations_token_unique" UNIQUE("token_hash")
 );
@@ -1522,3 +1524,4 @@ CREATE INDEX "app_telephony_connections_workspace_idx" ON "app_telephony_connect
 CREATE UNIQUE INDEX "app_time_entries_one_active_idx" ON "app_time_entries" USING btree ("workspace_id","user_id") WHERE "app_time_entries"."status" in ('running', 'paused');
 CREATE INDEX "app_time_entries_user_idx" ON "app_time_entries" USING btree ("workspace_id","user_id","started_at");
 CREATE INDEX "app_time_entries_project_idx" ON "app_time_entries" USING btree ("workspace_id","project_id");
+CREATE INDEX "app_workspace_invitations_client_idx" ON "app_workspace_invitations" USING btree ("workspace_id","client_id");

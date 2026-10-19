@@ -18,6 +18,7 @@ import { telephonyRoutes, telephonyWebhookRoutes } from './server/telephony/rout
 import { commissionRoutes } from './server/commissions/routes'
 import { timeRoutes } from './server/time/routes'
 import { systemRoutes } from './server/jobs/routes'
+import { clientPortalRoutes } from './server/clients/routes'
 import { startScheduler } from './server/jobs/scheduler'
 import { requireAuthentication } from './server/auth/middleware'
 import { entityRoutes } from './server/entity/routes'
@@ -77,6 +78,7 @@ export function createApp() {
   app.use('/api/commissions', requireAuthentication, commissionRoutes)
   app.use('/api/time', requireAuthentication, timeRoutes)
   app.use('/api/system', requireAuthentication, systemRoutes)
+  app.use('/api/clients', requireAuthentication, clientPortalRoutes)
   // Public by design: authenticated by secret URL token and provider signature, never by session.
   app.use('/api/telephony-webhooks', telephonyWebhookRoutes)
   app.use('/api/finance', requireAuthentication, financeRoutes)
