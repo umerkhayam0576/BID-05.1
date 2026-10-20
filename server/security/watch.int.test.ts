@@ -82,6 +82,27 @@ describe('settings change behaviour with no code change', () => {
   })
 })
 
+describe('the older scans follow the same settings', () => {
+  it('a forgotten timer and a quotation reminder wait as long as the company says, and can be switched off', async () => {
+    const put = (key: string, body: object) => request(app).put(`/api/automations/${key}`).set(bearer(co.users.owner)).send({ workspaceId: co.id, ...body })
+    const scanners = await import('../jobs/scanners')
+    const [project] = await db.insert(schema.projects).values({ workspaceId: co.id, name: 'Timer project', status: 'active' }).returning()
+    const [entry] = await db.insert(schema.timeEntries).values({ workspaceId: co.id, projectId: project.id, userId: co.users.ann.id, status: 'running', startedAt: new Date(Date.now() - 6 * 3_600_000), lastResumedAt: new Date(Date.now() - 6 * 3_600_000) } as never).returning()
+    const mails = () => count('ann', 'Your timer is still running')
+    await scanners.scanForgottenTimers(new Date()); await queue.drain(new Date())
+    expect(await mails()).toBe(0) // default is 12 hours
+    expect((await put('forgotten_timer', { params: { afterHours: 4 } })).status).toBe(200)
+    await scanners.scanForgottenTimers(new Date()); await queue.drain(new Date())
+    expect(await mails()).toBe(1)
+    await db.delete(schema.jobs).where(eq(schema.jobs.dedupeKey, `timer:${entry.id}`))
+    expect((await put('forgotten_timer', { enabled: false })).status).toBe(200)
+    await scanners.scanForgottenTimers(new Date()); await queue.drain(new Date())
+    expect(await mails()).toBe(1)
+    expect((await put('forgotten_timer', { params: { afterHours: 0 } })).status).toBe(400)
+    expect((await put('quote_follow_up', { params: { afterDays: 30 } })).status).toBe(400)
+  })
+})
+
 describe('probing', () => {
   it('is recorded once at platform level when one person is refused in several other companies', async () => {
     const userId = co.users.ann.id

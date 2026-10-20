@@ -27,12 +27,42 @@ export const AUTOMATIONS: AutomationDef[] = [
     params: [{ name: 'tolerance', label: 'Ignore differences up to', min: 0, max: 1_000_000 }],
   },
   {
+    key: 'follow_up_escalation', scope: 'company', label: 'Overdue sales follow-ups go to managers',
+    description: 'When a lead follow-up is still not done after this long, the people who can reassign leads are told as well as the owner.',
+    defaults: { afterHours: 24 },
+    params: [{ name: 'afterHours', label: 'Escalate after (hours)', min: 1, max: 168, integer: true }],
+  },
+  {
+    key: 'quote_follow_up', scope: 'company', label: 'Quotation with no answer',
+    description: 'Remind the lead owner when a sent quotation has had no reply for this many days.',
+    defaults: { afterDays: 3 },
+    params: [{ name: 'afterDays', label: 'Remind after (days)', min: 1, max: 14, integer: true }],
+  },
+  {
+    key: 'forgotten_timer', scope: 'company', label: 'Forgotten time tracker',
+    description: 'Tell a person when their timer has been running for too long.',
+    defaults: { afterHours: 12 },
+    params: [{ name: 'afterHours', label: 'Warn after (hours)', min: 1, max: 72, integer: true }],
+  },
+  {
+    key: 'loan_due_soon', scope: 'company', label: 'Loan installment due soon',
+    description: 'Remind the borrower before an installment is due. Overdue notices are always sent.',
+    defaults: { daysBefore: 3 },
+    params: [{ name: 'daysBefore', label: 'Remind this many days before', min: 1, max: 30, integer: true }],
+  },
+  {
     key: 'probing', scope: 'platform', label: 'Probing across companies',
     description: 'Record a platform-level event when one person is refused in several companies they do not belong to.',
     defaults: { companies: 3, windowMinutes: 60 },
     params: [{ name: 'companies', label: 'Different companies before recording', min: 2, max: 100, integer: true }, { name: 'windowMinutes', label: 'Within (minutes)', min: 5, max: 1440, integer: true }],
   },
 ]
+
+/** Settings lookups for one scan run: each company's settings are read once, however many rows the scan visits. */
+export function resolver(key: string) {
+  const memo = new Map<string, Promise<Effective>>()
+  return (workspaceId: string) => { if (!memo.has(workspaceId)) memo.set(workspaceId, effective(workspaceId, key)); return memo.get(workspaceId)! }
+}
 
 export const definition = (key: string) => AUTOMATIONS.find((a) => a.key === key)
 

@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { effective } from '../security/automations'
 import type { Request, Response } from 'express'
 import { randomBytes } from 'node:crypto'
 import { and, desc, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm'
@@ -352,9 +353,8 @@ salesRoutes.get('/assignees', async (req, res) => {
 })
 
 // Everything that needs a human touch soon: leads whose follow-up date has arrived (or is within a week) and quotes
-// that were sent but have had no answer for QUOTE_FOLLOW_UP_DAYS. Salespeople see their own; people who can assign leads
+// that were sent but have had no answer for the company's "quote_follow_up" setting (3 days unless changed). Salespeople see their own; people who can assign leads
 // (owners, managers) can ask for the whole team with scope=all. Times are returned raw so each browser buckets them in its own timezone.
-const QUOTE_FOLLOW_UP_DAYS = 3
 salesRoutes.get('/follow-ups', async (req, res) => {
   try {
     const { workspaceId, context } = await authorize(req, 'sales.view')
@@ -364,7 +364,8 @@ salesRoutes.get('/follow-ups', async (req, res) => {
     }
     const now = new Date()
     const horizon = new Date(now.getTime() + 7 * 86_400_000)
-    const quoteCutoff = new Date(now.getTime() - QUOTE_FOLLOW_UP_DAYS * 86_400_000)
+    const quoteFollowUpDays = (await effective(workspaceId, 'quote_follow_up')).params.afterDays
+    const quoteCutoff = new Date(now.getTime() - quoteFollowUpDays * 86_400_000)
     const leadFilters = [
       eq(salesLeads.workspaceId, workspaceId), isNull(salesLeads.mergedIntoLeadId),
       sql`${salesLeads.nextFollowUpAt} is not null`, sql`${salesLeads.nextFollowUpAt} <= ${horizon.toISOString()}`,
@@ -385,7 +386,7 @@ salesRoutes.get('/follow-ups', async (req, res) => {
     }).from(salesQuotes)
       .innerJoin(salesLeads, and(eq(salesLeads.id, salesQuotes.leadId), eq(salesLeads.workspaceId, salesQuotes.workspaceId)))
       .where(and(...quoteFilters)).orderBy(salesQuotes.sentAt).limit(100)
-    return res.json({ scope, now: now.toISOString(), quoteFollowUpDays: QUOTE_FOLLOW_UP_DAYS, leads, quotes: quotesAwaiting })
+    return res.json({ scope, now: now.toISOString(), quoteFollowUpDays, leads, quotes: quotesAwaiting })
   } catch (error) {
     return errorResponse(res, error, 'Failed to load follow-ups')
   }

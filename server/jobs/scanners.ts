@@ -12,6 +12,7 @@ import { runDueMandates } from '../charity/service'
 import { expireSupportGrants } from '../support/service'
 import { companyLoanInstallments, companyLoans } from '../db/app-schema'
 import type { NotifyPayload } from './handlers'
+import { resolver } from '../security/automations'
 import { scanLedgerDrift, scanProbing, scanRepeatedDenials } from '../security/watch'
 
 /**
@@ -25,9 +26,6 @@ import { scanLedgerDrift, scanProbing, scanRepeatedDenials } from '../security/w
  */
 
 const DAY = 86_400_000
-export const QUOTE_FOLLOW_UP_AFTER_DAYS = 3
-export const FOLLOW_UP_ESCALATE_AFTER_HOURS = 24
-export const FORGOTTEN_TIMER_HOURS = 12
 const BATCH = 500
 
 async function notify(workspaceId: string, dedupeKey: string, payload: NotifyPayload): Promise<number> {
@@ -59,6 +57,7 @@ export async function scanFollowUps(now: Date): Promise<number> {
     sql`${salesLeads.stage} not in ('won', 'lost')`,
   )).orderBy(salesLeads.nextFollowUpAt).limit(BATCH)
   const managers = managerLookup()
+  const escalation = resolver('follow_up_escalation')
   let queued = 0
   for (const lead of leads as Array<typeof salesLeads.$inferSelect>) {
     const due = lead.nextFollowUpAt!
@@ -67,7 +66,8 @@ export async function scanFollowUps(now: Date): Promise<number> {
       recipientUserIds: [lead.ownerUserId], type: 'follow_up', title: 'Follow-up due',
       body: `${lead.companyName} (${lead.clientName}) is due for a follow-up.`, entityType: 'sales_lead', entityId: lead.id, email: true,
     })
-    if (now.getTime() - due.getTime() >= FOLLOW_UP_ESCALATE_AFTER_HOURS * 3_600_000) {
+    const esc = await escalation(lead.workspaceId)
+    if (esc.enabled && now.getTime() - due.getTime() >= esc.params.afterHours * 3_600_000) {
       const team = (await managers(lead.workspaceId)).filter((id) => id !== lead.ownerUserId)
       queued += await notify(lead.workspaceId, `followup-escalation:${lead.id}:${due.getTime()}`, {
         recipientUserIds: team, type: 'follow_up', title: 'Follow-up overdue',
@@ -83,14 +83,17 @@ export async function scanQuotes(now: Date): Promise<number> {
     .innerJoin(salesLeads, and(eq(salesLeads.id, salesQuotes.leadId), eq(salesLeads.workspaceId, salesQuotes.workspaceId)))
     .where(and(
       eq(salesQuotes.status, 'sent'),
-      lte(salesQuotes.sentAt, new Date(now.getTime() - QUOTE_FOLLOW_UP_AFTER_DAYS * DAY)),
+      lte(salesQuotes.sentAt, new Date(now.getTime() - DAY)), // the shortest a company may choose; each company's own setting is applied below
       gte(salesQuotes.sentAt, new Date(now.getTime() - 14 * DAY)),
     )).limit(BATCH)
+  const setting = resolver('quote_follow_up')
   let queued = 0
   for (const row of rows as Array<{ quote: typeof salesQuotes.$inferSelect; ownerUserId: string; company: string }>) {
+    const cfg = await setting(row.quote.workspaceId)
+    if (!cfg.enabled || now.getTime() - row.quote.sentAt!.getTime() < cfg.params.afterDays * DAY) continue
     queued += await notify(row.quote.workspaceId, `quote-followup:${row.quote.id}`, {
       recipientUserIds: [row.ownerUserId], type: 'follow_up', title: 'Quotation has had no answer',
-      body: `${row.company}: quotation ${row.quote.quoteNumber} was sent ${QUOTE_FOLLOW_UP_AFTER_DAYS}+ days ago and the client has not replied.`,
+      body: `${row.company}: quotation ${row.quote.quoteNumber} was sent ${cfg.params.afterDays}+ days ago and the client has not replied.`,
       entityType: 'sales_quote', entityId: row.quote.id, email: true,
     })
   }
@@ -141,13 +144,16 @@ export async function scanDeadlines(now: Date): Promise<number> {
 
 export async function scanForgottenTimers(now: Date): Promise<number> {
   const rows = await db.select().from(timeEntries).where(and(
-    eq(timeEntries.status, 'running'), lte(timeEntries.lastResumedAt, new Date(now.getTime() - FORGOTTEN_TIMER_HOURS * 3_600_000)),
+    eq(timeEntries.status, 'running'), lte(timeEntries.lastResumedAt, new Date(now.getTime() - 3_600_000)), // the shortest a company may choose
   )).limit(BATCH)
+  const setting = resolver('forgotten_timer')
   let queued = 0
   for (const entry of rows as Array<typeof timeEntries.$inferSelect>) {
+    const cfg = await setting(entry.workspaceId)
+    if (!cfg.enabled || !entry.lastResumedAt || now.getTime() - entry.lastResumedAt.getTime() < cfg.params.afterHours * 3_600_000) continue
     queued += await notify(entry.workspaceId, `timer:${entry.id}`, {
       recipientUserIds: [entry.userId], type: 'time', title: 'Your timer is still running',
-      body: `A timer has been running for more than ${FORGOTTEN_TIMER_HOURS} hours. If you forgot to stop it, stop it and ask your manager to correct the time.`,
+      body: `A timer has been running for more than ${cfg.params.afterHours} hours. If you forgot to stop it, stop it and ask your manager to correct the time.`,
       entityType: 'time_entry', entityId: entry.id,
     })
   }
@@ -197,15 +203,18 @@ export async function scanAcceptancePending(now: Date): Promise<number> {
  */
 export async function scanLoanInstallments(now: Date): Promise<number> {
   const today = now.toISOString().slice(0, 10)
-  const soon = new Date(now.getTime() + 3 * DAY).toISOString().slice(0, 10)
+  const widest = new Date(now.getTime() + 30 * DAY).toISOString().slice(0, 10) // the longest a company may choose
   const rows = await db.select({ inst: companyLoanInstallments, loan: companyLoans }).from(companyLoanInstallments)
     .innerJoin(companyLoans, eq(companyLoans.id, companyLoanInstallments.loanId))
-    .where(and(inArray(companyLoanInstallments.status, ['scheduled', 'partial']), eq(companyLoans.status, 'active'), lte(companyLoanInstallments.dueDate, soon))).limit(BATCH * 2)
+    .where(and(inArray(companyLoanInstallments.status, ['scheduled', 'partial']), eq(companyLoans.status, 'active'), lte(companyLoanInstallments.dueDate, widest))).limit(BATCH * 2)
   const managers = new Map<string, string[]>()
+  const setting = resolver('loan_due_soon')
   let queued = 0
   for (const { inst, loan } of rows as Array<{ inst: typeof companyLoanInstallments.$inferSelect; loan: typeof companyLoans.$inferSelect }>) {
     const owed = (Number(inst.totalDue) - Number(inst.paidAmount)).toFixed(2)
     if (inst.dueDate >= today) {
+      const cfg = await setting(inst.workspaceId)
+      if (!cfg.enabled || inst.dueDate > new Date(now.getTime() + cfg.params.daysBefore * DAY).toISOString().slice(0, 10)) continue
       queued += await notify(inst.workspaceId, `loan-due-soon:${inst.id}`, { recipientUserIds: [loan.borrowerUserId], type: 'loan', title: 'A loan installment is due soon', body: `${loan.loanNumber}: ${owed} is due on ${inst.dueDate}.`, entityType: 'company_loan', entityId: loan.id })
     } else {
       if (!managers.has(inst.workspaceId)) managers.set(inst.workspaceId, await usersWithPermission(inst.workspaceId, 'finance.manage'))
