@@ -42,6 +42,8 @@ interface Payslip {
   period: string
   currency: string
   grossAmount: string
+  deductionAmount: string
+  netAmount: string
   payFrequency: string
   paidAt: string | null
   employeeName: string
@@ -295,7 +297,7 @@ export function EmployeeHrSelfService({ workspaceId, readOnlyPreview }: Employee
                   {payslips.map((slip) => (
                     <li key={slip.id} className="rounded-lg border border-slate-100 p-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-medium text-slate-800">{slip.period} · {slip.currency} {Number(slip.grossAmount).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                        <span className="font-medium text-slate-800">{slip.period} · net {slip.currency} {Number(slip.netAmount).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
                         <button type="button" className="rounded border border-slate-300 px-2.5 py-1 text-xs text-slate-700" onClick={() => setOpenSlip(openSlip === slip.id ? null : slip.id)}>{openSlip === slip.id ? 'Hide statement' : 'View statement'}</button>
                       </div>
                       {openSlip === slip.id && (
@@ -303,7 +305,9 @@ export function EmployeeHrSelfService({ workspaceId, readOnlyPreview }: Employee
                           <p><strong>{slip.employeeName}</strong>{slip.employeeNumber ? ` · ${slip.employeeNumber}` : ''}</p>
                           <p className="mt-1">Pay period: {slip.period} ({slip.payFrequency})</p>
                           <p>Paid: {slip.paidAt ? new Date(slip.paidAt).toLocaleDateString() : '—'}</p>
-                          <p className="mt-2 text-base font-semibold text-slate-900">Gross pay: {slip.currency} {Number(slip.grossAmount).toLocaleString(undefined, { minimumFractionDigits: 2 })}</p>
+                          <p className="mt-2">Gross pay: {slip.currency} {Number(slip.grossAmount).toLocaleString(undefined, { minimumFractionDigits: 2 })}</p>
+                          {Number(slip.deductionAmount) > 0 && <p>Salary advance repayment: &minus;{slip.currency} {Number(slip.deductionAmount).toLocaleString(undefined, { minimumFractionDigits: 2 })}</p>}
+                          <p className="mt-1 text-base font-semibold text-slate-900">Net pay: {slip.currency} {Number(slip.netAmount).toLocaleString(undefined, { minimumFractionDigits: 2 })}</p>
                           <p className="mt-2 text-xs text-slate-500">{slip.note}</p>
                           <button type="button" className="mt-3 rounded border border-slate-300 px-2.5 py-1 text-xs" onClick={() => window.print()}>Print</button>
                         </div>

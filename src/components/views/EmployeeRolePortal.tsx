@@ -22,6 +22,7 @@ import { MonthPrecisionFilter, formatMonthKeyToLabel } from '../common/MonthPrec
 import { PortalInbox } from '../employee/PortalInbox';
 import { EmployeeHrSelfService } from '../wealth/EmployeeHrSelfService';
 import { ExpenseClaimsPanel } from '../wealth/ExpenseClaimsPanel';
+import { AdvancesPanel } from '../wealth/AdvancesPanel';
 import { LiveSales } from '../employee/live/LiveSales';
 import { LiveCommissions } from '../employee/live/LiveCommissions';
 import { LiveFollowUps } from '../employee/live/LiveFollowUps';
@@ -1584,6 +1585,7 @@ export function EmployeeRolePortal({
           readOnlyPreview={readOnlyPreview}
         />
         <ExpenseClaimsPanel workspaceId={workspaceId} readOnlyPreview={readOnlyPreview} />
+        <AdvancesPanel workspaceId={workspaceId} readOnlyPreview={readOnlyPreview} />
         <PortalInbox personaHint="sara" workspaceId={workspaceId} readOnlyPreview={readOnlyPreview} />
       </>
     );
@@ -1598,6 +1600,7 @@ export function EmployeeRolePortal({
           readOnlyPreview={readOnlyPreview}
         />
         <ExpenseClaimsPanel workspaceId={workspaceId} readOnlyPreview={readOnlyPreview} />
+        <AdvancesPanel workspaceId={workspaceId} readOnlyPreview={readOnlyPreview} />
         <PortalInbox personaHint="ali" workspaceId={workspaceId} readOnlyPreview={readOnlyPreview} />
       </>
     );
@@ -1610,6 +1613,7 @@ export function EmployeeRolePortal({
         <LiveCommissions workspaceId={workspaceId} />
         <LiveTelephonySettings workspaceId={workspaceId} />
         <ExpenseClaimsPanel workspaceId={workspaceId} readOnlyPreview={readOnlyPreview} />
+        <AdvancesPanel workspaceId={workspaceId} readOnlyPreview={readOnlyPreview} />
         <PortalInbox personaHint="sales" workspaceId={workspaceId} readOnlyPreview={readOnlyPreview} />
       </>
     );

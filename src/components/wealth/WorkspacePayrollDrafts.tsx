@@ -9,6 +9,7 @@ interface PayrollItem {
   grossAmount: string;
   currency: string;
   payFrequency: string;
+  deductionAmount?: string;
 }
 
 interface PayrollRun {
@@ -250,12 +251,14 @@ export const WorkspacePayrollDrafts: React.FC<{ workspaceId: string }> = ({ work
               </header>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[580px] text-left text-xs">
-                  <thead className="text-[10px] uppercase tracking-wider text-[#94a3b8]"><tr><th className="p-3">Employee</th><th className="p-3">Frequency</th><th className="p-3">Gross</th></tr></thead>
+                  <thead className="text-[10px] uppercase tracking-wider text-[#94a3b8]"><tr><th className="p-3">Employee</th><th className="p-3">Frequency</th><th className="p-3">Gross</th><th className="p-3">Advance repayment</th><th className="p-3">Net</th></tr></thead>
                   <tbody className="divide-y divide-[#222a3d]">{run.items.map((item) => (
                     <tr key={item.id} className="text-[#cbd5e1]">
                       <td className="p-3">{item.employeeName}<span className="ml-2 text-[10px] text-[#94a3b8]">{item.employeeNumber || ''}</span></td>
                       <td className="p-3 capitalize">{item.payFrequency}</td>
                       <td className="p-3">{item.currency} {Number(item.grossAmount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                      <td className="p-3">{Number(item.deductionAmount ?? 0) > 0 ? `${item.currency} ${Number(item.deductionAmount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'}</td>
+                      <td className="p-3">{item.currency} {(Number(item.grossAmount) - Number(item.deductionAmount ?? 0)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                     </tr>
                   ))}</tbody>
                 </table>

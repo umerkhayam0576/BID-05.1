@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Receipt } from 'lucide-react'
 import { ApprovalRecordView } from './ApprovalRecordView'
 
@@ -35,6 +35,7 @@ export function ExpenseClaimsPanel({ workspaceId, readOnlyPreview = false }: { w
   const [pick, setPick] = useState<Record<string, string>>({})
   const [recordUrl, setRecordUrl] = useState<string | null>(null)
   const [scope, setScope] = useState<'mine' | 'all'>('mine')
+  const scopeChosen = useRef(false)
   const [openReceipts, setOpenReceipts] = useState<string | null>(null)
   const [receipts, setReceipts] = useState<Receipt[]>([])
 
@@ -43,6 +44,8 @@ export function ExpenseClaimsPanel({ workspaceId, readOnlyPreview = false }: { w
     try {
       const m = await call<Meta>(workspaceId, '/meta')
       setMeta(m)
+      // People who can act on everyone's items (finance, payroll) start on the full list, so work waiting for them is not hidden.
+      if (!scopeChosen.current) { scopeChosen.current = true; if (m.canSeeAll && scope !== 'all') { setScope('all'); return } }
       const useScope = m.canSeeAll && scope === 'all' ? '?scope=all' : ''
       setClaims((await call<{ claims: Claim[] }>(workspaceId, `/claims${useScope}`)).claims)
       setError('')
