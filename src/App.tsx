@@ -1,5 +1,6 @@
 ﻿import React, { useState, useMemo, useEffect } from 'react';
 import { Plus, Wallet } from 'lucide-react';
+import { clearStudioData, usePersistedState } from './utils/studioStorage';
 import {
   INITIAL_METRICS,
   INITIAL_RFIS,
@@ -106,22 +107,23 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
 
   // State
   const [activeTab, setActiveTab] = useState<NavTabId>('workflow-automation');
-  const [metrics, setMetrics] = useState<MetricSummary>(INITIAL_METRICS);
-  const [rfis, setRfis] = useState<RfiItem[]>(INITIAL_RFIS);
-  const [bids, setBids] = useState<BidItem[]>(INITIAL_BIDS);
-  const [clients, setClients] = useState<ClientItem[]>(INITIAL_CLIENTS);
+  // The Studio runs on sample data. What is added here is kept in this browser only (see utils/studioStorage.ts) and cleared on sign-out.
+  const [metrics, setMetrics] = usePersistedState<MetricSummary>('metrics', INITIAL_METRICS);
+  const [rfis, setRfis] = usePersistedState<RfiItem[]>('rfis', INITIAL_RFIS);
+  const [bids, setBids] = usePersistedState<BidItem[]>('bids', INITIAL_BIDS);
+  const [clients, setClients] = usePersistedState<ClientItem[]>('clients', INITIAL_CLIENTS);
   const [deltaApplied, setDeltaApplied] = useState(false);
 
   // Complete Enterprise ERP States
-  const [transactions, setTransactions] = useState<CashTransaction[]>(INITIAL_CASH_TRANSACTIONS);
-  const [employees, setEmployees] = useState<EmployeeItem[]>(INITIAL_EMPLOYEES);
-  const [payrollRuns, setPayrollRuns] = useState<PayrollRunItem[]>(INITIAL_PAYROLL_RUNS);
-  const [outsourcedAssignments, setOutsourcedAssignments] = useState<OutsourcedProjectAssignment[]>([]);
-  const [loans, setLoans] = useState<LoanItem[]>(INITIAL_LOANS);
-  const [loanPayments, setLoanPayments] = useState<LoanPaymentRecord[]>(INITIAL_LOAN_PAYMENTS);
-  const [partners, setPartners] = useState<PartnerItem[]>(INITIAL_PARTNERS);
-  const [partnerPayouts, setPartnerPayouts] = useState<PartnerPayoutRecord[]>(INITIAL_PARTNER_PAYOUTS);
-  const [emergencyFund, setEmergencyFund] = useState<EmergencyFundState>(INITIAL_EMERGENCY_FUND);
+  const [transactions, setTransactions] = usePersistedState<CashTransaction[]>('transactions', INITIAL_CASH_TRANSACTIONS);
+  const [employees, setEmployees] = usePersistedState<EmployeeItem[]>('employees', INITIAL_EMPLOYEES);
+  const [payrollRuns, setPayrollRuns] = usePersistedState<PayrollRunItem[]>('payrollRuns', INITIAL_PAYROLL_RUNS);
+  const [outsourcedAssignments, setOutsourcedAssignments] = usePersistedState<OutsourcedProjectAssignment[]>('outsourcedAssignments', []);
+  const [loans, setLoans] = usePersistedState<LoanItem[]>('loans', INITIAL_LOANS);
+  const [loanPayments, setLoanPayments] = usePersistedState<LoanPaymentRecord[]>('loanPayments', INITIAL_LOAN_PAYMENTS);
+  const [partners, setPartners] = usePersistedState<PartnerItem[]>('partners', INITIAL_PARTNERS);
+  const [partnerPayouts, setPartnerPayouts] = usePersistedState<PartnerPayoutRecord[]>('partnerPayouts', INITIAL_PARTNER_PAYOUTS);
+  const [emergencyFund, setEmergencyFund] = usePersistedState<EmergencyFundState>('emergencyFund', INITIAL_EMERGENCY_FUND);
 
   // Connected Institutional Accounts (Wise, Payoneer, Mercury) & Approval State
   const [connectedAccounts, setConnectedAccounts] = useState<ConnectedBankAccount[]>(() => {
@@ -312,18 +314,13 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
   };
 
   const handleRefreshBalances = () => {
-    // Simulate real-time API sync refresh from Wise, Payoneer & Mercury
-    setConnectedAccounts((prev) =>
-      prev.map((acc) => ({
-        ...acc,
-        lastSyncedAt: new Date().toISOString(),
-        status: 'connected',
-      }))
-    );
+    // Sample data only: no bank, Wise, Payoneer or Mercury is contacted. This changes the "last refreshed" time and nothing else, and it does NOT
+    // mark any account as connected. Real payment and bank connections live in the company workspace under Payments & Bank Feeds.
+    setConnectedAccounts((prev) => prev.map((acc) => ({ ...acc, lastSyncedAt: new Date().toISOString() })));
   };
 
   // Company Reminders & Compliance State
-  const [reminders, setReminders] = useState<CompanyReminderItem[]>(INITIAL_COMPANY_REMINDERS);
+  const [reminders, setReminders] = usePersistedState<CompanyReminderItem[]>('reminders', INITIAL_COMPANY_REMINDERS);
 
   const handleUpdateReminder = (updated: CompanyReminderItem) => {
     setReminders((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
@@ -696,6 +693,10 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
           id="main-content-scroll"
           className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden bg-[#0b1326] p-3 sm:p-6 space-y-4 sm:space-y-6"
         >
+          <div role="note" aria-label="Sample data notice" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#f0b44d]/30 bg-[#f0b44d]/10 px-4 py-2.5 text-xs text-[#f0d79b]">
+            <p><strong>Sample data preview.</strong> The Studio shows example figures. What you add here is kept only in this browser: it is not shared with your team and it is not on your company&apos;s records. For the real records, use the company workspace.</p>
+            <button type="button" onClick={() => { clearStudioData(); window.location.reload(); }} className="rounded-md border border-[#f0b44d]/40 px-3 py-1 font-semibold text-[#f0d79b] hover:bg-[#f0b44d]/10">Reset sample data</button>
+          </div>
           {selectedClient ? (
             /* ISOLATED COMPANY INTERFACE: When user clicks any company name, only this company's details appear */
             <CompanyDetailView
@@ -1057,6 +1058,7 @@ export default function App() {
     try {
       await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
     } finally {
+      clearStudioData();
       setAuthUser(null);
     }
   };

@@ -180,7 +180,7 @@ export const ConnectedBanksView: React.FC<ConnectedBanksViewProps> = ({
           <div className="flex items-center gap-1.5 font-mono text-[10px] tracking-wider uppercase text-[#86948a] mb-1">
             <span>TREASURY & INSTITUTIONAL BANKING</span>
             <span>/</span>
-            <span>LIVE BALANCES & PARTNER APPROVAL GOVERNANCE</span>
+            <span>SAMPLE BALANCES & PARTNER APPROVAL GOVERNANCE</span>
             <span className="w-1.5 h-1.5 rounded-full bg-[#4edea3] ml-1" />
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white flex items-center gap-2.5">
@@ -224,10 +224,10 @@ export const ConnectedBanksView: React.FC<ConnectedBanksViewProps> = ({
           <button
             onClick={onRefreshBalances}
             className="h-9 px-3.5 bg-[#171f33] hover:bg-[#222a3d] border border-[#2d3449] rounded-md text-xs font-mono text-[#dae2fd] font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
-            title="Fetch latest API balances"
+            title="Sample data: no bank or provider is contacted. Real connections are under Payments & Bank Feeds in the company workspace."
           >
             <RefreshCw className="w-3.5 h-3.5 text-[#4edea3]" />
-            <span>Sync Live Balances</span>
+            <span>Refresh sample balances</span>
           </button>
 
           <button

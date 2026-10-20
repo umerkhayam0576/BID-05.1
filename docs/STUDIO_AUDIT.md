@@ -12,13 +12,22 @@ All 26 screens open and show content, and no screen crashed. The Studio is a **f
 
 - **Loan screen asked the server for the company's members at a URL that does not exist** (`/api/entity/...`, 404; the real route is `/api/entities/...`). The "Authorized Approvers" list therefore always read "None configured". Fixed in `LoanManagementView.tsx`.
 
+## Corrected afterwards (the same day)
+
+- **A notice at the top of every Studio screen** says it is sample data kept only in this browser, with a **Reset sample data** button.
+- **What is added now survives a reload** in this browser (bids, RFIs, clients, transactions, employees, payroll runs, loans, partners, reminders and the rest of the Studio's lists). It is stored under `bid_exact_studio:` keys (`src/utils/studioStorage.ts`), is never shared, and is **wiped on sign-out**.
+- **The misleading LIVE labels are gone.** The menu and header say SAMPLE. The bank screen says "Sample balances", and its button is "Refresh sample balances": it only changes the "last refreshed" time and no longer marks any account as connected.
+- Browser checks for all of this are part of the regular browser test ("studio:").
+
+Still true: the Studio is a preview on sample data. It is not shared, not secured by company permissions, and not on the company's real records.
+
 ## Found and not changed (the demo company was to be left as it is)
 
 | Finding | Detail |
 |---|---|
-| Work is not saved | New bids, clients, RFIs and the rest live in the page's memory (`useState` initialised from `src/data/*`). Reloading brings back the sample data. Checked for a new bid and a new client. Only the connected-bank accounts and transfer requests are kept in the browser's local storage, which is per browser and per person, not shared |
+| Work is not saved (now kept in this browser; still not shared) | New bids, clients, RFIs and the rest live in the page's memory (`useState` initialised from `src/data/*`). Reloading brings back the sample data. Checked for a new bid and a new client. Only the connected-bank accounts and transfer requests are kept in the browser's local storage, which is per browser and per person, not shared |
 | Not shared and not secured | Two people see different data. The company's permissions and audit trail do not apply to Studio actions |
-| "LIVE" labels on sample features | The menu item "Wise, Payoneer & Mercury" is badged **LIVE**, and "Sync Live Balances" only marks the sample accounts as connected with a new time (`handleRefreshBalances` in `App.tsx`: "Simulate real-time API sync"). No such connection exists. The real, tested way in is **Payments & Bank Feeds** in the company workspace |
+| "LIVE" labels on sample features (corrected: now labelled SAMPLE) | The menu item "Wise, Payoneer & Mercury" is badged **LIVE**, and "Sync Live Balances" only marks the sample accounts as connected with a new time (`handleRefreshBalances` in `App.tsx`: "Simulate real-time API sync"). No such connection exists. The real, tested way in is **Payments & Bank Feeds** in the company workspace |
 | Export buttons | "Export ..." buttons (cash flow, GL, 1099 ledger, timesheets, cap table, proposals, AR matrix, audit log) trigger downloads of the sample data; they were not opened or validated |
 | Buttons that changed nothing visible | Mostly filters that were already selected (All Time, All (4)), downloads and "Reveal secret" toggles, and the phone numbers on RFI cards (call links). None threw an error |
 | A few real calls | While visiting the finance screens the Studio does call the real API: sign-in check, memberships, company invoices, payments, invoiceable deliverables and accounts. Everything else is sample data |

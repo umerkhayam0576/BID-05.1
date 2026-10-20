@@ -121,8 +121,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
               Context
             </span>
             <div className="flex items-center gap-1.5 px-1.5 py-0.5 rounded bg-[#4edea3]/10 border border-[#4edea3]/20">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#4edea3] animate-pulse" />
-              <span className="text-[9px] font-mono font-bold text-[#4edea3]">LIVE</span>
+              <span className="w-1.5 h-1.5 rounded-full bg-[#f0b44d]" />
+              <span className="text-[9px] font-mono font-bold text-[#f0b44d]">SAMPLE</span>
             </div>
           </div>
           <div className="text-xs font-semibold text-[#dae2fd]">Bid Exact LLC</div>
@@ -444,7 +444,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <span>Wise, Payoneer &amp; Mercury</span>
               </div>
               <span className="font-mono text-[9px] px-1.5 py-0.5 bg-[#4edea3]/20 text-[#4edea3] rounded font-bold border border-[#4edea3]/30">
-                LIVE
+                SAMPLE
               </span>
             </button>
 
