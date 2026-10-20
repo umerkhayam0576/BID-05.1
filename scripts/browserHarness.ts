@@ -48,8 +48,9 @@ export async function startHarness(shotsDir: string): Promise<Harness> {
   const { createApp } = await import('../server')
   const app = createApp()
   const dist = path.join(process.cwd(), 'dist')
-  app.use(express.static(dist))
-  app.get(/^\/(?!api\/).*/, (_req, res) => res.sendFile(path.join(dist, 'index.html')))
+  // The same function production uses, so the test runs the page under the real Content-Security-Policy.
+  const { serveFrontend } = await import('../server/middleware/securityHeaders')
+  serveFrontend(app, dist)
 
   const server: Server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)) })
   const port = (server.address() as { port: number }).port

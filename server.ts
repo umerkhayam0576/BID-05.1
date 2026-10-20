@@ -11,6 +11,7 @@ import { sanitizeServerErrors } from './server/middleware/safeErrors'
 import { workspaceRoutes } from './server/workspace/routes'
 import { leaveRoutes } from './server/hr/leaveRoutes'
 import { rejectCrossSiteWrites } from './server/middleware/sameOrigin'
+import { baseSecurityHeaders, serveFrontend } from './server/middleware/securityHeaders'
 import { payslipRoutes } from './server/hr/payslipRoutes'
 import { communicationRoutes } from './server/communications/routes'
 import { groupRoutes } from './server/groups/routes'
@@ -48,6 +49,7 @@ export function createApp() {
     .map((origin) => origin.trim())
     .filter(Boolean)
 
+  app.use(baseSecurityHeaders)
   app.use((req, res, next) => {
     const origin = req.header('origin')
     if (origin && allowedOrigins.includes(origin)) {
@@ -57,9 +59,6 @@ export function createApp() {
     res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-User-Id')
     res.header('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS')
     res.header('Access-Control-Allow-Credentials', 'true')
-    res.header('X-Content-Type-Options', 'nosniff')
-    res.header('Referrer-Policy', 'strict-origin-when-cross-origin')
-    res.header('X-Frame-Options', 'DENY')
     if (req.method === 'OPTIONS') return res.sendStatus(204)
     next()
   })
@@ -138,11 +137,7 @@ export async function startServer() {
     })
     app.use(vite.middlewares)
   } else {
-    const distPath = path.join(process.cwd(), 'dist')
-    app.use(express.static(distPath))
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'))
-    })
+    serveFrontend(app, path.join(process.cwd(), 'dist'))
   }
 
   app.listen(PORT, '0.0.0.0', () => {

@@ -364,6 +364,20 @@ async function main() {
     check('payroll: the history shows the paid run and the total paid per currency', await waitForText(ownerPage, 'Payroll history') && await waitForText(ownerPage, 'Paid in') && await waitForText(ownerPage, 'No tax, deductions or net pay'))
     await h.shot(ownerPage, '11f-leave-policies')
 
+    // Security headers and the Content-Security-Policy
+    const homePage = await fetch(`${h.baseUrl}/`)
+    const csp = homePage.headers.get('content-security-policy') ?? ''
+    check('security: the page is served with a Content-Security-Policy that limits scripts to this site', csp.includes("script-src 'self'") && !csp.includes("'unsafe-eval'") && csp.includes("frame-ancestors 'none'"), csp)
+    check('security: nosniff, no framing and a permissions policy are set', homePage.headers.get('x-content-type-options') === 'nosniff' && homePage.headers.get('x-frame-options') === 'DENY' && (homePage.headers.get('permissions-policy') ?? '').includes('camera=()'))
+    const injected = await ownerPage.evaluate(() => {
+      ;(window as unknown as { __injected: number }).__injected = 0
+      const script = document.createElement('script')
+      script.textContent = 'window.__injected = 1'
+      document.head.appendChild(script)
+      return (window as unknown as { __injected: number }).__injected
+    })
+    check('security: a script injected into the page is blocked by the policy', injected === 0)
+
     // Manual journal entry, approval and automation settings
     const journalPolicy = await api('owner', '/policies', { requestType: 'journal_entry', name: 'Smoke journal', mode: 'single', eligibleUserIds: [co.users.owner.id], allowRequesterApprove: true, riskClass: 'high', currency: 'USD' })
     check('journal: a policy exists for manual entries', journalPolicy.status === 201, String(journalPolicy.status))
