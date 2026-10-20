@@ -77,3 +77,14 @@ describe('manual journal proposals', () => {
     expect(rows.find((p: { id: string }) => p.id === b.body.proposal.id).status).toBe('cancelled')
   })
 })
+
+describe('approval record', () => {
+  it('shows the approver the lines that would be posted', async () => {
+    const res = await propose('fin', body())
+    const rec = await request(app).get(`/api/approvals/requests/${res.body.approvalRequestId}/record?workspaceId=${co.id}`).set(as('owner'))
+    expect(rec.status).toBe(200)
+    const record = rec.body.approval ?? rec.body.record ?? rec.body
+    expect(record.journalProposal.lines).toHaveLength(2)
+    expect(record.journalProposal.lines.map((l: { debit: string | null }) => l.debit)).toContain('250.00')
+  })
+})

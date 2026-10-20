@@ -4,6 +4,7 @@ export interface ApprovalRecord {
   title: string; requestType: string; amount: string | null; currency: string | null; state: string; approvalBasis: string | null; executionState: string; executionNote: string | null
   requestedBy: { name: string }; requestedAt: string; decidedAt: string | null; justification: string | null
   policy: { name: string; version: number; mode: string }
+  journalProposal?: { entryDate: string; memo: string; currency: string; status: string; lines: Array<{ account: string; debit: string | null; credit: string | null; note: string | null }> } | null
   stages: Array<{ name: string; required: number; approvers: Array<{ userId: string; name: string; decision: string | null; decidedAt: string | null; actedBy: string | null; comment: string | null }> }>
   timeline: Array<{ sequence: number | null; at: string; action: string; by: string; role: string | null; source: string; reason: string | null }>
 }
@@ -32,6 +33,10 @@ export function ApprovalRecordView({ url, onClose }: { url: string; onClose: () 
           <p><strong className="text-white">{record.title}</strong> · {record.amount ? `${record.currency} ${Number(record.amount).toLocaleString(undefined, { minimumFractionDigits: 2 })}` : 'no amount'} · <span className="rounded bg-[#2b3851] px-1.5 py-0.5">{label(record.state)}</span></p>
           <p>Requested by <strong className="text-white">{record.requestedBy.name}</strong> on {when(record.requestedAt)}. Decided {when(record.decidedAt)}. Rule: {record.policy.name} v{record.policy.version} ({label(record.policy.mode)}).{record.approvalBasis === 'policy_continuation' ? ' Continued under its pre-authorised policy (not a vote).' : ''}</p>
           {record.justification && <p className="whitespace-pre-wrap text-[#bbcabf]">{record.justification}</p>}
+          {record.journalProposal && (
+            <div className="rounded-lg border border-[#222a3d] p-2"><p className="font-semibold text-white">Journal entry dated {record.journalProposal.entryDate}: {record.journalProposal.memo}</p>
+              <table className="mt-1 w-full text-left"><thead><tr><th>Account</th><th className="text-right">Debit</th><th className="text-right">Credit</th></tr></thead>
+                <tbody>{record.journalProposal.lines.map((l, i) => <tr key={i}><td>{l.account}{l.note ? ` — ${l.note}` : ''}</td><td className="text-right">{l.debit ?? ''}</td><td className="text-right">{l.credit ?? ''}</td></tr>)}</tbody></table></div>)}
           {record.stages.map((s, i) => (
             <div key={i} className="rounded-lg border border-[#222a3d] p-2"><p className="font-semibold text-white">{s.name}: needs {s.required} of {s.approvers.length}</p>
               <ul className="mt-1 space-y-0.5">{s.approvers.map((a) => <li key={a.userId}>{a.name}: <strong>{a.decision ? label(a.decision) : 'no decision'}</strong>{a.decidedAt ? ` · ${when(a.decidedAt)}` : ''}{a.actedBy ? ` · by delegate ${a.actedBy}` : ''}{a.comment ? ` · "${a.comment}"` : ''}</li>)}</ul></div>))}

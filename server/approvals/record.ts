@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray } from 'drizzle-orm'
 import { db } from '../db'
-import { approvalDecisions, approvalRequests, auditLogs, users } from '../db/app-schema'
+import { approvalDecisions, approvalRequests, auditLogs, ledgerAccounts, manualJournalProposals, users } from '../db/app-schema'
 import type { Snapshot } from './engine'
 
 /**
@@ -17,7 +17,19 @@ export async function buildApprovalRecord(workspaceId: string, approvalRequestId
   const people = ids.length ? await db.select({ id: users.id, name: users.displayName }).from(users).where(inArray(users.id, ids)) as Array<{ id: string; name: string }> : []
   const name = new Map(people.map((p) => [String(p.id), p.name]))
   const who = (id: string | null) => (id ? name.get(id) ?? 'Unknown person' : 'The system')
+  // A manual journal entry shows exactly what would be posted, so approvers decide on the lines and not just the total.
+  let journalProposal: { entryDate: string; memo: string; currency: string; status: string; lines: Array<{ account: string; debit: string | null; credit: string | null; note: string | null }> } | null = null
+  if (request.linkedEntityType === 'manual_journal_proposal' && request.linkedEntityId) {
+    const [proposal] = await db.select().from(manualJournalProposals).where(and(eq(manualJournalProposals.id, request.linkedEntityId), eq(manualJournalProposals.workspaceId, workspaceId))).limit(1)
+    if (proposal) {
+      const lines = proposal.lines as Array<{ accountId: string; debit?: string; credit?: string; note?: string }>
+      const accounts = await db.select({ id: ledgerAccounts.id, code: ledgerAccounts.code, name: ledgerAccounts.name }).from(ledgerAccounts).where(and(eq(ledgerAccounts.workspaceId, workspaceId), inArray(ledgerAccounts.id, lines.map((l) => l.accountId)))) as Array<{ id: string; code: string; name: string }>
+      const label = new Map(accounts.map((a) => [a.id, `${a.code} · ${a.name}`]))
+      journalProposal = { entryDate: proposal.entryDate, memo: proposal.memo, currency: proposal.currency, status: proposal.status, lines: lines.map((l) => ({ account: label.get(l.accountId) ?? 'Unknown account', debit: l.debit ?? null, credit: l.credit ?? null, note: l.note ?? null })) }
+    }
+  }
   return {
+    journalProposal,
     approvalRequestId: request.id,
     title: request.title,
     requestType: request.requestType,
