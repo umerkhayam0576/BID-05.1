@@ -1693,6 +1693,28 @@ CREATE TABLE "app_project_messages" (
 	CONSTRAINT "app_project_messages_kind_check" CHECK ("app_project_messages"."kind" IN ('message', 'change_request', 'addendum', 'system'))
 );
 
+CREATE TABLE "app_project_rfis" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"project_id" uuid NOT NULL,
+	"number" integer NOT NULL,
+	"direction" text NOT NULL,
+	"subject" text NOT NULL,
+	"question" text NOT NULL,
+	"status" text DEFAULT 'open' NOT NULL,
+	"due_date" date,
+	"assignee_user_id" text,
+	"raised_by_user_id" text NOT NULL,
+	"response" text,
+	"responded_by_user_id" text,
+	"responded_at" timestamp with time zone,
+	"closed_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_project_rfis_direction_check" CHECK ("app_project_rfis"."direction" IN ('from_client', 'to_client')),
+	CONSTRAINT "app_project_rfis_status_check" CHECK ("app_project_rfis"."status" IN ('open', 'answered', 'closed'))
+);
+
 CREATE TABLE "app_project_settings" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"workspace_id" uuid NOT NULL,
@@ -2219,6 +2241,7 @@ ALTER TABLE "app_hr_payroll_items" ADD CONSTRAINT "app_hr_payroll_items_workspac
 ALTER TABLE "app_hr_payroll_items" ADD CONSTRAINT "app_hr_payroll_items_workspace_employee_fk" FOREIGN KEY ("employee_id","workspace_id") REFERENCES "public"."app_employees"("id","workspace_id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "app_project_deliverables" ADD CONSTRAINT "app_project_deliverables_project_fk" FOREIGN KEY ("project_id") REFERENCES "public"."app_projects"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "app_project_messages" ADD CONSTRAINT "app_project_messages_project_fk" FOREIGN KEY ("project_id") REFERENCES "public"."app_projects"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "app_project_rfis" ADD CONSTRAINT "app_project_rfis_project_fk" FOREIGN KEY ("project_id") REFERENCES "public"."app_projects"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "app_project_tasks" ADD CONSTRAINT "app_project_tasks_project_fk" FOREIGN KEY ("project_id") REFERENCES "public"."app_projects"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "app_project_templates" ADD CONSTRAINT "app_project_templates_service_fk" FOREIGN KEY ("service_id") REFERENCES "public"."app_services"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "app_reminder_targets" ADD CONSTRAINT "app_reminder_targets_reminder_fk" FOREIGN KEY ("reminder_id") REFERENCES "public"."app_reminders"("id") ON DELETE cascade ON UPDATE no action;
@@ -2272,6 +2295,8 @@ CREATE INDEX "app_payment_requests_budget_idx" ON "app_payment_requests" USING b
 CREATE INDEX "app_project_deliverables_project_idx" ON "app_project_deliverables" USING btree ("workspace_id","project_id");
 CREATE INDEX "app_project_events_project_idx" ON "app_project_events" USING btree ("workspace_id","project_id","created_at");
 CREATE INDEX "app_project_messages_project_time_idx" ON "app_project_messages" USING btree ("project_id","created_at");
+CREATE INDEX "app_project_rfis_project_idx" ON "app_project_rfis" USING btree ("workspace_id","project_id");
+CREATE UNIQUE INDEX "app_project_rfis_number_unique" ON "app_project_rfis" USING btree ("project_id","number");
 CREATE INDEX "app_project_tasks_project_idx" ON "app_project_tasks" USING btree ("workspace_id","project_id");
 CREATE INDEX "app_project_tasks_assignee_idx" ON "app_project_tasks" USING btree ("workspace_id","assignee_user_id");
 CREATE UNIQUE INDEX "app_project_templates_name_unique" ON "app_project_templates" USING btree ("workspace_id",lower("name"));

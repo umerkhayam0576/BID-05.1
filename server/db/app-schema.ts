@@ -1509,6 +1509,33 @@ export const projectMessages = pgTable('app_project_messages', {
   projectForeignKey: foreignKey({ name: 'app_project_messages_project_fk', columns: [table.projectId], foreignColumns: [projects.id] }).onDelete('cascade'),
 }))
 
+// A formal question on a project (a request for information). Either the client asks the company, or the company asks the client.
+export const projectRfis = pgTable('app_project_rfis', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  projectId: uuid('project_id').notNull(),
+  number: integer('number').notNull(),
+  direction: text('direction').notNull(),
+  subject: text('subject').notNull(),
+  question: text('question').notNull(),
+  status: text('status').default('open').notNull(),
+  dueDate: date('due_date'),
+  // Who has to answer. For a client question this is the staff member responsible; for a company question it is empty (any client user on the project can answer).
+  assigneeUserId: text('assignee_user_id'),
+  raisedByUserId: text('raised_by_user_id').notNull(),
+  response: text('response'),
+  respondedByUserId: text('responded_by_user_id'),
+  respondedAt: timestamp('responded_at', { withTimezone: true }),
+  closedAt: timestamp('closed_at', { withTimezone: true }),
+  ...timestamps,
+}, (table) => ({
+  projectIndex: index('app_project_rfis_project_idx').on(table.workspaceId, table.projectId),
+  numberUnique: uniqueIndex('app_project_rfis_number_unique').on(table.projectId, table.number),
+  directionCheck: check('app_project_rfis_direction_check', sql`${table.direction} IN ('from_client', 'to_client')`),
+  statusCheck: check('app_project_rfis_status_check', sql`${table.status} IN ('open', 'answered', 'closed')`),
+  projectForeignKey: foreignKey({ name: 'app_project_rfis_project_fk', columns: [table.projectId], foreignColumns: [projects.id] }).onDelete('cascade'),
+}))
+
 export const telephonyConnections = pgTable('app_telephony_connections', {
   id: uuid('id').defaultRandom().primaryKey(),
   workspaceId: uuid('workspace_id').notNull(),
@@ -2416,6 +2443,7 @@ export const appSchema = {
   projectDeliverables,
   deliverableVersions,
   projectMessages,
+  projectRfis,
   groups,
   groupMembers,
   groupCompanies,

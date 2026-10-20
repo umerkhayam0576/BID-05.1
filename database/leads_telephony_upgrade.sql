@@ -1119,4 +1119,30 @@ CREATE INDEX IF NOT EXISTS "app_payment_movements_workspace_idx" ON "app_payment
 ALTER TABLE "app_workspaces" ADD COLUMN IF NOT EXISTS "industry_label" text;
 ALTER TABLE "app_project_settings" ADD COLUMN IF NOT EXISTS "allowed_file_extensions" jsonb;
 
+-- Project RFIs: formal questions between the client and the company, with a responder and a due date (2026-10-21).
+CREATE TABLE IF NOT EXISTS "app_project_rfis" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"project_id" uuid NOT NULL,
+	"number" integer NOT NULL,
+	"direction" text NOT NULL,
+	"subject" text NOT NULL,
+	"question" text NOT NULL,
+	"status" text DEFAULT 'open' NOT NULL,
+	"due_date" date,
+	"assignee_user_id" text,
+	"raised_by_user_id" text NOT NULL,
+	"response" text,
+	"responded_by_user_id" text,
+	"responded_at" timestamp with time zone,
+	"closed_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_project_rfis_direction_check" CHECK ("direction" IN ('from_client', 'to_client')),
+	CONSTRAINT "app_project_rfis_status_check" CHECK ("status" IN ('open', 'answered', 'closed')),
+	CONSTRAINT "app_project_rfis_project_fk" FOREIGN KEY ("project_id") REFERENCES "app_projects"("id") ON DELETE cascade
+);
+CREATE INDEX IF NOT EXISTS "app_project_rfis_project_idx" ON "app_project_rfis" USING btree ("workspace_id","project_id");
+CREATE UNIQUE INDEX IF NOT EXISTS "app_project_rfis_number_unique" ON "app_project_rfis" USING btree ("project_id","number");
+
 COMMIT;

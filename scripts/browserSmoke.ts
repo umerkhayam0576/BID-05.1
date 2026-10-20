@@ -541,6 +541,31 @@ async function main() {
     check('feeds: anyone allowed to see the history can verify the audit trail', await clickElement(ownerPage, 'Verify audit trail', 'button') && await waitForText(ownerPage, 'Audit trail intact'))
     await h.shot(ownerPage, '11i-payment-feeds')
 
+    // The Studio of a real company: live records, with what needs a response and what is being delivered, nothing sample.
+    const liveProjects = (await call('owner', 'GET', '/api/projects')).projects as Array<{ id: string; name: string }>
+    const frame = liveProjects.find((p) => p.name === 'Frame detailing')
+    await call('owner', 'POST', '/api/rfis', { projectId: frame?.id, subject: 'Anchor bolt spacing', question: 'Which spacing applies on grid C?', dueDate: '2000-01-01' })
+    const liveStudioPage = await h.newPage(await sessionFor(co.users.owner.id), 'live-studio')
+    await liveStudioPage.goto(h.baseUrl, { waitUntil: 'networkidle2' })
+    await waitForText(liveStudioPage, 'Northwind Detailing', 15000)
+    await clickByText(liveStudioPage, 'Northwind Detailing')
+    await waitForText(liveStudioPage, 'Company Navigation')
+    await clickElement(liveStudioPage, 'Studio', 'button[aria-label^="Open Studio for"]')
+    check('live studio: a real company opens its own Studio on live records', await waitForText(liveStudioPage, 'Live company records', 15000) && await waitForText(liveStudioPage, 'Northwind Detailing'))
+    const liveText = async () => (await bodyText(liveStudioPage)).replace(/\s+/g, ' ')
+    check('live studio: nothing in it is sample data', !/Sample data preview|SAMPLE/.test(await liveText()))
+    check('live studio: the overview shows the project being delivered', await waitForText(liveStudioPage, 'Projects in delivery') && await waitForText(liveStudioPage, 'Frame detailing'))
+    check('live studio: an RFI that needs a response is listed on the overview, overdue', await waitForText(liveStudioPage, 'Anchor bolt spacing') && (await liveText()).includes('overdue'))
+    await clickElement(liveStudioPage, 'RFIs & client questions', 'nav button')
+    await liveStudioPage.waitForFunction(() => Array.from(document.querySelectorAll('button')).some((b) => (b as HTMLElement).innerText.trim() === 'Respond'), { timeout: 15000 }).catch(() => undefined)
+    check('live studio: the RFI screen shows it waiting on the owner and lets them respond', await waitForText(liveStudioPage, 'Anchor bolt spacing') && await clickElement(liveStudioPage, 'Respond', 'li button'))
+    await liveStudioPage.waitForSelector('textarea[aria-label="Your response"]')
+    await liveStudioPage.type('textarea[aria-label="Your response"]', 'Use 600 mm centres.')
+    check('live studio: sending the response clears it from what is waiting, and it shows as answered', await clickByText(liveStudioPage, 'Send response') && await waitForText(liveStudioPage, 'Nothing is waiting on you') && await clickByText(liveStudioPage, 'Everything') && await waitForText(liveStudioPage, 'Use 600 mm centres.'))
+    await clickElement(liveStudioPage, 'Loans & repayments', 'nav button')
+    check('live studio: the company screens open inside it (loans)', await waitForText(liveStudioPage, 'Loans', 10000))
+    await liveStudioPage.close()
+
     // The Studio: a preview on sample data. It must say so, must not claim live connections, keeps what is added across a reload in this browser, and forgets it on sign-out.
     const studioPage = await h.newPage(await sessionFor(co.users.owner.id), 'studio')
     await studioPage.evaluateOnNewDocument(() => { if (!sessionStorage.getItem('studio-seeded')) { localStorage.setItem('bid_exact_active_workspace', 'pre-con-estimating'); sessionStorage.setItem('studio-seeded', '1') } })

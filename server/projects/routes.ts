@@ -81,7 +81,7 @@ interface ProjectView {
 }
 
 /** Loads a project the caller may see. Anything else looks like it does not exist. */
-async function loadProject(workspaceId: string, projectId: string, ctx: AuthorizationContext, isClient: boolean, canManage: boolean): Promise<ProjectView> {
+export async function loadProject(workspaceId: string, projectId: string, ctx: AuthorizationContext, isClient: boolean, canManage: boolean): Promise<ProjectView> {
   const [project] = await db.select().from(projects).where(and(eq(projects.id, projectId), eq(projects.workspaceId, workspaceId))).limit(1)
   if (!project) throw new HttpError(404, 'Project not found')
   const [access] = await db.select({ accessRole: projectAccess.accessRole }).from(projectAccess)

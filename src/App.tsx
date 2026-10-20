@@ -1,6 +1,7 @@
 ﻿import React, { useState, useMemo, useEffect } from 'react';
 import { Plus, Wallet } from 'lucide-react';
 import { clearStudioData, usePersistedState } from './utils/studioStorage';
+import { LiveStudio } from './components/studio/LiveStudio';
 import {
   INITIAL_METRICS,
   INITIAL_RFIS,
@@ -104,6 +105,9 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
     const saved = localStorage.getItem('bid_exact_active_workspace');
     return saved === 'pre-con-estimating' ? 'pre-con-estimating' : 'personal-finance';
   });
+
+  // The Studio of a real company (live records). Null shows the normal workspace; the demo company keeps the sample Studio.
+  const [liveStudio, setLiveStudio] = useState<{ workspaceId: string; name: string; industry: string } | null>(null);
 
   // State
   const [activeTab, setActiveTab] = useState<NavTabId>('workflow-automation');
@@ -641,11 +645,16 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
     setIsMobileSidebarOpen(false);
   };
 
+  if (liveStudio) {
+    return <LiveStudio workspaceId={liveStudio.workspaceId} companyName={liveStudio.name} industryLabel={liveStudio.industry} onExit={() => setLiveStudio(null)} />;
+  }
+
   if (activeWorkspace === 'personal-finance') {
     return (
       <PersonalFinanceHub
         onLogout={onLogout}
         activeWorkspace={activeWorkspace}
+        onOpenLiveStudio={(company) => { setLiveStudio(company); }}
         onOpenStudio={() => {
           setActiveTab('studio');
           setActiveWorkspace('pre-con-estimating');

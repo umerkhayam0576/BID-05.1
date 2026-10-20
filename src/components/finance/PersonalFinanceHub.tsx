@@ -40,6 +40,8 @@ import { PersonalPropertiesView } from './PersonalPropertiesView';
 interface PersonalFinanceHubProps {
   onSwitchWorkspace: (ws: 'personal-finance' | 'pre-con-estimating') => void;
   onOpenStudio: () => void;
+  /** Opens the Studio on a real company's own records. */
+  onOpenLiveStudio?: (company: { workspaceId: string; name: string; industry: string }) => void;
   activeWorkspace: 'personal-finance' | 'pre-con-estimating';
   onLogout: () => void;
 }
@@ -69,6 +71,7 @@ const EMPTY_WORKSPACE_PRESENTATION: Omit<CompanyEntity, 'id' | 'name'> = {
 export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
   onSwitchWorkspace,
   onOpenStudio,
+  onOpenLiveStudio,
   activeWorkspace,
   onLogout,
 }) => {
@@ -400,6 +403,13 @@ export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
   };
 
   const currentCompany = companies.find((c) => c.id === activeEntityId) || null;
+  // A real company opens the Studio on its own records. Only the demo company (or a person with no real company yet) gets the sample Studio.
+  const openStudio = () => {
+    const real = (c: typeof companies[number] | null | undefined) => (c && c.id !== 'bid-exact' && c.workspaceId ? c : null);
+    const target = real(currentCompany) ?? companies.map(real).find(Boolean);
+    if (target?.workspaceId && onOpenLiveStudio) onOpenLiveStudio({ workspaceId: target.workspaceId, name: target.name, industry: target.industry });
+    else onOpenStudio();
+  };
 
   if (currentCompany) {
     return (
@@ -415,7 +425,7 @@ export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
           onTogglePrivacy={() => setPrivacyMode(!privacyMode)}
           onSwitchWorkspace={onSwitchWorkspace}
           onLogout={onLogout}
-          onOpenStudio={onOpenStudio}
+          onOpenStudio={openStudio}
           onUpdateCompany={(updated) => {
             setCompanies((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
           }}
@@ -456,7 +466,7 @@ export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
           onSelectEntity={handleSelectEntity}
           companies={companies}
           onOpenAddCompany={() => setIsAddCompanyOpen(true)}
-          onOpenStudio={onOpenStudio}
+          onOpenStudio={openStudio}
           isMobileOpen={isMobileMenuOpen}
           onCloseMobile={() => setIsMobileMenuOpen(false)}
         />
