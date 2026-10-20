@@ -17,7 +17,7 @@ const PUBLIC: Array<RegExp> = [
   /^POST \/api\/auth\/(register|login|forgot-password|reset-password|logout)$/,
   /^GET \/api\/auth\/invitations\/preview$/,
   /^POST \/api\/stripe\/webhook$/,
-  /^GET \/api\/health$/,
+  /^GET \/api\/health(\/ready)?$/,
   /^[A-Z]+ \/api\/telephony-webhooks\/:token$/,
 ]
 

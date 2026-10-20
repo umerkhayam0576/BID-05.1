@@ -10,6 +10,8 @@ import { portalRoutes } from './server/portal/routes'
 import { sanitizeServerErrors } from './server/middleware/safeErrors'
 import { workspaceRoutes } from './server/workspace/routes'
 import { leaveRoutes } from './server/hr/leaveRoutes'
+import { sql } from 'drizzle-orm'
+import { db } from './server/db'
 import { rejectCrossSiteWrites } from './server/middleware/sameOrigin'
 import { baseSecurityHeaders, serveFrontend } from './server/middleware/securityHeaders'
 import { payslipRoutes } from './server/hr/payslipRoutes'
@@ -45,6 +47,10 @@ import { validateStorageConfiguration } from './server/projects/fileStorage'
 
 export function createApp() {
   const app = express()
+
+  // How many reverse proxies sit in front of this server (0 or unset: none). Needed so req.ip is the visitor, not the proxy.
+  const trustedProxies = Number(process.env.TRUST_PROXY ?? 0)
+  if (Number.isInteger(trustedProxies) && trustedProxies > 0) app.set('trust proxy', trustedProxies)
 
   const allowedOrigins = (process.env.ALLOWED_ORIGINS || process.env.APP_URL || 'http://localhost:3000')
     .split(',')
@@ -116,6 +122,16 @@ export function createApp() {
   app.use('/api/finance', requireAuthentication, financeRoutes)
 
   app.get('/api/health', (_req, res) => res.json({ ok: true, service: 'bid-exact-erp', status: 'online' }))
+  // Readiness: can this server actually serve requests? It answers 503 when the database cannot be reached, so a load balancer or a
+  // deployment script can hold traffic back. It reveals nothing beyond up or down.
+  app.get('/api/health/ready', async (_req, res) => {
+    try {
+      await db.execute(sql`select 1`)
+      return res.json({ ok: true, database: 'up' })
+    } catch {
+      return res.status(503).json({ ok: false, database: 'down' })
+    }
+  })
 
   // Final error handler: log the real error, never return stack traces or internals.
   app.use((error: any, req: express.Request, res: express.Response, next: express.NextFunction) => {

@@ -20,26 +20,61 @@ For an existing install upgrading the sales quotation workflow, take a backup an
 Client quote acceptance requires an active workspace invitation/account with role `client` whose sign-in email matches the email on the quotation. Project conversion is blocked until that client account is active, then grants it access to the generated project.
 For existing installs that use invoices from accepted deliverables, take a backup and apply `database/invoice_deliverable_upgrade.sql` (or review `npm run db:push`). It adds a nullable source-deliverable ID and a unique workspace/deliverable constraint; it does not backfill or alter existing invoices. The manual invoice flow requires an accepted deliverable on a project with an active client. Staff enter the invoice amount; the project quote currency is enforced when available, and tax is zero. The upgrade has not been applied in this environment.
 
-## 2. Backups (documented only)
+## 2. Backups and recovery
 
-`pg_dump` is not installed on the development machine, so these steps have **not** been run here. Run them once on the real server before relying on them.
+What is **verified** here and what is **documented only** is marked on every step. `pg_dump` and `pg_restore` are not installed on the development machine, so the dump and restore commands themselves have **not** been run in this project. The check that proves a restore worked, `npm run db:verify`, is built and automatically tested.
 
-Create a backup (custom format, compressed):
+### What a complete backup contains
 
-    pg_dump --format=custom --file=bidexact-YYYYMMDD.dump "%DATABASE_URL%"
+| Item | Where it lives | Covered by `pg_dump`? | Why it matters |
+|---|---|---|---|
+| The database | PostgreSQL (`DATABASE_URL`) | yes | Everything: companies, people, money, ledger, audit trail, jobs |
+| Stored files | the folder in `FILE_STORAGE_ROOT` (deliverables and expense receipts) | **no** | The database holds only references to these files. A database restored without them has records that point at nothing |
+| Profile photos | the `uploads/` folder in the app directory | **no** | Served publicly; small, but part of the system |
+| Secrets | `.env` or your secret manager: `AUTH_SECRET`, `INTEGRATION_ENCRYPTION_KEY`, `STRIPE_*`, `SMTP_*` | no | Keep them **out** of the database backup, in a separate protected place. Losing `INTEGRATION_ENCRYPTION_KEY` makes stored integration secrets (for example telephony signing keys) permanently unreadable |
+| The deployed version | git tag or commit of the build | no | You need the code that matches the data |
 
-Restore into a new, empty database (never over a live one):
+### Taking a backup (documented only)
 
-    createdb bidexact_restore
-    pg_restore --no-owner --dbname=bidexact_restore bidexact-YYYYMMDD.dump
+Order matters: **dump the database first, then copy the files.** Files are only ever added (each has a unique name), so a file copied slightly after the dump is a harmless extra, whereas a database row that points to a file the copy missed is the failure you must avoid.
+
+    pg_dump --format=custom --no-owner --file=bidexact-YYYYMMDD-HHMM.dump "$DATABASE_URL"
+    # then, immediately afterwards:
+    rsync -a "$FILE_STORAGE_ROOT"/ backup-host:/backups/bidexact-files/YYYYMMDD-HHMM/     # or your platform's snapshot of the volume
+
+On Windows, quote the connection string and use `robocopy` or a volume snapshot for the files.
 
 Minimum practice:
-1. Daily backup, kept at least 14 days, stored on a different machine or storage account from the database.
-2. Test a restore monthly: restore into an empty database, start the app against it, sign in, and open a company.
-3. Record the date and result of every restore test in `IMPLEMENTATION_LOG.md`.
-4. Keep `.env` secrets out of backups and out of source control.
+1. A backup **at least daily**, kept at least 14 days, on a different machine or storage account from the database. With a daily backup you can lose up to 24 hours of work; if that is too much, ask your PostgreSQL host about continuous archiving (point-in-time recovery). That is a decision for the business, not something the software settles.
+2. Encrypt backups at rest and in transit; they contain every company's data.
+3. **Test a restore monthly** (below) and record the date and result in `IMPLEMENTATION_LOG.md`.
+4. Back up the secrets separately and test that you can get them.
 
-Until a restore has been tested, treat the backup as unproven.
+### Restoring (documented only, except step 4)
+
+Never restore over a live database. Restore into a new, empty one, check it, then switch the application to it.
+
+1. Create an empty database and restore into it:
+
+        createdb bidexact_restore
+        pg_restore --no-owner --dbname=bidexact_restore bidexact-YYYYMMDD-HHMM.dump
+
+   A `pg_dump` includes the audit-log and ledger protections (triggers). Do **not** also run `npm run db:init` on it; that refuses a database that already has tables.
+2. Restore the file folder to the location `FILE_STORAGE_ROOT` will point to, from a copy taken **at or after** the time of the dump.
+3. Point a copy of the configuration at the restored database (`DATABASE_URL`) and the restored files (`FILE_STORAGE_ROOT`).
+4. **Verify it (verified by automated tests):**
+
+        npm run db:verify                   # everything, including the files
+        npm run db:verify -- --no-files     # database only, when the files are not back yet
+
+   It reads and never changes anything, prints PASS / WARN / FAIL for each check and exits with code 1 if anything failed. It checks that every table exists; that the audit log and ledger still refuse edits; that every ledger entry balances and has lines; that every company's audit chain is intact; that every paid payroll run, disbursed salary advance and reimbursed expense claim has its ledger entry; and that every stored file is present. A WARN is something to read (for example, audit events from before the chain existed). **A FAIL means do not put this database into use.**
+5. Start the application against it, sign in, open a company, and look at System Health: the scheduler should be running and nothing should be failing.
+6. Only then switch real traffic over.
+7. If the verification reports missing files, the file copy is older than the database dump; restore the files from a copy taken at or after the dump. If no matching pair exists, escalate before using it.
+
+### Restore drill log
+
+Keep one line per drill in `IMPLEMENTATION_LOG.md`: date, which backup, how long the restore took, the `db:verify` result, who did it. **A backup that has never been restored is unproven.**
 
 ## 3. Environment
 
@@ -67,7 +102,7 @@ Cloudflare R2 pricing was checked on 2026-10-19 against [Cloudflare's pricing pa
 
 ## 5. Health check
 
-`GET /api/health` returns `{ ok: true }` when the server is up. It does not test the database.
+`GET /api/health` returns `{ ok: true }` when the server is up and does not test the database. `GET /api/health/ready` also tests the database and answers 503 when it cannot be reached; use that one to decide whether a server should receive traffic. See section 6.
 
 ## Scheduler and email (added 2026-10-19)
 
@@ -76,3 +111,58 @@ The server runs a background scheduler (reminders, deadline warnings, job retrie
 Email is optional. Set `SMTP_HOST`, `SMTP_FROM` and, if your provider needs a login, `SMTP_USER` and `SMTP_PASS` (port 587 STARTTLS by default; `SMTP_SECURE=true` for port 465). Then open the company workspace > System Health and press **Send me a test email**. Email is reported "verified" only after that succeeds. Without SMTP, emails wait as blocked jobs and in-app notifications work as normal; after configuring, press **Send waiting messages**.
 
 Watch System Health after deployment: "Background scheduler: running" should be green within a minute of start, and "Nothing is failing" under background jobs. Existing databases need the new tables: run `database/leads_telephony_upgrade.sql` (idempotent) after a backup.
+
+## 6. Deployment and rollback
+
+### Build and start
+
+| Step | Command | Status |
+|---|---|---|
+| Install exactly what the lock file says | `npm ci` | standard |
+| Build the web app and the server | `npm run build` (writes `dist/`, including `dist/server.cjs`) | **verified** |
+| Start in production | `NODE_ENV=production node dist/server.cjs` (or `npm start`) | **verified** in a rehearsal: the built server started against a fresh disposable database, answered `/api/health/ready`, served the page with its security headers, refused signed-out API calls, and ignored the legacy `x-user-id` header |
+
+The server serves the built web app itself. Put a reverse proxy in front for HTTPS. It must pass the `Host` header through and send `X-Forwarded-For`. Set `TRUST_PROXY=1` (the number of proxies in front of the server) so the sign-in rate limits and logs see each visitor's address instead of the proxy's; leave it unset when nothing sits in front. Set it correctly: with too large a number a visitor could forge their address, and with none every visitor shares one rate-limit bucket. This setting has not been tried behind a real proxy. Run **one** instance with the scheduler on (`SCHEDULER_ENABLED=true`); extra web instances should set `SCHEDULER_ENABLED=false`, and note that the rate limits are counted per instance.
+
+### Health checks
+
+| Endpoint | Meaning | Use it for |
+|---|---|---|
+| `GET /api/health` | the process is running | liveness: restart if it stops answering |
+| `GET /api/health/ready` | the process is running **and the database answers** (503 otherwise) | readiness: hold traffic back and gate a deployment on it |
+
+Both are public and reveal only up or down. **Verified** by automated tests.
+
+### Changing the database as part of a release
+
+1. **Take and verify a backup first.** Every schema change below assumes you can go back.
+2. Apply changes with the matching script, then check:
+   - existing install, newer release: `database/leads_telephony_upgrade.sql` (idempotent: it can be run twice) and, for older releases, the other `database/*_upgrade.sql` files named in section 1; or review `npm run db:push`;
+   - brand-new install: `npm run db:init`.
+3. Start the new build and wait for `/api/health/ready` to answer 200.
+4. Run `npm run db:verify`.
+5. Sign in, open System Health ("Background scheduler: running", "Nothing is failing"), and open one company.
+
+The upgrade script is **tested** against a database built to look like an older release (`server/testing/upgradeScript.int.test.ts`); it has not been run against a copy of a real production database, so do that on a restored copy first.
+
+### Rolling back
+
+There are no "down" migrations. Choose by what changed:
+
+| What went wrong | Roll back by | Data lost |
+|---|---|---|
+| The new **code** misbehaves, schema unchanged | redeploy the previous build (`dist/` from the previous tag) | none |
+| The new code misbehaves **and the schema changed** | redeploy the previous build **first**. The upgrade scripts are written to be additive (new tables, new columns with defaults, wider allowed values), so the previous build should normally still run against the new schema. That is **not tested**: try it on a restored copy before relying on it, and leave the schema alone unless something is actually broken | none |
+| Data was damaged (a bad import, a wrong bulk change) | restore the pre-release backup into a **new** database (section 2), run `npm run db:verify`, switch to it | everything entered since the backup. If the new database must be reconciled with what happened after, export those records from the old one before abandoning it |
+| The database or disk is lost | restore the latest backup and files (section 2) | up to one backup interval |
+
+Never roll back by editing rows by hand. The audit log and ledger refuse changes at the database level on purpose; correct a mistake with a reversing entry.
+
+### Release checklist
+
+1. Tests green: `npm run lint`, `npm test`, `npm run test:int`, `npm run test:browser`.
+2. A verified backup exists from just before the release, and the previous build is kept.
+3. `.env` has `DATABASE_URL`, `AUTH_SECRET` (32+ random characters), `ALLOWED_ORIGINS`, `APP_URL`, `FILE_STORAGE_ROOT` (a durable private volume, not inside `dist/` or `uploads/`) and `INTEGRATION_ENCRYPTION_KEY`; `ALLOW_DEV_HEADER_AUTH` is unset.
+4. Database changes applied as above; `/api/health/ready` answers 200; `npm run db:verify` passes.
+5. System Health is green; send the test email if email is used; confirm the payment provider's webhook still reaches `/api/stripe/webhook`.
+6. Note the release (tag, date, who) in `IMPLEMENTATION_LOG.md`.
