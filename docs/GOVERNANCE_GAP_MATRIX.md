@@ -111,3 +111,11 @@ Grounded in the repository on 2026-10-19 (branch `snapshot/business-os-2026-10-1
 - Priority 6 (payment requests, budgets, distributions, double-entry, platform support access): not started.
 
 - Priority 6 **done for the core**: payment requests and budgets (per currency, reservation, over-budget reasons, approved limit changes), partner distributions (exact cent split, frozen shares), double-entry ledger enforced by database triggers (with reversal, trial balance, per-currency report, reconciliation), platform support access (company-approved, time-limited, logged), per-request track record, and currency made a setting everywhere (policies, loans, accounts, budgets, reports). See `docs/FINANCE_GOVERNANCE.md`. Honest limits listed there: no exchange rates, other flows not yet journaled, no manual journals.
+
+## Addendum: denial logging, manual journals, watchers (2026-10-20)
+| Item | Status | Evidence |
+|---|---|---|
+| Refused requests recorded (members in their company audit trail, outsiders in a platform table) | Verified | `server/security/denials.ts`, `denials.int.test.ts` |
+| Platform-only reader for outsider denials and probing patterns | Verified | `GET /api/support-access/security-events`, `support.int.test.ts` |
+| Manual journal entries only through approval (`journal_entry`), posted once, lines shown to approvers | Verified | `server/ledger/manual.ts`, `manualJournal.int.test.ts`, approval record |
+| Scheduled watchers: repeated denials, probing, ledger drift | Verified | `server/security/watch.ts`, `watch.int.test.ts` |

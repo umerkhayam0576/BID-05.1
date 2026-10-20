@@ -4,7 +4,7 @@ import { and, desc, eq, sql } from 'drizzle-orm'
 import { db } from '../db'
 import { getAuthenticatedUserId } from '../auth/middleware'
 import { resolveAuthorizationContext } from '../auth/authorization'
-import { auditLogs, supportAccessGrants } from '../db/app-schema'
+import { auditLogs, securityEvents, supportAccessGrants } from '../db/app-schema'
 import { recordAudit } from '../audit/auditLog'
 import { ApprovalError, cancelRequest } from '../approvals/engine'
 import { diagnostics, isPlatformSupport, requestSupportAccess } from './service'
@@ -39,6 +39,17 @@ async function companyOversight(req: Request) {
 }
 
 // --- the support person's side
+
+// Platform-level record of refused requests by people outside the company they aimed at, and probing patterns found by the scheduled watcher.
+supportRoutes.get('/security-events', async (req, res) => {
+  try {
+    supportUser(req)
+    const type = typeof req.query.eventType === 'string' && ['access_denied', 'probing_pattern'].includes(req.query.eventType) ? req.query.eventType : null
+    const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 500)
+    const events = await db.select().from(securityEvents).where(type ? eq(securityEvents.eventType, type) : undefined).orderBy(desc(securityEvents.createdAt)).limit(limit)
+    return res.json({ events })
+  } catch (error) { return fail(res, error, 'Could not load security events') }
+})
 
 supportRoutes.get('/mine', async (req, res) => {
   try {

@@ -69,6 +69,17 @@ describe('who can ask', () => {
   const isListed = (id: string) => (process.env.PLATFORM_SUPPORT_USER_IDS ?? '').split(',').map((s) => s.trim()).includes(id) && id !== ''
 })
 
+describe('platform security events', () => {
+  it('are readable by platform support only, never by a company owner', async () => {
+    await db.insert(schema.securityEvents).values({ userId: co.users.ann.id, workspaceAttempted: null, eventType: 'probing_pattern', method: 'SCAN', route: 'test pattern', status: 403 })
+    expect((await request(app).get('/api/support-access/security-events').set(as('owner'))).status).toBe(403)
+    const res = await sup.get('/security-events?eventType=probing_pattern', support)
+    expect(res.status).toBe(200)
+    expect(res.body.events.some((e: { route: string }) => e.route === 'test pattern')).toBe(true)
+    expect(res.body.events.every((e: { eventType: string }) => e.eventType === 'probing_pattern')).toBe(true)
+  })
+})
+
 describe('getting in needs the company to say yes', () => {
   it('support cannot get access when the company has no support_access policy', async () => {
     const res = await sup.post('/requests', { workspaceId: co.id, reason: 'Ticket 1', hours: 2 })
