@@ -1,15 +1,26 @@
 import request from 'supertest'
 import { beforeAll, describe, expect, it } from 'vitest'
+import { eq } from 'drizzle-orm'
 import { assertTestDatabase, bearer, createEmployee, createTenant, type TestTenant } from '../testing/fixtures'
 
 let app: import('express').Express
 let co: TestTenant
+let db: typeof import('../db').db
+let schema: typeof import('../db/app-schema')
+
+async function newAccount(tenant: TestTenant, balance: string, currency = 'USD', name = 'Payroll account') {
+  const [a] = await db.insert(schema.financeAccounts).values({ workspaceId: tenant.id, name, currency, openingBalance: balance, currentBalance: balance }).returning()
+  return a.id as string
+}
+const accountBalance = async (id: string) => Number((await db.select().from(schema.financeAccounts).where(eq(schema.financeAccounts.id, id)))[0].currentBalance)
 
 const month = new Date().toISOString().slice(0, 7)
 const today = new Date().toISOString().slice(0, 10)
 
 beforeAll(async () => {
   assertTestDatabase()
+  ;({ db } = await import('../db'))
+  schema = await import('../db/app-schema')
   const { createApp } = await import('../../server')
   app = createApp()
   co = await createTenant('HrCo', { owner: 'OWNER', hr: 'HR', finance: 'FINANCE', worker: 'EMPLOYEE', other: 'EMPLOYEE' })
@@ -58,8 +69,10 @@ describe('payroll lifecycle', () => {
   it('goes draft to approved to paid and records who and when', async () => {
     const approved = await request(app).patch(`/api/workspace/hr/payroll-runs/${runId}`).set(finance()).send({ workspaceId: co.id, status: 'approved' })
     expect(approved.status).toBe(200)
-    const paid = await request(app).patch(`/api/workspace/hr/payroll-runs/${runId}`).set(finance()).send({ workspaceId: co.id, status: 'paid' })
+    const accountId = await newAccount(co, '10000.00')
+    const paid = await request(app).patch(`/api/workspace/hr/payroll-runs/${runId}`).set(finance()).send({ workspaceId: co.id, status: 'paid', accountId })
     expect(paid.status).toBe(200)
+    expect(await accountBalance(accountId)).toBe(3499.5)
     const list = await request(app).get(`/api/workspace/hr/payroll-runs?workspaceId=${co.id}&month=${month}`).set(finance())
     expect(list.body.runs[0].status).toBe('paid')
     expect(list.body.runs[0].approvedAt).toBeTruthy()
@@ -92,6 +105,81 @@ describe('payroll lifecycle', () => {
     const statuses = results.map((r) => r.status).sort()
     expect(statuses.filter((s) => s === 200)).toHaveLength(1)
     expect(statuses.filter((s) => s === 409)).toHaveLength(3)
+  })
+})
+
+describe('paying payroll records the outflow in the ledger', () => {
+  async function approvedRun(tenant: TestTenant, currency: string, amount: string) {
+    await createEmployee(tenant, 'worker', { compensation: { month, amount, currency } })
+    const created = await request(app).post('/api/workspace/hr/payroll-runs').set(bearer(tenant.users.finance)).send({ workspaceId: tenant.id, month, currency })
+    expect(created.status).toBe(201)
+    const url = `/api/workspace/hr/payroll-runs/${created.body.runId}`
+    expect((await request(app).patch(url).set(bearer(tenant.users.finance)).send({ workspaceId: tenant.id, status: 'approved' })).status).toBe(200)
+    return url
+  }
+  const pay = (url: string, tenant: TestTenant, body: object, who = 'finance') => request(app).patch(url).set(bearer(tenant.users[who])).send({ workspaceId: tenant.id, status: 'paid', ...body })
+
+  it('needs an account, of the right currency, with enough money; otherwise the run stays approved', async () => {
+    const t = await createTenant('PayrollPostCo', { owner: 'OWNER', finance: 'FINANCE', worker: 'EMPLOYEE' })
+    const url = await approvedRun(t, 'USD', '1000.00')
+    expect((await pay(url, t, {})).status).toBe(400)
+    expect((await pay(url, t, { accountId: 'nope' })).status).toBe(400)
+    expect((await pay(url, t, { accountId: '00000000-0000-0000-0000-000000000000' })).status).toBe(400)
+    const eur = await newAccount(t, '5000.00', 'EUR')
+    expect((await pay(url, t, { accountId: eur })).status).toBe(400)
+    const poor = await newAccount(t, '999.99')
+    const short = await pay(url, t, { accountId: poor })
+    expect(short.status).toBe(409)
+    expect(short.body.error).toMatch(/Insufficient funds/)
+    expect(await accountBalance(poor)).toBe(999.99)
+    const [run] = await db.select().from(schema.hrPayrollRuns).where(eq(schema.hrPayrollRuns.workspaceId, t.id))
+    expect(run.status).toBe('approved')
+    expect(await db.select().from(schema.journalEntries).where(eq(schema.journalEntries.workspaceId, t.id))).toHaveLength(0)
+  })
+
+  it("an account from another company is refused", async () => {
+    const t = await createTenant('PayrollForeignCo', { owner: 'OWNER', finance: 'FINANCE', worker: 'EMPLOYEE' })
+    const url = await approvedRun(t, 'USD', '500.00')
+    const foreign = await newAccount(co, '9000.00', 'USD', 'Foreign account')
+    expect((await pay(url, t, { accountId: foreign })).status).toBe(400)
+    expect(await accountBalance(foreign)).toBe(9000)
+  })
+
+  it('posts exactly one balanced entry and debits the account once', async () => {
+    const t = await createTenant('PayrollLedgerCo', { owner: 'OWNER', finance: 'FINANCE', worker: 'EMPLOYEE' })
+    const url = await approvedRun(t, 'USD', '1234.56')
+    const accountId = await newAccount(t, '5000.00')
+    expect((await pay(url, t, { accountId })).status).toBe(200)
+    expect(await accountBalance(accountId)).toBe(3765.44)
+    const entries = await db.select().from(schema.journalEntries).where(eq(schema.journalEntries.workspaceId, t.id))
+    const payrollEntries = entries.filter((e: { sourceType: string }) => e.sourceType === 'payroll_run')
+    expect(payrollEntries).toHaveLength(1)
+    const lines = await db.select().from(schema.journalLines).where(eq(schema.journalLines.entryId, payrollEntries[0].id))
+    expect(lines.reduce((sum: number, l: { debit: string }) => sum + Number(l.debit), 0)).toBeCloseTo(1234.56, 2)
+    expect(lines.reduce((sum: number, l: { credit: string }) => sum + Number(l.credit), 0)).toBeCloseTo(1234.56, 2)
+    const { reconcile } = await import('../ledger/service')
+    expect((await reconcile(t.id)).every((r: { inStep: boolean | null }) => r.inStep !== false)).toBe(true)
+    // A second attempt changes nothing.
+    expect((await pay(url, t, { accountId })).status).toBe(409)
+    expect(await accountBalance(accountId)).toBe(3765.44)
+  })
+
+  it('simultaneous payments: exactly one wins and the money leaves once', async () => {
+    const t = await createTenant('PayrollRaceCo', { owner: 'OWNER', finance: 'FINANCE', worker: 'EMPLOYEE' })
+    const url = await approvedRun(t, 'USD', '800.00')
+    const accountId = await newAccount(t, '2000.00')
+    const results = await Promise.all([1, 2, 3, 4].map(() => pay(url, t, { accountId })))
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409, 409, 409])
+    expect(await accountBalance(accountId)).toBe(1200)
+  })
+
+  it('needs finance rights as well as payroll rights', async () => {
+    const t = await createTenant('PayrollRightsCo', { owner: 'OWNER', finance: 'FINANCE', hr: 'HR', worker: 'EMPLOYEE' })
+    const url = await approvedRun(t, 'USD', '300.00')
+    const accountId = await newAccount(t, '1000.00')
+    expect((await pay(url, t, { accountId }, 'hr')).status).toBe(403)
+    expect((await pay(url, t, { accountId }, 'worker')).status).toBe(403)
+    expect(await accountBalance(accountId)).toBe(1000)
   })
 })
 

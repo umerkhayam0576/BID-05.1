@@ -73,6 +73,17 @@ export const WorkspacePayrollDrafts: React.FC<{ workspaceId: string }> = ({ work
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [actingRunId, setActingRunId] = useState<string | null>(null);
+  const [accounts, setAccounts] = useState<Array<{ id: string; name: string; currency: string; currentBalance: string; status: string }>>([]);
+  const [payFrom, setPayFrom] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (!workspaceId) return;
+    // Best effort: a person who cannot see finance accounts simply cannot pick one, and the server refuses to pay without one.
+    void fetch(`/api/finance/company/accounts?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include', headers: { Accept: 'application/json' } })
+      .then((response) => (response.ok ? response.json() : []))
+      .then((payload: unknown) => setAccounts(Array.isArray(payload) ? payload.filter((a) => a && typeof a.id === 'string' && a.status === 'active') : []))
+      .catch(() => setAccounts([]));
+  }, [workspaceId, runs]);
 
   const loadRuns = async () => {
     if (!workspaceId) return;
@@ -137,7 +148,7 @@ export const WorkspacePayrollDrafts: React.FC<{ workspaceId: string }> = ({ work
     const label = `${run.currency} payroll for ${run.periodMonth.slice(0, 7)}`;
     const prompts = {
       approved: `Approve the ${label}?`,
-      paid: `Mark the ${label} as paid? This cannot be undone.`,
+      paid: `Mark the ${label} as paid and record the payment in the company ledger? This cannot be undone.`,
       cancelled: `Cancel the ${label}? This cannot be undone.`,
     };
     if (!window.confirm(prompts[status])) return;
@@ -149,7 +160,7 @@ export const WorkspacePayrollDrafts: React.FC<{ workspaceId: string }> = ({ work
         method: 'PATCH',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ workspaceId, status }),
+        body: JSON.stringify({ workspaceId, status, ...(status === 'paid' ? { accountId: payFrom[run.id] } : {}) }),
       });
       const payload: unknown = await response.json().catch(() => null);
       if (!response.ok) throw new Error(getResponseError(payload) || 'Unable to update payroll run.');
@@ -179,7 +190,7 @@ export const WorkspacePayrollDrafts: React.FC<{ workspaceId: string }> = ({ work
             <FileClock className="h-4 w-4 text-[#4edea3]" />
             <h2 className="text-lg font-bold text-[#dae2fd]">Payroll</h2>
           </div>
-          <p className="mt-1 text-xs text-[#86948a]">Gross-pay runs from recorded compensation. Approve, then mark as paid once funds are released. No tax or net-pay calculation.</p>
+          <p className="mt-1 text-xs text-[#86948a]">Gross-pay runs from recorded compensation. Approve, then mark as paid from a company account: the payment is recorded in the company ledger (no real money moves). No tax or net-pay calculation.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <label className="sr-only" htmlFor="payroll-month">Payroll month</label>
@@ -220,7 +231,13 @@ export const WorkspacePayrollDrafts: React.FC<{ workspaceId: string }> = ({ work
                 </div>
                 {canManage && (run.status === 'draft' || run.status === 'approved') && (
                   <div className="flex gap-2">
-                    <button type="button" disabled={actingRunId === run.id} onClick={() => void changeStatus(run, run.status === 'draft' ? 'approved' : 'paid')} className="rounded-md bg-[#4edea3] px-3 py-1.5 text-xs font-semibold text-[#003824] disabled:opacity-50">{run.status === 'draft' ? 'Approve' : 'Mark as paid'}</button>
+                    {run.status === 'approved' && (
+                      <select aria-label="Pay from account" value={payFrom[run.id] ?? ''} onChange={(event) => setPayFrom({ ...payFrom, [run.id]: event.target.value })} className="rounded-md border border-[#334155] bg-[#0b1220] px-2 py-1.5 text-xs text-[#dae2fd]">
+                        <option value="">Pay from account…</option>
+                        {accounts.filter((a) => a.currency === run.currency).map((a) => <option key={a.id} value={a.id}>{a.name} ({a.currentBalance})</option>)}
+                      </select>
+                    )}
+                    <button type="button" disabled={actingRunId === run.id || (run.status === 'approved' && !payFrom[run.id])} onClick={() => void changeStatus(run, run.status === 'draft' ? 'approved' : 'paid')} className="rounded-md bg-[#4edea3] px-3 py-1.5 text-xs font-semibold text-[#003824] disabled:opacity-50">{run.status === 'draft' ? 'Approve' : 'Mark as paid'}</button>
                     <button type="button" disabled={actingRunId === run.id} onClick={() => void changeStatus(run, 'cancelled')} className="rounded-md border border-[#334155] px-3 py-1.5 text-xs text-[#cbd5e1] disabled:opacity-50">Cancel</button>
                   </div>
                 )}

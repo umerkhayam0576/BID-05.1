@@ -9,6 +9,7 @@ import { hashSessionToken, normalizeEmail } from '../auth/service'
 import { resolveAuthorizationContext, assertPermission } from '../auth/authorization'
 import { recordAudit, verifyAuditChain } from '../audit/auditLog'
 import { assertLeaveAvailable, LeaveBalanceError } from '../hr/leaveBalances'
+import { payPayrollRun, PayrollPostingError } from '../hr/payrollPosting'
 import { attendanceRecords, auditLogs, clients, departments, employeeCompensation, employees, hrAttendance, hrLeaveRequests, hrPayrollItems, hrPayrollRuns, memberships, notifications, projects, projectAccess, reminders, salesActivities, salesLeads, workspaceInvitations, users, roles, permissions, rolePermissions, userRoles } from '../db/app-schema'
 
 export const workspaceRoutes = Router()
@@ -966,6 +967,14 @@ workspaceRoutes.patch('/hr/payroll-runs/:runId', async (req, res) => {
       return res.status(409).json({ error: `A ${run.status} payroll run cannot be changed to ${nextStatus}` })
     }
 
+    // Paying records the outflow in the company ledger, in one transaction with the status change.
+    if (nextStatus === 'paid') {
+      assertPermission(context, 'finance.manage')
+      await payPayrollRun({ workspaceId, runId, accountId: req.body?.accountId, userId: context.userId })
+      await recordAudit(req, { workspaceId, action: 'payroll.paid', entityType: 'payroll_run', entityId: runId, before: { status: run.status }, after: { status: 'paid', accountId: req.body.accountId.trim() } })
+      return res.json({ updated: true, status: 'paid' })
+    }
+
     const now = new Date()
     const changes: Record<string, unknown> = { status: nextStatus }
     if (nextStatus === 'approved') Object.assign(changes, { approvedByUserId: context.userId, approvedAt: now })
@@ -979,6 +988,7 @@ workspaceRoutes.patch('/hr/payroll-runs/:runId', async (req, res) => {
     await recordAudit(req, { workspaceId, action: `payroll.${nextStatus}`, entityType: 'payroll_run', entityId: runId, before: { status: run.status }, after: { status: nextStatus } })
     return res.json({ updated: true, status: nextStatus })
   } catch (error: any) {
+    if (error instanceof PayrollPostingError) return res.status(error.status).json({ error: error.message })
     return res.status(authzErrorStatus(error)).json({ error: error?.message || 'Failed to update payroll run' })
   }
 })

@@ -332,6 +332,10 @@ async function main() {
     check('expenses: the claim is listed as reimbursed', await waitForText(ownerPage, 'reimbursed'))
     await h.shot(ownerPage, '11e-expenses')
 
+    // Payroll: seed one employee with this month's compensation, then draft, approve and pay it through the screen.
+    const payrollMonth = new Date().toISOString().slice(0, 7)
+    const [payrollEmployee] = await db.insert(schema.employees).values({ workspaceId: co.id, name: 'Payroll Pat', employeeNumber: `PAY-${Date.now()}` }).returning({ id: schema.employees.id })
+    await db.insert(schema.employeeCompensation).values({ workspaceId: co.id, employeeId: payrollEmployee.id, effectiveMonth: `${payrollMonth}-01`, grossAmount: '1500.00', currency: 'USD', payFrequency: 'monthly', createdByUserId: co.users.owner.id })
     // Leave policies and balances
     await clickByText(ownerPage, 'People & Access')
     check('leave policies: HR section explains working days and untracked types', await waitForText(ownerPage, 'Leave policies & balances') && await waitForText(ownerPage, 'never blocks a request'))
@@ -347,6 +351,16 @@ async function main() {
     }
     check('leave policies: owner saves an annual allowance', saved && await waitForText(ownerPage, 'Annual leave policy saved'))
     check('leave policies: balances for the year now show', await waitForText(ownerPage, 'Balances for') && await waitForText(ownerPage, 'Annual: used / pending / available'))
+    check('payroll: owner creates a draft from the recorded compensation', await clickByText(ownerPage, 'Create draft from monthly compensation', 'button') && await waitForText(ownerPage, 'Draft payroll created'))
+    check('payroll: the draft shows the employee and the gross total', await waitForText(ownerPage, 'Payroll Pat') && await waitForText(ownerPage, '1,500.00'))
+    check('payroll: owner approves the run', await clickByText(ownerPage, 'Approve', 'button') && await waitForText(ownerPage, 'Payroll approved'))
+    const payFrom = await ownerPage.waitForSelector('select[aria-label="Pay from account"]')
+    const payAccount = await payFrom!.evaluate((el) => Array.from((el as HTMLSelectElement).options).find((o) => o.value)?.value ?? '')
+    check('payroll: paying needs an account of the run currency', payAccount !== '')
+    await ownerPage.select('select[aria-label="Pay from account"]', payAccount)
+    check('payroll: owner marks the run paid from that account', await clickByText(ownerPage, 'Mark as paid', 'button') && await waitForText(ownerPage, 'Payroll marked as paid'))
+    const payrollEntries = await db.select().from(schema.journalEntries).where(eq(schema.journalEntries.workspaceId, co.id))
+    check('payroll: exactly one ledger entry was posted for the run', payrollEntries.filter((e: { sourceType: string }) => e.sourceType === 'payroll_run').length === 1)
     await h.shot(ownerPage, '11f-leave-policies')
 
     // Manual journal entry, approval and automation settings
