@@ -15,6 +15,7 @@ import { CharityPanel } from './CharityPanel';
 import { ExpenseClaimsPanel } from './ExpenseClaimsPanel';
 import { AdvancesPanel } from './AdvancesPanel';
 import { ServicesCatalogPanel } from './ServicesCatalogPanel';
+import { PaymentFeedsPanel } from './PaymentFeedsPanel';
 import { PayrollHistoryPanel } from './PayrollHistoryPanel';
 import { OffboardingPanel } from './OffboardingPanel';
 import { LoansPanel } from './LoansPanel';
@@ -47,6 +48,7 @@ type CompanyTabId =
   | 'sales'
   | 'project-ops'
   | 'services'
+  | 'payment-feeds'
   | 'system-health'
   | 'approvals'
   | 'partners'
@@ -447,6 +449,7 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
               { id: 'loans', label: 'Loans & Repayments', icon: 'request_quote' },
               { id: 'charity', label: 'Charity & Giving', icon: 'volunteer_activism' },
               { id: 'expenses', label: 'Expenses & Advances', icon: 'receipt_long' },
+              { id: 'payment-feeds', label: 'Payments & Bank Feeds', icon: 'account_balance_wallet' },
               { id: 'approvals', label: 'Approvals & Audit', icon: 'fact_check' },
               { id: 'system-health', label: 'System Health', icon: 'monitor_heart' },
               { id: 'people', label: 'People & Access', icon: 'group' },
@@ -477,6 +480,9 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
         {/* TAB: PROJECT OPERATIONS (start rules, assignment, workload, timesheets) */}
         {activeTab === 'project-ops' && (company.workspaceId
           ? <OwnerProjectOps workspaceId={company.workspaceId} />
+          : <p className="text-sm text-[#bbcabf]">This company is not linked to a workspace yet.</p>)}
+        {activeTab === 'payment-feeds' && (company.workspaceId
+          ? <PaymentFeedsPanel workspaceId={company.workspaceId} />
           : <p className="text-sm text-[#bbcabf]">This company is not linked to a workspace yet.</p>)}
         {activeTab === 'services' && (company.workspaceId
           ? <ServicesCatalogPanel workspaceId={company.workspaceId} />

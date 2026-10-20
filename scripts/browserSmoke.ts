@@ -34,6 +34,40 @@ async function clickByText(page: Page, text: string, selector = 'button, a, [rol
   return true
 }
 
+/** Waits until a database condition holds. Background jobs may finish a moment after a test step returns, and the screens only read what is there when they load. */
+async function waitUntil(check: () => Promise<boolean>, timeoutMs = 15000) {
+  const end = Date.now() + timeoutMs
+  while (Date.now() < end) {
+    if (await check()) return true
+    await sleep(200)
+  }
+  return false
+}
+
+/** Clicks the element itself rather than a point on the screen, for places where the layout is still shifting (a panel opening above the button). */
+async function clickElement(page: Page, text: string, selector = 'button, a, [role="tab"]') {
+  return page.evaluate((sel, t) => {
+    const nodes = Array.from(document.querySelectorAll(sel)) as HTMLElement[]
+    const node = nodes.find((n) => (n.innerText || n.textContent || '').trim().replace(/\s+/g, ' ').toLowerCase().includes((t as string).toLowerCase()))
+    if (!node) return false
+    node.click()
+    return true
+  }, selector, text)
+}
+
+/** Opens a company-workspace tab and waits for its content, clicking again if the screen re-rendered under the first click. */
+async function openTab(page: Page, label: string, expectedText: string) {
+  for (let attempt = 0; attempt < 6; attempt++) {
+    // The element's own click, not a mouse click at screen coordinates: on a long page that is still loading, the layout can shift under the pointer.
+    await page.evaluate((t) => {
+      const nodes = Array.from(document.querySelectorAll('button, a, [role="tab"]')) as HTMLElement[]
+      nodes.find((n) => (n.innerText || n.textContent || '').trim().replace(/\s+/g, ' ').toLowerCase().includes((t as string).toLowerCase()))?.click()
+    }, label)
+    if (await waitForText(page, expectedText, 4000)) return true
+  }
+  return false
+}
+
 /** Opens the Quality & delivery panel, clicking again if the screen re-rendered under the first click. */
 async function openQuality(page: Page) {
   for (let attempt = 0; attempt < 6; attempt++) {
@@ -235,7 +269,7 @@ async function main() {
     await h.shot(ownerPage, '07-owner-phone')
 
     // Project Operations
-    await clickByText(ownerPage, 'Project Operations')
+    await clickElement(ownerPage, 'Project Operations')
     check('project ops: workload counts', await waitForText(ownerPage, 'Active projects') && await waitForText(ownerPage, 'People and capacity'))
     check('project ops: estimated vs actual hours table', await waitForText(ownerPage, 'Estimated vs actual hours') && await waitForText(ownerPage, 'Frame detailing'))
     await h.shot(ownerPage, '08-ops-workload')
@@ -253,7 +287,7 @@ async function main() {
     await h.shot(ownerPage, '10-ops-rules')
 
     // System Health
-    await clickByText(ownerPage, 'System Health')
+    await clickElement(ownerPage, 'System Health')
     check('system health: scheduler status is honest', await waitForText(ownerPage, 'Background scheduler') && await waitForText(ownerPage, 'not running'))
     check('system health: email is configured but not claimed to be verified until a test succeeds', await waitForText(ownerPage, 'configured, not verified'))
     await h.shot(ownerPage, '11-system-health')
@@ -263,7 +297,7 @@ async function main() {
     const policyRes = await api('owner', '/policies', { requestType: 'hiring', name: 'Smoke expense', mode: 'single', eligibleUserIds: [co.users.owner.id] })
     const requestRes = await api('rep', '/requests', { requestType: 'hiring', title: 'Trade show booth', amount: 450, currency: 'USD', justification: 'Quarterly event' })
     check('approvals: a policy and a request were created through the API', policyRes.status === 201 && requestRes.status === 201, `${policyRes.status}/${requestRes.status}`)
-    await clickByText(ownerPage, 'Approvals & Audit')
+    await clickElement(ownerPage, 'Approvals & Audit')
     check('approvals: the owner sees the request waiting for them', await waitForText(ownerPage, 'Trade show booth'))
     check('approvals: opens the request with its rule and approvers', await clickByText(ownerPage, 'Trade show booth') && await waitForText(ownerPage, 'Smoke expense v1'))
     check('approvals: says a deadline is never approval', await waitForText(ownerPage, 'never counts as anyone'))
@@ -275,7 +309,7 @@ async function main() {
     await h.shot(ownerPage, '11b-approvals')
 
     // Partners & Ownership
-    await clickByText(ownerPage, 'Partners & Ownership')
+    await clickElement(ownerPage, 'Partners & Ownership')
     check('partners: shows current ownership and says roles are separate from ownership', await waitForText(ownerPage, 'Current ownership') && await waitForText(ownerPage, 'Ownership is separate'))
     check('partners: the ownership change form insists on a 100% total', await waitForText(ownerPage, 'must be exactly 100%'))
     await ownerPage.type('input[aria-label="Partner email"]', 'new.partner@example.test')
@@ -288,7 +322,7 @@ async function main() {
     // Charity & Giving
     const charityPolicy = await api('owner', '/policies', { requestType: 'charity', name: 'Smoke charity', mode: 'single', eligibleUserIds: [co.users.rep.id], riskClass: 'high' })
     check('charity: a policy exists for donations', charityPolicy.status === 201)
-    await clickByText(ownerPage, 'Charity & Giving')
+    await clickElement(ownerPage, 'Charity & Giving')
     check('charity: the screen says approval is not payment and no real money moves', await waitForText(ownerPage, 'does not move real money'))
     await ownerPage.type('input[aria-label="Charity name"]', 'Riverside Food Bank')
     await ownerPage.type('input[aria-label="Donation amount"]', '150')
@@ -301,7 +335,7 @@ async function main() {
     // Expense claims
     const expensePolicy = await api('owner', '/policies', { requestType: 'expense', name: 'Smoke expenses', mode: 'single', eligibleUserIds: [co.users.rep.id], riskClass: 'high', currency: 'USD' })
     check('expenses: a policy exists for claims', expensePolicy.status === 201)
-    await clickByText(ownerPage, 'Expenses & Advances')
+    await clickElement(ownerPage, 'Expenses & Advances')
     check('expenses: the screen says approval is not payment', await waitForText(ownerPage, 'does not move real money'))
     await ownerPage.waitForSelector('input[aria-label="Expense category"]')
     await ownerPage.type('input[aria-label="Expense category"]', 'travel')
@@ -321,8 +355,9 @@ async function main() {
     const approveRes = await fetch(`${h.baseUrl}/api/approvals/requests/${smokeClaim?.approvalRequestId}/decide`, { method: 'POST', headers: { ...bearer(co.users.rep), 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId: co.id, decision: 'approve' }) })
     check('expenses: the approver approves the claim', approveRes.status === 200, String(approveRes.status))
     await jobs.drain(new Date(Date.now() + 2000))
-    await clickByText(ownerPage, 'Approvals & Audit')
-    await clickByText(ownerPage, 'Expenses & Advances')
+    check('expenses: the approval has been carried out', await waitUntil(async () => (await db.select().from(schema.financeExpenses).where(eq(schema.financeExpenses.id, (smokeClaim as unknown as { id: string }).id)))[0]?.status === 'approved'))
+    await clickElement(ownerPage, 'Approvals & Audit')
+    await clickElement(ownerPage, 'Expenses & Advances')
     check('expenses: the claim now shows as approved', await waitForText(ownerPage, 'Taxi to client site') && await waitForText(ownerPage, 'approved'))
     const accountSelect = await ownerPage.waitForSelector('select[aria-label="Reimbursing account"]')
     const accountValue = await accountSelect!.evaluate((el) => Array.from((el as HTMLSelectElement).options).find((o) => o.value)?.value ?? '')
@@ -344,8 +379,9 @@ async function main() {
     const advanceDecision = await fetch(`${h.baseUrl}/api/approvals/requests/${advanceBody.approvalRequestId}/decide`, { method: 'POST', headers: { ...bearer(co.users.owner), 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId: co.id, decision: 'approve' }) })
     check('advances: the owner approves it', advanceDecision.status === 200)
     await jobs.drain(new Date(Date.now() + 2000))
-    await clickByText(ownerPage, 'Approvals & Audit')
-    await clickByText(ownerPage, 'Expenses & Advances')
+    check('advances: the approval has been carried out', await waitUntil(async () => (await db.select().from(schema.hrAdvances).where(eq(schema.hrAdvances.employeeId, danEmployee.id)))[0]?.status === 'approved'))
+    await clickElement(ownerPage, 'Approvals & Audit')
+    await clickElement(ownerPage, 'Expenses & Advances')
     check('advances: the screen explains approval is not payment', await waitForText(ownerPage, 'Salary advances') && await waitForText(ownerPage, 'equal monthly installments'))
     check('advances: the approved advance waits for finance to disburse it', await waitForText(ownerPage, 'Moving costs') && await waitForText(ownerPage, 'Record disbursement'))
     const advanceSelect = await ownerPage.waitForSelector('select[aria-label="Paying account"]')
@@ -365,7 +401,7 @@ async function main() {
     check('offboarding: a leaver with a future last day can be started', futureStart.status === 201, String(futureStart.status))
     await db.insert(schema.employeeCompensation).values({ workspaceId: co.id, employeeId: payrollEmployee.id, effectiveMonth: `${payrollMonth}-01`, grossAmount: '1500.00', currency: 'USD', payFrequency: 'monthly', createdByUserId: co.users.owner.id })
     // Leave policies and balances
-    await clickByText(ownerPage, 'People & Access')
+    await clickElement(ownerPage, 'People & Access')
     check('leave policies: HR section explains working days and untracked types', await waitForText(ownerPage, 'Leave policies & balances') && await waitForText(ownerPage, 'never blocks a request'))
     check('leave policies: no allowance yet, so no balances', await waitForText(ownerPage, 'no balances to show'))
     const allowanceField = await ownerPage.waitForSelector('input[aria-label="Annual allowance"]')
@@ -403,8 +439,10 @@ async function main() {
     await h.shot(ownerPage, '11f-leave-policies')
 
     // Services, categories and project templates
-    await clickByText(ownerPage, 'Services & Templates')
-    check('services: the screen says prices are internal and templates are copied', await waitForText(ownerPage, 'Services & project templates') && await waitForText(ownerPage, 'never see') && await waitForText(ownerPage, 'does not change projects'))
+    await openTab(ownerPage, 'Services & Templates', 'does not change projects')
+    const servicesOpen = await waitForText(ownerPage, 'Services & project templates') && await waitForText(ownerPage, 'never see') && await waitForText(ownerPage, 'does not change projects')
+    check('services: the screen says prices are internal and templates are copied', servicesOpen, servicesOpen ? undefined : (await bodyText(ownerPage)).replace(/\s+/g, ' ').slice(600, 2200))
+    await ownerPage.waitForSelector('input[aria-label="New category name"]')
     await ownerPage.type('input[aria-label="New category name"]', 'Surveying')
     check('services: owner adds a category', await clickByText(ownerPage, 'Add category', 'button') && await waitForText(ownerPage, 'Category added'))
     await ownerPage.type('input[aria-label="Service name"]', 'Site survey')
@@ -418,8 +456,44 @@ async function main() {
     check('services: owner saves a template with a task and a deliverable', await clickByText(ownerPage, 'Save template', 'button') && await waitForText(ownerPage, 'Template saved') && await waitForText(ownerPage, 'Task: Visit the site'))
     await ownerPage.select('select[aria-label="Apply Smoke survey template to project"]', projectId)
     check('services: owner applies the template to a project', await clickByText(ownerPage, 'Apply template', 'button') && await waitForText(ownerPage, 'Added 1 task and 1 deliverable'))
-    check('services: applying it a second time is refused', await clickByText(ownerPage, 'Apply template', 'button') && await waitForText(ownerPage, 'already applied'))
+    let refusedTwice = false
+    for (let attempt = 0; attempt < 5 && !refusedTwice; attempt++) {
+      // The button is disabled while the screen reloads after the first apply, so a click can land too early; try again.
+      await clickByText(ownerPage, 'Apply template', 'button')
+      refusedTwice = await waitForText(ownerPage, 'already applied', 3000)
+    }
+    check('services: applying it a second time is refused', refusedTwice)
     await h.shot(ownerPage, '11h-services')
+
+    // Payment and bank feeds
+    await openTab(ownerPage, 'Payments & Bank Feeds', 'never moves it')
+    check('feeds: the screen says money is recorded, never moved, and who can see it', await waitForText(ownerPage, 'Payments & bank feeds') && await waitForText(ownerPage, 'never moves it') && await waitForText(ownerPage, 'Partners and finance'))
+    await ownerPage.waitForSelector('select[aria-label="Provider"]')
+    await ownerPage.select('select[aria-label="Provider"]', 'mercury')
+    check('feeds: a statement-only provider says honestly that it has no live connection', await waitForText(ownerPage, 'No live connection'))
+    await ownerPage.type('input[aria-label="Connection name"]', 'Mercury checking')
+    check('feeds: owner connects the account', await clickElement(ownerPage, 'Add connection', 'button') && await waitForText(ownerPage, 'Connection added') && await waitForText(ownerPage, 'statements only'))
+    const feedConnection = await ownerPage.waitForSelector('select[aria-label="Import into connection"]')
+    const feedConnectionId = await feedConnection!.evaluate((el) => Array.from((el as HTMLSelectElement).options).find((o) => o.value)?.value ?? '')
+    await ownerPage.select('select[aria-label="Import into connection"]', feedConnectionId)
+    await ownerPage.type('textarea[aria-label="Statement CSV"]', 'Date,Description,Amount,Currency,Counterparty\n2026-03-01,Retainer,-75.00,USD,Hosting Co\n2026-03-02,Project payment,640.00,USD,Acme Ltd')
+    check('feeds: finance imports a statement', await clickElement(ownerPage, 'Import statement', 'button') && await waitForText(ownerPage, 'Imported 2 new of 2'))
+    check('feeds: the new money waits for finance, in and out', await waitForText(ownerPage, '640.00') && await waitForText(ownerPage, 'waiting for finance') && await waitForText(ownerPage, 'Acme Ltd'))
+    check('feeds: totals are shown per currency', await waitForText(ownerPage, 'never added together'))
+    await ownerPage.waitForSelector('select[aria-label="Filter by state"]')
+    await clickElement(ownerPage, 'Handle', 'button')
+    await ownerPage.select('select[aria-label="What is this"]', 'other_income')
+    const feedAccount = await ownerPage.waitForSelector('select[aria-label="Company bank account"]')
+    const feedAccountId = await feedAccount!.evaluate((el) => Array.from((el as HTMLSelectElement).options).find((o) => o.value)?.value ?? '')
+    await ownerPage.select('select[aria-label="Company bank account"]', feedAccountId)
+    const recordedOk = await clickElement(ownerPage, 'Record', 'form button[type="submit"]') && await waitForText(ownerPage, 'Recorded in the books')
+    check('feeds: finance records the money in the books', recordedOk, recordedOk ? undefined : ((await ownerPage.$eval('[role="alert"]', (el) => el.textContent).catch(() => 'no alert shown')) ?? '') + ' | ' + (await bodyText(ownerPage)).replace(/\s+/g, ' ').slice(0, 1500))
+    check('feeds: it now shows as recorded', await waitForText(ownerPage, 'recorded'))
+    await clickElement(ownerPage, 'Details', 'button')
+    check('feeds: the record shows how it was paid, who handled it and the audit trail', await waitForText(ownerPage, 'How it was paid') && await waitForText(ownerPage, 'statement import') && await waitForText(ownerPage, 'Mercury') && await waitForText(ownerPage, 'Handled by') && await waitForText(ownerPage, 'payment movement matched'))
+    check('feeds: the record shows the ledger lines', await waitForText(ownerPage, 'In the books'))
+    check('feeds: anyone allowed to see the history can verify the audit trail', await clickElement(ownerPage, 'Verify audit trail', 'button') && await waitForText(ownerPage, 'Audit trail intact'))
+    await h.shot(ownerPage, '11i-payment-feeds')
 
     // Security headers and the Content-Security-Policy
     const homePage = await fetch(`${h.baseUrl}/`)
@@ -440,8 +514,10 @@ async function main() {
     check('journal: a policy exists for manual entries', journalPolicy.status === 201, String(journalPolicy.status))
     const [jCash] = await db.insert(schema.ledgerAccounts).values({ workspaceId: co.id, code: `SM-1000-${Date.now()}`, name: 'Smoke cash', accountType: 'asset', currency: 'USD' }).returning()
     const [jRev] = await db.insert(schema.ledgerAccounts).values({ workspaceId: co.id, code: `SM-4000-${Date.now()}`, name: 'Smoke revenue', accountType: 'income', currency: 'USD' }).returning()
-    await clickByText(ownerPage, 'Payments, Budgets & Ledger')
+    await clickElement(ownerPage, 'Payments, Budgets & Ledger')
     check('journal: ledger section opens', await clickByText(ownerPage, 'Ledger by currency') && await waitForText(ownerPage, 'Propose a manual journal entry'))
+    // The account lists fill in a moment after the form appears; choosing an option that is not there yet silently does nothing.
+    await ownerPage.waitForFunction((a, b) => !!document.querySelector(`select[aria-label="Line 1 account"] option[value="${a}"]`) && !!document.querySelector(`select[aria-label="Line 2 account"] option[value="${b}"]`), { timeout: 15000 }, jCash.id, jRev.id)
     await ownerPage.type('input[aria-label="Memo"]', 'Smoke accrual')
     await ownerPage.type('input[aria-label="Reason"]', 'Browser check')
     await ownerPage.select('select[aria-label="Line 1 account"]', jCash.id)
@@ -451,13 +527,13 @@ async function main() {
     check('journal: finance submits the entry for approval', await clickByText(ownerPage, 'Submit for approval', 'button') && await waitForText(ownerPage, 'Submitted for approval'))
     check('journal: the proposal is listed as pending', await waitForText(ownerPage, 'Smoke accrual') && await waitForText(ownerPage, 'pending'))
     await h.shot(ownerPage, '11e-journal-proposal')
-    await clickByText(ownerPage, 'Approvals & Audit')
-    check('journal: the approver sees the request', await waitForText(ownerPage, 'Manual journal entry: Smoke accrual'), (await bodyText(ownerPage)).replace(/s+/g, ' ').slice(-1200))
+    await clickElement(ownerPage, 'Approvals & Audit')
+    check('journal: the approver sees the request', await waitForText(ownerPage, 'Manual journal entry: Smoke accrual'), (await bodyText(ownerPage)).replace(/\s+/g, ' ').slice(-1200))
     check('journal: the owner approves it', await clickByText(ownerPage, 'Manual journal entry: Smoke accrual') && await waitForText(ownerPage, 'Smoke journal v1') && await clickByText(ownerPage, 'Approve', 'button') && await waitForText(ownerPage, 'Your decision was recorded'))
     await jobs.drain(new Date(Date.now() + 2000))
     const posted = await db.select().from(schema.journalEntries).where(eq(schema.journalEntries.workspaceId, co.id))
     check('journal: approval posted exactly one entry to the ledger', posted.filter((e: { sourceType: string }) => e.sourceType === 'manual_journal').length === 1)
-    await clickByText(ownerPage, 'Payments, Budgets & Ledger')
+    await clickElement(ownerPage, 'Payments, Budgets & Ledger')
     check('journal: the proposal now reads applied', await clickByText(ownerPage, 'Ledger by currency') && await waitForText(ownerPage, 'applied'))
     check('automations: the tab lists the automations', await clickByText(ownerPage, 'Automations') && await waitForText(ownerPage, 'Repeated refused actions') && await waitForText(ownerPage, 'Forgotten time tracker'))
     const thresholdInput = await ownerPage.$('input[type="number"]')
@@ -468,13 +544,13 @@ async function main() {
     await h.shot(ownerPage, '11f-automations')
 
     // Loans & Repayments
-    await clickByText(ownerPage, 'Loans & Repayments')
+    await clickElement(ownerPage, 'Loans & Repayments')
     check('loans: the screen explains approval is separate from payout', await waitForText(ownerPage, 'Approval does not pay out'))
     check('loans: finance sees the company loans section and the application form', await waitForText(ownerPage, 'All company loans') && await waitForText(ownerPage, 'Apply for a company loan'))
     await h.shot(ownerPage, '11e-loans')
 
     // Payments, Budgets & Ledger
-    await clickByText(ownerPage, 'Payments, Budgets & Ledger')
+    await clickElement(ownerPage, 'Payments, Budgets & Ledger')
     check('finance governance: says currencies are never added together', await waitForText(ownerPage, 'never added together or converted'))
     check('finance governance: payment request form', await waitForText(ownerPage, 'Submit payment for approval'))
     const govSection = (name: string) => ownerPage.evaluate((n) => { const b = Array.from(document.querySelectorAll('nav[aria-label="Finance governance sections"] button')).find((x) => x.textContent?.trim() === n) as HTMLButtonElement | undefined; b?.click(); return Boolean(b) }, name)
@@ -540,7 +616,7 @@ async function main() {
     check('time clock: stop', await clickByText(annPage, 'Stop') && await waitForText(annPage, 'Timer stopped'))
     check('time clock: recent time can be submitted', await waitForText(annPage, 'Recent time') && await clickByText(annPage, 'for review') && await waitForText(annPage, 'Nothing is approved until they review it'))
     await h.shot(annPage, '15-time-clock-stopped')
-    await clickByText(ownerPage, 'Project Operations')
+    await clickElement(ownerPage, 'Project Operations')
     await clickByText(ownerPage, 'Timesheets', OPS_TABS)
     check('owner sees the submitted timesheet', await waitForText(ownerPage, 'Approve') && await waitForText(ownerPage, 'Frame detailing'))
     check('owner can approve the timesheet', await clickByText(ownerPage, 'Approve') && await waitForText(ownerPage, 'Time approved'))
@@ -569,7 +645,7 @@ async function main() {
     await h.shot(danPage, '18-reviewer-checklist')
     check('reviewer: approves the deliverable', await clickByText(danPage, 'Approve') && await waitForText(danPage, 'Approved'))
 
-    await clickByText(ownerPage, 'Project Operations')
+    await clickElement(ownerPage, 'Project Operations')
     await clickByText(ownerPage, 'Projects & deliverables', OPS_TABS)
     check('owner: reaches the live project view from the company workspace', await waitForText(ownerPage, 'Frame detailing') && await clickByText(ownerPage, 'Frame detailing'))
     await waitForText(ownerPage, 'Deliverables (')
@@ -596,7 +672,7 @@ async function main() {
     check('client sees nothing about internal review or defects', !/checklist|defect|reviewer|Dan Checker|Ann Detailer/i.test(clientDeliveryText))
     await h.shot(deliveredClient, '20-client-delivery')
     check('client accepts the delivery', await clickByText(deliveredClient, 'Accept') && await waitForText(deliveredClient, 'Accepted'))
-    await clickByText(ownerPage, 'Project Operations')
+    await clickElement(ownerPage, 'Project Operations')
     await clickByText(ownerPage, 'Projects & deliverables', OPS_TABS)
     await waitForText(ownerPage, 'Warehouse extension')
     await sleep(500)
@@ -610,7 +686,7 @@ async function main() {
     await h.shot(ownerPage, '21-owner-accepted-timeline')
 
     // owner: quality & delivery policy screen
-    await clickByText(ownerPage, 'Project Operations')
+    await clickElement(ownerPage, 'Project Operations')
     await clickByText(ownerPage, 'Quality & delivery', OPS_TABS)
     check('owner: delivery policy and review standards screen', await waitForText(ownerPage, 'Delivery policy') && await waitForText(ownerPage, 'Review standards'))
     await ownerPage.type('input[aria-label="Standard name"]', 'Structural drawings')
