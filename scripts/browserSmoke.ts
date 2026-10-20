@@ -258,8 +258,8 @@ async function main() {
 
     // Approvals & Audit
     const api = (who: keyof typeof co.users, path: string, body: object) => fetch(`${h.baseUrl}/api/approvals${path}`, { method: 'POST', headers: { ...bearer(co.users[who]), 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId: co.id, ...body }) })
-    const policyRes = await api('owner', '/policies', { requestType: 'expense', name: 'Smoke expense', mode: 'single', eligibleUserIds: [co.users.owner.id] })
-    const requestRes = await api('rep', '/requests', { requestType: 'expense', title: 'Trade show booth', amount: 450, currency: 'USD', justification: 'Quarterly event' })
+    const policyRes = await api('owner', '/policies', { requestType: 'hiring', name: 'Smoke expense', mode: 'single', eligibleUserIds: [co.users.owner.id] })
+    const requestRes = await api('rep', '/requests', { requestType: 'hiring', title: 'Trade show booth', amount: 450, currency: 'USD', justification: 'Quarterly event' })
     check('approvals: a policy and a request were created through the API', policyRes.status === 201 && requestRes.status === 201, `${policyRes.status}/${requestRes.status}`)
     await clickByText(ownerPage, 'Approvals & Audit')
     check('approvals: the owner sees the request waiting for them', await waitForText(ownerPage, 'Trade show booth'))
@@ -295,6 +295,19 @@ async function main() {
     check('charity: the donation is listed as pending approval', await waitForText(ownerPage, 'Riverside Food Bank') && await waitForText(ownerPage, 'pending'))
     check('charity: recurring donations must be limited', await waitForText(ownerPage, 'always has a limit'))
     await h.shot(ownerPage, '11d-charity')
+
+    // Expense claims
+    const expensePolicy = await api('owner', '/policies', { requestType: 'expense', name: 'Smoke expenses', mode: 'single', eligibleUserIds: [co.users.rep.id], riskClass: 'high', currency: 'USD' })
+    check('expenses: a policy exists for claims', expensePolicy.status === 201)
+    await clickByText(ownerPage, 'Expense Claims')
+    check('expenses: the screen says approval is not payment', await waitForText(ownerPage, 'does not move real money'))
+    await ownerPage.waitForSelector('input[aria-label="Expense category"]')
+    await ownerPage.type('input[aria-label="Expense category"]', 'travel')
+    await ownerPage.type('input[aria-label="Expense amount"]', '45.50')
+    await ownerPage.type('input[aria-label="Expense description"]', 'Taxi to client site')
+    check('expenses: owner submits a claim for approval', await clickByText(ownerPage, 'Submit claim for approval', 'button') && await waitForText(ownerPage, 'Claim submitted for approval'))
+    check('expenses: the claim is listed as pending approval', await waitForText(ownerPage, 'Taxi to client site') && await waitForText(ownerPage, 'pending approval'))
+    await h.shot(ownerPage, '11e-expenses')
 
     // Manual journal entry, approval and automation settings
     const journalPolicy = await api('owner', '/policies', { requestType: 'journal_entry', name: 'Smoke journal', mode: 'single', eligibleUserIds: [co.users.owner.id], allowRequesterApprove: true, riskClass: 'high', currency: 'USD' })

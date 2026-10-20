@@ -12,6 +12,7 @@ import { SystemHealthPanel } from './SystemHealthPanel';
 import { ApprovalsPanel } from './ApprovalsPanel';
 import { PartnersPanel } from './PartnersPanel';
 import { CharityPanel } from './CharityPanel';
+import { ExpenseClaimsPanel } from './ExpenseClaimsPanel';
 import { LoansPanel } from './LoansPanel';
 import { FinanceGovernancePanel } from './FinanceGovernancePanel';
 
@@ -45,6 +46,7 @@ type CompanyTabId =
   | 'approvals'
   | 'partners'
   | 'charity'
+  | 'expenses'
   | 'loans'
   | 'finance-governance'
   | 'people'
@@ -438,6 +440,7 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
               { id: 'finance-governance', label: 'Payments, Budgets & Ledger', icon: 'balance' },
               { id: 'loans', label: 'Loans & Repayments', icon: 'request_quote' },
               { id: 'charity', label: 'Charity & Giving', icon: 'volunteer_activism' },
+              { id: 'expenses', label: 'Expense Claims', icon: 'receipt_long' },
               { id: 'approvals', label: 'Approvals & Audit', icon: 'fact_check' },
               { id: 'system-health', label: 'System Health', icon: 'monitor_heart' },
               { id: 'people', label: 'People & Access', icon: 'group' },
@@ -477,6 +480,9 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
           : <p className="text-sm text-[#bbcabf]">This company is not linked to a workspace yet.</p>)}
         {activeTab === 'charity' && (company.workspaceId
           ? <CharityPanel workspaceId={company.workspaceId} />
+          : <p className="text-sm text-[#bbcabf]">This company is not linked to a workspace yet.</p>)}
+        {activeTab === 'expenses' && (company.workspaceId
+          ? <ExpenseClaimsPanel workspaceId={company.workspaceId} />
           : <p className="text-sm text-[#bbcabf]">This company is not linked to a workspace yet.</p>)}
         {activeTab === 'partners' && (company.workspaceId
           ? <PartnersPanel workspaceId={company.workspaceId} />
