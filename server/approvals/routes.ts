@@ -191,7 +191,8 @@ approvalRoutes.get('/requests', async (req, res) => {
         if (voted.some((v) => v.actorUserId === ctx.userId)) return false
         const mine = stage.approverUserIds.includes(ctx.userId) && !voted.some((v) => v.slotUserId === ctx.userId)
         const forDelegator = delegators.some((d) => stage.approverUserIds.includes(d) && !voted.some((v) => v.slotUserId === d))
-        return (mine || forDelegator) && r.requesterUserId !== ctx.userId
+        // Your own request is hidden from your inbox unless the policy it was filed under lets requesters decide it.
+        return (mine || forDelegator) && (r.requesterUserId !== ctx.userId || Boolean((r.policySnapshot as Snapshot).allowRequesterApprove))
       }).slice(0, limit)
     }
     const people = await nameMap(workspaceId, rows.flatMap((r) => [r.requesterUserId, r.beneficiaryUserId ?? '']))
@@ -216,7 +217,7 @@ approvalRoutes.get('/requests/:id', async (req, res) => {
     const absent = everyone.length ? await db.select({ userId: approvalAbsences.userId, endsAt: approvalAbsences.endsAt }).from(approvalAbsences).where(and(eq(approvalAbsences.workspaceId, workspaceId), inArray(approvalAbsences.userId, everyone), lte(approvalAbsences.startsAt, now), gte(approvalAbsences.endsAt, now))) : []
     const stageNow = snapshot.stages[request.currentStage]
     const voted = decisions.filter((d) => d.stage === request.currentStage)
-    const myOpenSlot = request.state === 'pending' && request.requesterUserId !== ctx.userId && !voted.some((d) => d.actorUserId === ctx.userId)
+    const myOpenSlot = request.state === 'pending' && (request.requesterUserId !== ctx.userId || Boolean((request.policySnapshot as Snapshot).allowRequesterApprove)) && !voted.some((d) => d.actorUserId === ctx.userId)
       && (stageNow.approverUserIds.includes(ctx.userId) && !voted.some((d) => d.slotUserId === ctx.userId) ? ctx.userId : delegations.find((d) => stageNow.approverUserIds.includes(d.delegatorUserId) && !voted.some((v) => v.slotUserId === d.delegatorUserId))?.delegatorUserId)
     return res.json({
       request: { ...request, policySnapshot: undefined },

@@ -370,3 +370,16 @@ describe('visibility and tenant isolation', () => {
     expect((await get('client', '/requests', t)).status).toBe(403)
   })
 })
+
+describe('a requester who the policy allows to decide', () => {
+  it('sees the request in their inbox and can decide it', async () => {
+    const t = await createTenant('SelfApproveCo', { owner: 'OWNER' })
+    const owner = t.users.owner.id
+    expect((await post('owner', '/policies', { name: 'Self', requestType: 'expense', riskClass: 'standard', currency: 'USD', mode: 'single', eligibleUserIds: [owner], allowRequesterApprove: true }, t)).status).toBe(201)
+    const own = (await post('owner', '/requests', { requestType: 'expense', title: 'Own expense', amount: 10, currency: 'USD' }, t)).body.request as { id: string }
+    const inbox = (await get('owner', '/requests?scope=inbox', t)).body.requests as Array<{ id: string }>
+    expect(inbox.some((r) => r.id === own.id)).toBe(true)
+    expect((await get('owner', `/requests/${own.id}`, t)).body.youCanDecide).toBeTruthy()
+    expect((await post('owner', `/requests/${own.id}/decide`, { decision: 'approve' }, t)).status).toBe(200)
+  })
+})
