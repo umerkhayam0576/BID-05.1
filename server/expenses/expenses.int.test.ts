@@ -138,6 +138,21 @@ describe('approval and reimbursement', () => {
     expect(JSON.stringify(reconcile)).not.toMatch(/"balanced":false/)
   })
 
+  it('a reimbursed claim also shows in the claimant personal finance, once, when they have an account in that currency', async () => {
+    const [mine] = await db.insert(schema.personalAccounts).values({ userId: co.users.ann.id, name: 'Ann current', currency: 'USD' }).returning()
+    const accountId = await newAccount('500.00')
+    const id = await submitApproved()
+    expect((await post('fin', `/claims/${id}/reimburse`, { accountId })).status).toBe(200)
+    expect((await post('fin', `/claims/${id}/reimburse`, { accountId })).status).toBe(200)
+    const rows = await db.select().from(schema.personalTransactions).where(eq(schema.personalTransactions.sourceId, id))
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ userId: co.users.ann.id, accountId: mine.id, transactionType: 'income', category: 'expense_reimbursement', amount: '45.50' })
+    // A person with no personal account gets no invented record.
+    const second = await submitApproved('bob')
+    expect((await post('fin', `/claims/${second}/reimburse`, { accountId })).status).toBe(200)
+    expect(await db.select().from(schema.personalTransactions).where(eq(schema.personalTransactions.sourceId, second))).toHaveLength(0)
+  })
+
   it('refuses a wrong-currency, missing or underfunded account, and leaves the claim approved', async () => {
     const id = await submitApproved()
     const pkr = await newAccount('500.00', 'PKR')

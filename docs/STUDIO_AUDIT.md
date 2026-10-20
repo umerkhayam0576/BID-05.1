@@ -37,3 +37,14 @@ Still true: the Studio is a preview on sample data. It is not shared, not secure
 The Studio's structure is the same for any services company: client, opportunity (bid), proposal, contract, project with deliverables, client questions (RFIs and change requests), invoices and payments. Much of that already exists as real, shared, permissioned and audited data in the company workspace (clients, leads, quotations, projects, deliverables, invoices, payments, service catalog and templates). Not yet built as real data: **contracts** (document, terms, dates) and **client requests / RFIs**.
 
 Direction agreed in conversation: make the Studio generic (wording configurable per company, not pre-construction specific), rebuild its screens on the real data one area at a time, starting with contracts and client requests, and keep the demo company until that is done.
+
+## Update (2026-10-21): the Studio for a real company is now live
+
+- **A real company opens its own Studio on its own records.** From the company workspace, "Studio" opens `LiveStudio` (`src/components/studio/LiveStudio.tsx`). Nothing in it is sample data. The demo company ("Bid Exact LLC") still opens the sample Studio described above.
+- **Needs attention (the first screen):** active projects, late projects, deliverables still to do, RFIs waiting on you, approvals waiting on you, and the list of projects in delivery with open tasks and deliverables. Work done by employees in the project screens appears here by itself (it refreshes every 30 seconds).
+- **RFIs are now real** (`server/projects/rfis.ts`, table `app_project_rfis`): either the client asks the company or the company asks the client. Each has a number per project, a responder, a respond-by date, and notifications. The list shows what is waiting on the signed-in person, and what is overdue. Only the named responder (or a project manager) answers a client question; only a client user on the project answers a company question; clients see only their own projects. Raising, answering and closing are in the audit trail.
+- **Money areas** (expenses and advances, loans, payments and bank feeds, budgets and ledger, partners, payroll, approvals) open the same live panels as the company workspace.
+- **Expense and personal finance:** when a claim is reimbursed, the person also gets an income entry in their personal finance (their first active personal account in that currency, once; nothing is invented if they have none).
+- **Company loan to an owner:** already in both places (the company's loans, and the owner's personal liabilities, linked and kept in step on repayment).
+- **Not yet built:** contracts (document, terms, dates) as a real module; per-company wording presets; the sample Studio's other screens (cap table, client portal view, commission settings, workflow automation) have no live equivalent inside `LiveStudio` yet.
+

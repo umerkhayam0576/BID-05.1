@@ -3,7 +3,7 @@ import { and, eq } from 'drizzle-orm'
 import { db } from '../db'
 import { recordSystemAudit } from '../audit/auditLog'
 import { notifyUsers } from '../communications/routes'
-import { financeAccounts, financeExpenses, financeTransactions } from '../db/app-schema'
+import { financeAccounts, financeExpenses, financeTransactions, personalAccounts, personalTransactions } from '../db/app-schema'
 import { ApprovalError, cancelRequest, registerExecutor, registerFinalizer, submitRequest } from '../approvals/engine'
 import type { Actor } from '../approvals/engine'
 import { cents, ensureBankAccount, ensureSystemAccount, fromCents, postJournal } from '../ledger/service'
@@ -82,6 +82,18 @@ export async function reimburseClaim(input: { workspaceId: string; claimId: stri
     })
     await tx.update(financeAccounts).set({ currentBalance: fromCents(cents(account.currentBalance) - cents(claim.amount)) }).where(eq(financeAccounts.id, account.id))
     await tx.update(financeExpenses).set({ status: 'reimbursed', updatedAt: new Date() }).where(eq(financeExpenses.id, claim.id))
+    // The person was paid back, so it also shows in THEIR personal finance (income on their first active account in that currency). A person with no
+    // such account yet simply has no personal record; nothing is invented for them.
+    if (claim.employeeUserId && /^[0-9a-f-]{36}$/i.test(claim.employeeUserId)) {
+      const [mine] = await tx.select({ id: personalAccounts.id }).from(personalAccounts)
+        .where(and(eq(personalAccounts.userId, claim.employeeUserId), eq(personalAccounts.status, 'active'), eq(personalAccounts.currency, claim.currency))).orderBy(personalAccounts.createdAt).limit(1)
+      if (mine) {
+        await tx.insert(personalTransactions).values({
+          userId: claim.employeeUserId, accountId: mine.id, transactionType: 'income', category: 'expense_reimbursement', description: `Company paid back: ${claim.description.slice(0, 120)}`,
+          amount: claim.amount, transactionDate: todayText(), notes: 'Reimbursed by the company; recorded automatically.', sourceType: 'expense_claim', sourceId: claim.id,
+        }).onConflictDoNothing()
+      }
+    }
     return { result: { reimbursed: true }, claim }
   })
   if (outcome.claim) {
