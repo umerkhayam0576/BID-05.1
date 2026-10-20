@@ -52,6 +52,7 @@ entityRoutes.get('/', async (req, res) => {
         slug: workspaces.slug,
         legalStructure: workspaces.legalStructure,
         industryType: workspaces.industryType,
+        industryLabel: workspaces.industryLabel,
         country: workspaces.country,
         currency: workspaces.currency,
         createdByUserId: workspaces.createdByUserId,
@@ -94,6 +95,7 @@ entityRoutes.post('/', async (req, res) => {
     const name = typeof body.name === 'string' ? body.name.trim() : ''
     const legalStructure = typeof body.legalStructure === 'string' ? body.legalStructure : 'other'
     const industryType = typeof body.industryType === 'string' ? body.industryType : 'services'
+    const industryLabel = typeof body.industryLabel === 'string' ? body.industryLabel.trim() : ''
     const country = typeof body.country === 'string' ? body.country.trim() : ''
     const taxId = typeof body.taxId === 'string' ? body.taxId.trim() : ''
     const parsePercentage = (value: unknown, fieldName: string, fallback: number) => {
@@ -108,6 +110,8 @@ entityRoutes.post('/', async (req, res) => {
     if (name.length > 160) return res.status(400).json({ error: 'Entity name must be 160 characters or fewer' })
     if (!allowedLegalStructures.includes(legalStructure)) return res.status(400).json({ error: 'Invalid legalStructure' })
     if (!allowedIndustries.includes(industryType)) return res.status(400).json({ error: 'Invalid industryType' })
+    if (industryLabel.length > 80) return res.status(400).json({ error: 'Describe the business in 80 characters or fewer' })
+    if (industryType === 'other' && !industryLabel) return res.status(400).json({ error: 'Tell us what kind of business this is' })
     if (!Object.prototype.hasOwnProperty.call(supportedCountries, country)) {
       return res.status(400).json({ error: 'Select a supported country of registration' })
     }
@@ -134,6 +138,7 @@ entityRoutes.post('/', async (req, res) => {
         slug,
         legalStructure,
         industryType,
+        industryLabel: industryLabel || null,
         country: country || null,
         taxId: taxId || null,
         currency,

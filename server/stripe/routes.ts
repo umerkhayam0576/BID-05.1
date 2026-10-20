@@ -25,7 +25,7 @@ stripeRoutes.post('/checkout', requireAuthentication, express.json(), async (req
       return res.status(400).json({ error: 'amount must be a positive integer in cents' })
     }
 
-    const safeDescription = String(description || 'BidExact payment').slice(0, 200)
+    const safeDescription = String(description || 'Payment').slice(0, 200)
     const safeReferenceId = String(referenceId || crypto.randomUUID()).slice(0, 100)
     const session = await stripe.checkout.sessions.create({
       ui_mode: 'hosted_page',
@@ -43,7 +43,7 @@ stripeRoutes.post('/checkout', requireAuthentication, express.json(), async (req
       metadata: { referenceId: safeReferenceId },
       success_url: `${process.env.APP_URL || 'http://localhost:3000'}?payment=success&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${process.env.APP_URL || 'http://localhost:3000'}?payment=cancelled`,
-      integration_identifier: `bidexact_${crypto.randomBytes(4).toString('hex')}`,
+      integration_identifier: `checkout_${crypto.randomBytes(4).toString('hex')}`,
     }, { idempotencyKey: `checkout_${safeReferenceId}` })
 
     return res.status(201).json({ id: session.id, url: session.url })

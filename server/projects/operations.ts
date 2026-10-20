@@ -12,6 +12,7 @@ import {
 import { fromCents, toCents } from '../commissions/engine'
 import { deadlineStatus, DEFAULT_WORK_SETTINGS, isValidTimezone, localNow } from './deadline'
 import type { WorkSettings } from './deadline'
+import { BLOCKED_EXTENSIONS, EXTENSION_PRESETS, defaultExtensions, normalizeExtensionList } from './fileStorage'
 
 /**
  * Project operations: the start rule, activation, assignment (automatic recommendation and manual),
@@ -96,6 +97,8 @@ projectOpsRoutes.get('/settings', async (req, res) => {
     return res.json({
       startRule: row?.startRule ?? 'none', depositPercent: row?.depositPercent ?? null, ...settings, configured: Boolean(row),
       qaRequired: row?.qaRequired ?? false, notifyClientsByEmail: row?.notifyClientsByEmail ?? true, acceptanceReminderDays: row?.acceptanceReminderDays ?? null, remindClients: row?.remindClients ?? false,
+      allowedFileExtensions: row?.allowedFileExtensions ?? null, defaultFileExtensions: defaultExtensions(), blockedFileExtensions: Array.from(BLOCKED_EXTENSIONS).sort(),
+      fileTypePresets: Object.entries(EXTENSION_PRESETS).map(([id, p]) => ({ id, label: p.label, extensions: p.extensions })),
       canConfigure: ctx.permissions.includes('projects.override'),
     })
   } catch (error) { return fail(res, error, 'Could not load project settings') }
@@ -135,7 +138,16 @@ projectOpsRoutes.put('/settings', async (req, res) => {
         acceptanceReminderDays = days
       }
     }
+    // File types: not sent keeps the current choice, null goes back to the standard list, a list replaces it.
+    let allowedFileExtensions: string[] | null = (before?.allowedFileExtensions as string[] | null | undefined) ?? null
+    if (body.allowedFileExtensions !== undefined) {
+      if (body.allowedFileExtensions === null) allowedFileExtensions = null
+      else {
+        try { allowedFileExtensions = normalizeExtensionList(body.allowedFileExtensions) } catch (error) { throw new HttpError(400, error instanceof Error ? error.message : 'Invalid file types') }
+      }
+    }
     const values = {
+      allowedFileExtensions,
       startRule, depositPercent, workingDays: [...workingDays].sort(), holidays: [...new Set(holidays as string[])].sort(), timezone,
       qaRequired: flag(body.qaRequired, before?.qaRequired ?? false), notifyClientsByEmail: flag(body.notifyClientsByEmail, before?.notifyClientsByEmail ?? true),
       acceptanceReminderDays, remindClients: flag(body.remindClients, before?.remindClients ?? false), updatedByUserId: ctx.userId, updatedAt: new Date(),
@@ -144,7 +156,7 @@ projectOpsRoutes.put('/settings', async (req, res) => {
     await recordAudit(req, {
       workspaceId, action: 'project.settings_changed', entityType: 'project_settings',
       before: before ? { startRule: before.startRule, depositPercent: before.depositPercent, timezone: before.timezone } : undefined,
-      after: { startRule, depositPercent, workingDays: values.workingDays, holidays: values.holidays.length, timezone, qaRequired: values.qaRequired, notifyClientsByEmail: values.notifyClientsByEmail, acceptanceReminderDays, remindClients: values.remindClients },
+      after: { startRule, depositPercent, fileTypes: allowedFileExtensions ?? 'standard list', workingDays: values.workingDays, holidays: values.holidays.length, timezone, qaRequired: values.qaRequired, notifyClientsByEmail: values.notifyClientsByEmail, acceptanceReminderDays, remindClients: values.remindClients },
     })
     return res.json({ ok: true })
   } catch (error) { return fail(res, error, 'Could not save project settings') }

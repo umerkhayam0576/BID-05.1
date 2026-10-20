@@ -70,6 +70,8 @@ export const workspaces = pgTable('app_workspaces', {
   slug: text('slug').notNull(),
   legalStructure: text('legal_structure').default('other').notNull(),
   industryType: text('industry_type').default('services').notNull(),
+  // What the company calls its own line of business, in its own words. Required when the industry is "other".
+  industryLabel: text('industry_label'),
   country: text('country'),
   taxId: text('tax_id'),
   currency: text('currency').default('USD').notNull(),
@@ -1699,6 +1701,8 @@ export const projectSettings = pgTable('app_project_settings', {
   // Days after delivery before managers are alerted that the client has not responded. Null = no alert. Nothing is ever auto-accepted.
   acceptanceReminderDays: integer('acceptance_reminder_days'),
   remindClients: boolean('remind_clients').default(false).notNull(),
+  // The file types this company accepts for deliverables, as a list of extensions. Null means the standard list.
+  allowedFileExtensions: jsonb('allowed_file_extensions'),
   updatedByUserId: text('updated_by_user_id'),
   updatedAt: timestamps.updatedAt,
 }, (table) => ({

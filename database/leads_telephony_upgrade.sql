@@ -1115,4 +1115,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS "app_payment_connections_token_unique" ON "app
 CREATE INDEX IF NOT EXISTS "app_payment_connections_workspace_idx" ON "app_payment_connections" USING btree ("workspace_id");
 CREATE INDEX IF NOT EXISTS "app_payment_movements_workspace_idx" ON "app_payment_movements" USING btree ("workspace_id","match_state","occurred_at");
 
+-- Companies describe their own line of business; each company chooses the file types it accepts (2026-10-20).
+ALTER TABLE "app_workspaces" ADD COLUMN IF NOT EXISTS "industry_label" text;
+ALTER TABLE "app_project_settings" ADD COLUMN IF NOT EXISTS "allowed_file_extensions" jsonb;
+
 COMMIT;

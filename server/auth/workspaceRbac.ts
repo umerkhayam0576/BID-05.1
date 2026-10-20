@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import { departments, permissions, rolePermissions, roles, userRoles } from '../db/app-schema'
+import { permissions, rolePermissions, roles, userRoles } from '../db/app-schema'
 
 const defaultPermissionCatalog = [
   { code: 'dashboard.view', name: 'View Dashboard', module: 'Dashboard', description: 'View the workspace dashboard and summary cards.' },
@@ -105,23 +105,7 @@ async function ensureWorkspacePermissionCatalog(tx: any) {
 }
 
 export async function initializeWorkspaceRbac(tx: any, workspaceId: string, ownerUserId?: string) {
-  const defaultDepartments = [
-    { name: 'Sales', code: 'SALES', description: 'Sales and business development' },
-    { name: 'Services', code: 'SERVICES', description: 'Service delivery and operations' },
-    { name: 'HR', code: 'HR', description: 'Human resources and people operations' },
-    { name: 'Accounting', code: 'ACCOUNTING', description: 'Accounting and financial operations' },
-    { name: 'Management', code: 'MANAGEMENT', description: 'Management and administration' },
-  ];
-
-  for (const department of defaultDepartments) {
-    await tx.insert(departments).values({
-      workspaceId,
-      name: department.name,
-      code: department.code,
-      description: department.description,
-      status: 'active',
-    }).onConflictDoNothing();
-  }
+  // No departments are created here. Every company names its own, whatever its line of business (Settings, or the setup step when registering).
 
   const newlyCreatedRoleCodes = new Set<string>();
 

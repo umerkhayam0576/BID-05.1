@@ -6,6 +6,7 @@ import { db } from '../db'
 import { assertPermission, resolveAuthorizationContext, type AuthorizationContext } from '../auth/authorization'
 import { recordAudit } from '../audit/auditLog'
 import { applyTemplate, CatalogError } from '../services/catalog'
+import { companyAllowedExtensions } from './fileTypes'
 import { assertReadyForReview, assertReadyToApprove, parseDefects, qualitySettings, recordDefects, recordDelivery, recordDeliveryEvent, currentDelivery } from '../quality/gates'
 import { notifyUsers } from '../communications/routes'
 import {
@@ -514,7 +515,7 @@ projectRoutes.post('/deliverables/:deliverableId/versions', async (req, res) => 
     let fileName: string
     let note: string
     try {
-      fileName = safeFileName(decodeURIComponent(String(req.header('x-file-name') ?? '')))
+      fileName = safeFileName(decodeURIComponent(String(req.header('x-file-name') ?? '')), await companyAllowedExtensions(workspaceId))
       note = decodeURIComponent(String(req.header('x-file-note') ?? ''))
     } catch (error) {
       if (error instanceof InvalidFileError || error instanceof URIError) throw new HttpError(400, error.message)

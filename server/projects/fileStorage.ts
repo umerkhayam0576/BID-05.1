@@ -7,11 +7,44 @@ import { pipeline } from 'node:stream/promises'
 const MAX_POSTGRES_INTEGER = 2_147_483_647
 const DEFAULT_MAX_FILE_BYTES = 512 * 1024 * 1024
 const DEFAULT_WORKSPACE_QUOTA_BYTES = 5 * 1024 * 1024 * 1024
-const DEFAULT_EXTENSIONS = [
-  '.pdf', '.dwg', '.dxf', '.rvt', '.rfa', '.ifc', '.tekla', '.zip', '.7z',
-  '.png', '.jpg', '.jpeg', '.tif', '.tiff', '.bmp', '.doc', '.docx', '.xls',
-  '.xlsx', '.csv', '.txt', '.xml', '.json', '.ifczip',
+/** Everyday business files. The standard list for a company that has not chosen its own. */
+const GENERAL_EXTENSIONS = [
+  '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.odt', '.ods', '.rtf', '.csv', '.txt', '.xml', '.json',
+  '.png', '.jpg', '.jpeg', '.gif', '.webp', '.tif', '.tiff', '.bmp', '.zip', '.7z',
 ]
+/** Drawing and model files, for engineering and construction work. Part of the standard list so existing companies keep working; any company can drop them. */
+const ENGINEERING_EXTENSIONS = ['.dwg', '.dxf', '.rvt', '.rfa', '.ifc', '.tekla', '.ifczip']
+const DEFAULT_EXTENSIONS = [...GENERAL_EXTENSIONS, ...ENGINEERING_EXTENSIONS]
+
+/** Ready-made groups a company can add with one click when choosing its file types. */
+export const EXTENSION_PRESETS: Record<string, { label: string; extensions: string[] }> = {
+  documents: { label: 'Documents and spreadsheets', extensions: ['.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.odt', '.ods', '.rtf', '.csv', '.txt'] },
+  images: { label: 'Images', extensions: ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.tif', '.tiff', '.bmp'] },
+  archives: { label: 'Archives', extensions: ['.zip', '.7z'] },
+  data: { label: 'Data files', extensions: ['.csv', '.xml', '.json'] },
+  engineering: { label: 'Drawings and models (CAD, BIM)', extensions: ENGINEERING_EXTENSIONS },
+}
+
+/** Never accepted, whatever a company chooses: programs, scripts and pages a browser would run. */
+export const BLOCKED_EXTENSIONS = new Set([
+  '.exe', '.msi', '.bat', '.cmd', '.com', '.scr', '.pif', '.dll', '.sys', '.jar', '.apk', '.app', '.bin', '.sh', '.bash', '.ps1', '.psm1', '.vbs', '.vbe', '.wsf', '.js', '.mjs', '.cjs',
+  '.html', '.htm', '.xhtml', '.svg', '.php', '.phtml', '.asp', '.aspx', '.jsp', '.py', '.rb', '.pl', '.lnk', '.reg', '.hta', '.cpl', '.iso', '.dmg',
+])
+
+export const defaultExtensions = (): string[] => [...DEFAULT_EXTENSIONS]
+
+/** Checks and cleans a company's chosen list. Throws InvalidFileError with a message fit to show the person. */
+export function normalizeExtensionList(input: unknown): string[] {
+  if (!Array.isArray(input)) throw new InvalidFileError('File types must be a list of extensions')
+  const cleaned = Array.from(new Set(input.map((value) => (typeof value === 'string' ? value.trim().toLowerCase() : '')).filter(Boolean).map((value) => (value.startsWith('.') ? value : `.${value}`))))
+  if (cleaned.length === 0) throw new InvalidFileError('Choose at least one file type')
+  if (cleaned.length > 80) throw new InvalidFileError('At most 80 file types')
+  for (const extension of cleaned) {
+    if (!/^\.[a-z0-9]{1,12}$/.test(extension)) throw new InvalidFileError(`"${extension}" is not a valid file extension`)
+    if (BLOCKED_EXTENSIONS.has(extension)) throw new InvalidFileError(`${extension} files can never be accepted: they can run programs or scripts`)
+  }
+  return cleaned.sort()
+}
 
 export class FileTooLargeError extends Error {}
 export class InvalidFileError extends Error {}
@@ -45,13 +78,15 @@ function allowedExtensions(): Set<string> {
   return new Set(extensions)
 }
 
-export function safeFileName(value: string): string {
+export function safeFileName(value: string, allowedForCompany?: ReadonlySet<string>): string {
   const normalized = value.normalize('NFC').trim()
   if (!normalized || normalized.length > 255 || /[\u0000-\u001f\u007f]/.test(normalized)) throw new InvalidFileError('File name is invalid')
   if (normalized !== path.basename(normalized) || normalized.includes('/') || normalized.includes('\\') || normalized === '.' || normalized === '..') {
     throw new InvalidFileError('File name must not contain a path')
   }
-  if (!allowedExtensions().has(path.extname(normalized).toLowerCase())) throw new InvalidFileError('This file type is not allowed')
+  const extension = path.extname(normalized).toLowerCase()
+  if (BLOCKED_EXTENSIONS.has(extension)) throw new InvalidFileError('This file type is not allowed')
+  if (!(allowedForCompany ?? allowedExtensions()).has(extension)) throw new InvalidFileError(allowedForCompany ? `This company does not accept ${extension || 'files without an extension'} files. An administrator can change the accepted file types in the project settings` : 'This file type is not allowed')
   return normalized
 }
 
