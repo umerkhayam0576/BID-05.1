@@ -1,0 +1,30 @@
+# Studio audit (2026-10-21)
+
+The **Studio** is the detailed working portal of the app: a left-hand menu of 26 screens (overview, workflow automation, treasury, company finance and general ledger, project tracking, employees, employee portal, payroll, commission settings, contractors, time, loans, partner payouts, connected banks, emergency fund, cap table, client portal, clients, RFIs and bids, proposals, invoices, messages, documents and contracts, audit and API keys). It is opened from the demo company ("Bid Exact LLC") in the company workspace.
+
+It was checked in a real browser: every screen was opened and every button on each screen was pressed.
+
+## Result in one paragraph
+
+All 26 screens open and show content, and no screen crashed. The Studio is a **front-end prototype on sample data**, not yet a working system of record. What a person creates in it works while the page stays open and is **lost on reload**. Most of it is not connected to the company's real records, with a few exceptions listed below.
+
+## Found and fixed
+
+- **Loan screen asked the server for the company's members at a URL that does not exist** (`/api/entity/...`, 404; the real route is `/api/entities/...`). The "Authorized Approvers" list therefore always read "None configured". Fixed in `LoanManagementView.tsx`.
+
+## Found and not changed (the demo company was to be left as it is)
+
+| Finding | Detail |
+|---|---|
+| Work is not saved | New bids, clients, RFIs and the rest live in the page's memory (`useState` initialised from `src/data/*`). Reloading brings back the sample data. Checked for a new bid and a new client. Only the connected-bank accounts and transfer requests are kept in the browser's local storage, which is per browser and per person, not shared |
+| Not shared and not secured | Two people see different data. The company's permissions and audit trail do not apply to Studio actions |
+| "LIVE" labels on sample features | The menu item "Wise, Payoneer & Mercury" is badged **LIVE**, and "Sync Live Balances" only marks the sample accounts as connected with a new time (`handleRefreshBalances` in `App.tsx`: "Simulate real-time API sync"). No such connection exists. The real, tested way in is **Payments & Bank Feeds** in the company workspace |
+| Export buttons | "Export ..." buttons (cash flow, GL, 1099 ledger, timesheets, cap table, proposals, AR matrix, audit log) trigger downloads of the sample data; they were not opened or validated |
+| Buttons that changed nothing visible | Mostly filters that were already selected (All Time, All (4)), downloads and "Reveal secret" toggles, and the phone numbers on RFI cards (call links). None threw an error |
+| A few real calls | While visiting the finance screens the Studio does call the real API: sign-in check, memberships, company invoices, payments, invoiceable deliverables and accounts. Everything else is sample data |
+
+## What this means for the plan
+
+The Studio's structure is the same for any services company: client, opportunity (bid), proposal, contract, project with deliverables, client questions (RFIs and change requests), invoices and payments. Much of that already exists as real, shared, permissioned and audited data in the company workspace (clients, leads, quotations, projects, deliverables, invoices, payments, service catalog and templates). Not yet built as real data: **contracts** (document, terms, dates) and **client requests / RFIs**.
+
+Direction agreed in conversation: make the Studio generic (wording configurable per company, not pre-construction specific), rebuild its screens on the real data one area at a time, starting with contracts and client requests, and keep the demo company until that is done.

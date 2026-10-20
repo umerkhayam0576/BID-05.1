@@ -459,7 +459,7 @@ useEffect(() => {
       setWorkspaceMembersLoading(true);
       try {
         const response = await fetch(
-          `/api/entity/${encodeURIComponent(workspaceId)}/members`,
+          `/api/entities/${encodeURIComponent(workspaceId)}/members`,
           { credentials: 'include' },
         );
 
