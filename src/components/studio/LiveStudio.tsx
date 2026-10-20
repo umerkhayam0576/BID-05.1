@@ -27,26 +27,27 @@ interface ProjectRow {
 interface Deadline { projectId: string; state: string; text?: string }
 
 type StudioTab = 'overview' | 'projects' | 'rfis' | 'contracts' | 'sales' | 'expenses' | 'loans' | 'money' | 'ledger' | 'people' | 'payroll' | 'partners' | 'approvals' | 'services'
-const MENU: Array<{ id: StudioTab; label: string; group: string }> = [
+// `any`: the person needs at least one of these permissions to see the area (none listed means everyone in the company).
+const MENU: Array<{ id: StudioTab; label: string; group: string; any?: string[] }> = [
   { id: 'overview', label: 'Needs attention', group: 'Today' },
-  { id: 'projects', label: 'Projects & deliverables', group: 'Delivery' },
+  { id: 'projects', label: 'Projects & deliverables', group: 'Delivery', any: ['projects.manage'] },
   { id: 'rfis', label: 'RFIs & client questions', group: 'Delivery' },
-  { id: 'services', label: 'Services & templates', group: 'Delivery' },
-  { id: 'sales', label: 'Clients & sales', group: 'Sales' },
-  { id: 'contracts', label: 'Contracts', group: 'Sales' },
-  { id: 'expenses', label: 'Expenses & advances', group: 'Money' },
-  { id: 'loans', label: 'Loans & repayments', group: 'Money' },
-  { id: 'money', label: 'Payments & bank feeds', group: 'Money' },
-  { id: 'ledger', label: 'Budgets & ledger', group: 'Money' },
-  { id: 'partners', label: 'Partners', group: 'Money' },
-  { id: 'people', label: 'People & time', group: 'Team' },
-  { id: 'payroll', label: 'Payroll', group: 'Team' },
-  { id: 'approvals', label: 'Approvals & audit', group: 'Control' },
+  { id: 'services', label: 'Services & templates', group: 'Delivery', any: ['services.view', 'services.manage'] },
+  { id: 'sales', label: 'Clients & sales', group: 'Sales', any: ['sales.view', 'sales.manage'] },
+  { id: 'contracts', label: 'Contracts', group: 'Sales', any: ['clients.view', 'clients.manage', 'projects.manage'] },
+  { id: 'expenses', label: 'Expenses & advances', group: 'Money', any: ['expenses.view', 'finance.view', 'finance.manage'] },
+  { id: 'loans', label: 'Loans & repayments', group: 'Money', any: ['finance.view', 'finance.manage'] },
+  { id: 'money', label: 'Payments & bank feeds', group: 'Money', any: ['finance.view', 'finance.manage'] },
+  { id: 'ledger', label: 'Budgets & ledger', group: 'Money', any: ['finance.view', 'finance.manage'] },
+  { id: 'partners', label: 'Partners', group: 'Money', any: ['people.manage'] },
+  { id: 'people', label: 'People & time', group: 'Team', any: ['hr.employees.view', 'hr.employees.manage'] },
+  { id: 'payroll', label: 'Payroll', group: 'Team', any: ['hr.payroll.view'] },
+  { id: 'approvals', label: 'Approvals & audit', group: 'Control', any: ['approvals.request', 'governance.manage', 'finance.manage'] },
 ]
 
 const card = 'rounded-lg border border-[#2b3851] bg-[#131b2e] p-4'
 
-function Overview({ workspaceId, go }: { workspaceId: string; go: (tab: StudioTab) => void }) {
+function Overview({ workspaceId, go, visible }: { workspaceId: string; go: (tab: StudioTab) => void; visible: StudioTab[] }) {
   const projects = useLive(() => projectsApi<{ projects: ProjectRow[] }>(workspaceId, ''), [workspaceId], 30_000)
   const deadlines = useLive(() => projectsApi<{ deadlines: Deadline[] }>(workspaceId, '/deadlines'), [workspaceId], 60_000)
   const rfis = useLive(() => rfiApi<RfiList>(workspaceId, ''), [workspaceId], 30_000)
@@ -55,7 +56,7 @@ function Overview({ workspaceId, go }: { workspaceId: string; go: (tab: StudioTa
     return r.ok ? ((await r.json()) as { requests: unknown[] }).requests.length : 0
   }, [workspaceId], 60_000)
 
-  const contracts = useLive(() => contractApi<ContractList>(workspaceId, '').catch(() => ({ contracts: [], next: {} } as ContractList)), [workspaceId], 120_000)
+  const contracts = useLive(() => !visible.includes('contracts') ? Promise.resolve({ contracts: [], next: {} } as ContractList) : contractApi<ContractList>(workspaceId, '').catch(() => ({ contracts: [], next: {} } as ContractList)), [workspaceId], 120_000)
   const state = new Map((deadlines.data?.deadlines ?? []).map((d) => [d.projectId, d]))
   const list = projects.data?.projects ?? []
   const active = list.filter((p) => !['completed', 'cancelled', 'archived'].includes(p.status))
@@ -65,7 +66,7 @@ function Overview({ workspaceId, go }: { workspaceId: string; go: (tab: StudioTa
   const attentionContracts = (contracts.data?.contracts ?? []).filter((c) => c.pastEnd || c.endingSoon)
   const needing = (rfis.data?.rfis ?? []).filter((r) => r.needsMyResponse)
 
-  const tile = (label: string, value: number, tab: StudioTab, warn = false) => (
+  const tile = (label: string, value: number, tab: StudioTab, warn = false) => !visible.includes(tab) ? null : (
     <button type="button" onClick={() => go(tab)} className={`${card} text-left hover:border-[#4edea3]/60`}>
       <div className={`text-2xl font-bold ${warn && value > 0 ? 'text-[#ffb4ab]' : 'text-white'}`}>{value}</div>
       <div className="text-[10px] uppercase tracking-wider text-[#9aa7c0]">{label}</div>
@@ -127,8 +128,15 @@ function Overview({ workspaceId, go }: { workspaceId: string; go: (tab: StudioTa
  */
 export function LiveStudio({ workspaceId, companyName, industryLabel, onExit }: { workspaceId: string; companyName: string; industryLabel?: string | null; onExit: () => void }) {
   const [tab, setTab] = useState<StudioTab>('overview')
+  const access = useLive(async () => {
+    const r = await fetch(`/api/workspace/context/${encodeURIComponent(workspaceId)}`, { credentials: 'include' })
+    return r.ok ? ((await r.json()) as { permissions?: string[] }).permissions ?? [] : []
+  }, [workspaceId], 300_000)
+  // Until the permissions arrive only the overview is shown, so nobody sees a screen that answers "permission denied".
+  const allowed = (m: { any?: string[] }) => !m.any || (access.data ?? []).some((p) => m.any!.includes(p))
+  const menu = MENU.filter(allowed)
   const body: Record<StudioTab, ReactNode> = {
-    overview: <Overview workspaceId={workspaceId} go={setTab} />,
+    overview: <Overview workspaceId={workspaceId} go={setTab} visible={menu.map((m) => m.id)} />,
     projects: <OwnerProjectOps workspaceId={workspaceId} />,
     rfis: <RfisPanel workspaceId={workspaceId} />,
     services: <ServicesCatalogPanel workspaceId={workspaceId} />,
@@ -139,11 +147,11 @@ export function LiveStudio({ workspaceId, companyName, industryLabel, onExit }: 
     money: <PaymentFeedsPanel workspaceId={workspaceId} />,
     ledger: <FinanceGovernancePanel workspaceId={workspaceId} />,
     partners: <PartnersPanel workspaceId={workspaceId} />,
-    people: <div className="space-y-8"><WorkspaceEmployeeDirectory workspaceId={workspaceId} /><WorkspaceHrTimeManagement workspaceId={workspaceId} /></div>,
+    people: <div className="space-y-8"><WorkspaceEmployeeDirectory workspaceId={workspaceId} />{(access.data ?? []).some((p) => p === 'hr.attendance.view' || p === 'hr.leave.view') && <WorkspaceHrTimeManagement workspaceId={workspaceId} />}</div>,
     payroll: <WorkspacePayrollDrafts workspaceId={workspaceId} />,
     approvals: <ApprovalsPanel workspaceId={workspaceId} />,
   }
-  const groups = Array.from(new Set(MENU.map((m) => m.group)))
+  const groups = Array.from(new Set(menu.map((m) => m.group)))
   return (
     <div className="flex min-h-screen flex-col bg-[#0b1326] text-[#dae2fd]" data-testid="live-studio">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#2b3851] px-4 py-3 sm:px-6">
@@ -158,14 +166,14 @@ export function LiveStudio({ workspaceId, companyName, industryLabel, onExit }: 
           {groups.map((group) => (
             <div key={group}>
               <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[#667085]">{group}</div>
-              {MENU.filter((m) => m.group === group).map((m) => (
+              {menu.filter((m) => m.group === group).map((m) => (
                 <button key={m.id} type="button" onClick={() => setTab(m.id)} aria-current={tab === m.id ? 'page' : undefined}
                   className={`block w-full rounded-md px-2 py-1.5 text-left text-xs ${tab === m.id ? 'bg-[#4edea3]/15 font-semibold text-[#4edea3]' : 'text-[#bbcabf] hover:bg-[#131b2e]'}`}>{m.label}</button>
               ))}
             </div>
           ))}
         </nav>
-        <main className="min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">{body[tab]}</main>
+        <main className="min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">{menu.some((m) => m.id === tab) ? body[tab] : body.overview}</main>
       </div>
     </div>
   )

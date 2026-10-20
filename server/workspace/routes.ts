@@ -79,7 +79,9 @@ workspaceRoutes.get('/context/:workspaceId', async (req, res) => {
       .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, userId), eq(memberships.status, 'active')))
       .limit(1)
     if (!membership) return res.status(403).json({ error: 'Workspace access denied' })
-    return res.json({ workspaceId: membership.workspaceId, userId: membership.userId, role: membership.role })
+    // The permission codes let the screens show only what this person can use, instead of screens that answer "permission denied".
+    const ctx = await resolveAuthorizationContext(req, workspaceId).catch(() => null)
+    return res.json({ workspaceId: membership.workspaceId, userId: membership.userId, role: membership.role, permissions: ctx?.permissions ?? [] })
   } catch (error) {
     if ((error as Error)?.message === 'Authentication required') return res.status(401).json({ error: 'Authentication required' })
     return res.status(500).json({ error: 'Failed to resolve workspace context' })

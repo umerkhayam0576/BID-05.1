@@ -79,6 +79,14 @@ describe('contracts', () => {
     expect(list.find((c) => c.title === 'Lapsed')).toMatchObject({ endingSoon: false, pastEnd: true })
   })
 
+  it('the company context tells each screen which permissions the person has', async () => {
+    const ctx = async (who: string) => (await request(app).get(`/api/workspace/context/${co.id}`).set(as(who))).body
+    expect((await ctx('owner')).permissions).toEqual(expect.arrayContaining(['clients.manage', 'finance.view']))
+    const ann = await ctx('ann')
+    expect(ann.permissions).not.toContain('clients.manage')
+    expect(ann.permissions).not.toContain('finance.view')
+  })
+
   it('records each step in the audit trail', async () => {
     const logs = (await request(app).get(`/api/workspace/audit-logs?workspaceId=${co.id}&limit=100`).set(as('owner'))).body.logs as Array<{ action: string }>
     expect(logs.map((l) => l.action)).toEqual(expect.arrayContaining(['contract.created', 'contract.updated', 'contract.sent', 'contract.signed', 'contract.active', 'contract.completed']))
