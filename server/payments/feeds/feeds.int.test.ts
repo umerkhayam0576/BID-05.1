@@ -5,6 +5,7 @@ import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { assertTestDatabase, bearer, createTenant, type TestTenant } from '../../testing/fixtures'
 import { airwallexSignature, genericSignature } from './adapters'
+import { parseCsv } from './statementImport'
 
 let app: import('express').Express
 let db: typeof import('../../db').db
@@ -481,5 +482,101 @@ describe('the history partners can check', () => {
     const result = await feed.get('partner', '/audit/verify')
     expect(result.body.ok).toBe(true)
     expect(result.body.checked).toBeGreaterThan(20)
+  })
+})
+
+
+describe('match suggestions', () => {
+  it('suggest an invoice by reference or by a unique amount, a payment request by amount and payee, and never guess', async () => {
+    const conn = await genericConnection('Suggestions')
+    const make = async (id: string, extra: Record<string, unknown>) => {
+      expect((await sendSigned(conn, wire(id, extra))).status).toBe(200)
+      return (await movementsOf(conn.id)).find((m: { externalId: string }) => m.externalId === id)!.id as string
+    }
+    const invoice = (invoiceNumber: string, total: string) => db.insert(schema.financeInvoices).values({ workspaceId: co.id, invoiceNumber, issueDate: '2026-03-01', subtotal: total, totalAmount: total, currency: 'USD', status: 'sent', createdByUserId: co.users.owner.id })
+    await invoice('SUG-1', '410.00'); await invoice('SUG-2', '77.00'); await invoice('SUG-3', '77.00'); await invoice('SUG-4', '910.00')
+    await db.insert(schema.paymentRequests).values([
+      { workspaceId: co.id, requesterUserId: co.users.ann.id, payeeName: 'Print Shop Ltd', amount: '333.00', currency: 'USD', purpose: 'Flyers', status: 'approved' },
+      { workspaceId: co.id, requesterUserId: co.users.ann.id, payeeName: 'Courier Co', amount: '55.00', currency: 'USD', purpose: 'Parcels', status: 'paid' },
+      { workspaceId: co.id, requesterUserId: co.users.ann.id, payeeName: 'Other Vendor', amount: '55.00', currency: 'USD', purpose: 'Other', status: 'approved' },
+      { workspaceId: co.id, requesterUserId: co.users.ann.id, payeeName: 'Rejected Vendor', amount: '12.00', currency: 'USD', purpose: 'No', status: 'rejected' },
+    ])
+    const byRef = await make('s-ref', { amount: '410.00', reference: 'sug-1' })
+    const byAmount = await make('s-amount', { amount: '910.00', reference: 'something else' })
+    const ambiguous = await make('s-ambiguous', { amount: '77.00', reference: 'unrelated' })
+    const wrongCurrency = await make('s-eur', { amount: '410.00', currency: 'EUR', reference: 'SUG-1' })
+    const refButWrongAmount = await make('s-ref-short', { amount: '400.00', reference: 'SUG-1' })
+    const outPayee = await make('s-out-payee', { direction: 'out', amount: '55.00', counterparty: 'Courier Co' })
+    const outOnly = await make('s-out-only', { direction: 'out', amount: '333.00', counterparty: 'Someone unrelated' })
+    const outRejected = await make('s-out-rejected', { direction: 'out', amount: '12.00', counterparty: 'Rejected Vendor' })
+    const outAmbiguous = await make('s-out-ambiguous', { direction: 'out', amount: '55.00', counterparty: 'Nobody' })
+
+    const list = (await feed.get('fin', `/movements?connectionId=${conn.id}&limit=200`)).body.movements as Array<{ id: string; suggestion: { kind: string; invoiceNumber?: string; payee?: string; why: string } | null }>
+    const suggestion = (id: string) => list.find((m) => m.id === id)!.suggestion
+    expect(suggestion(byRef)).toMatchObject({ kind: 'invoice', invoiceNumber: 'SUG-1' })
+    expect(suggestion(byRef)!.why).toMatch(/reference is this invoice number and the amount matches/)
+    expect(suggestion(byAmount)).toMatchObject({ kind: 'invoice', invoiceNumber: 'SUG-4' })
+    expect(suggestion(ambiguous)).toBeNull() // two unpaid invoices for 77.00: that would be a guess
+    expect(suggestion(wrongCurrency)).toBeNull()
+    expect(suggestion(refButWrongAmount)).toMatchObject({ kind: 'invoice', invoiceNumber: 'SUG-1' })
+    expect(suggestion(refButWrongAmount)!.why).toMatch(/but the invoice is for 410.00/)
+    expect(suggestion(outPayee)).toMatchObject({ kind: 'payment_request', payee: 'Courier Co' })
+    expect(suggestion(outOnly)).toMatchObject({ kind: 'payment_request', payee: 'Print Shop Ltd' })
+    expect(suggestion(outRejected)).toBeNull() // a rejected request explains nothing
+    expect(suggestion(outAmbiguous)).toBeNull() // two requests for 55.00 and no payee to tell them apart
+
+    // Once finance has handled a movement it has no suggestion, and a request already used is not offered again.
+    const account = await newAccount(0)
+    expect((await feed.post('fin', `/movements/${byAmount}/post`, { action: 'other_income', accountId: account })).status).toBe(200)
+    const printRequest = (await db.select().from(schema.paymentRequests).where(eq(schema.paymentRequests.payeeName, 'Print Shop Ltd')))[0]
+    expect((await feed.post('fin', `/movements/${outOnly}/post`, { action: 'payment_request', paymentRequestId: printRequest.id })).status).toBe(200)
+    const again = await make('s-out-second', { direction: 'out', amount: '333.00', counterparty: 'Print Shop Ltd' })
+    const after = (await feed.get('fin', `/movements?connectionId=${conn.id}&limit=200`)).body.movements as Array<{ id: string; suggestion: unknown }>
+    expect(after.find((m) => m.id === byAmount)!.suggestion).toBeNull()
+    expect(after.find((m) => m.id === again)!.suggestion).toBeNull()
+  })
+})
+
+describe('exporting the money history', () => {
+  const asText = (r: import('superagent').Response, cb: (err: Error | null, body: unknown) => void) => { const chunks: Buffer[] = []; r.on('data', (c: Buffer) => chunks.push(c)); r.on('end', () => cb(null, Buffer.concat(chunks).toString('utf8'))) }
+
+  it('gives the accountant a spreadsheet with the full story of each movement, safe against spreadsheet formulas, and audits the export', async () => {
+    const conn = await genericConnection('Export')
+    const evil = '=HYPERLINK("http://evil.example","click")'
+    expect((await sendSigned(conn, { movements: [wire('x-1', { amount: '10.00', counterparty: evil, description: 'Line one, with a comma and "quotes"' }), wire('x-2', { direction: 'out', amount: '3.50', fee: '0.25', counterparty: '+cmd|calc', reference: '@SUM(A1)' })] })).status).toBe(200)
+    const res = await request(app).get(`/api/payment-feeds/export.csv?workspaceId=${co.id}&provider=generic_webhook`).set(as('partner')).buffer(true).parse(asText)
+    expect(res.status).toBe(200)
+    expect(res.headers['content-type']).toMatch(/text\/csv/)
+    expect(res.headers['content-disposition']).toMatch(/attachment; filename="payment-history-\d{4}-\d{2}-\d{2}\.csv"/)
+    expect(res.headers['cache-control']).toMatch(/no-store/)
+    const text = res.body as string
+    expect(text.charCodeAt(0)).toBe(0xfeff)
+    const rows = parseCsv(text)
+    expect(rows[0]).toEqual(expect.arrayContaining(['Date (UTC)', 'Direction', 'Amount', 'Currency', 'Provider fee', 'Provider', 'Method', 'Counterparty', 'Approval', 'Handled by', 'Evidence fingerprint']))
+    const col = (name: string) => rows[0].indexOf(name)
+    const mine = rows.slice(1).filter((r) => r[col('Connection')] === 'Export')
+    expect(mine).toHaveLength(2)
+    const first = mine.find((r) => r[col('Provider reference')] === 'x-1')!
+    expect(first[col('Counterparty')]).toBe(`'${evil}`) // made plain text, not a formula
+    expect(first[col('Description')]).toBe('Line one, with a comma and "quotes"')
+    expect(first[col('Direction')]).toBe('in')
+    expect(first[col('In the books')]).toBe('waiting')
+    const second = mine.find((r) => r[col('Provider reference')] === 'x-2')!
+    expect(second[col('Counterparty')]).toBe("'+cmd|calc")
+    expect(second[col('Reference')]).toBe("'@SUM(A1)")
+    expect(second[col('Provider fee')]).toBe('0.25')
+    expect(second[col('Approval')]).toBe('waiting for finance')
+
+    const outOnly = await request(app).get(`/api/payment-feeds/export.csv?workspaceId=${co.id}&direction=out&provider=generic_webhook`).set(as('fin')).buffer(true).parse(asText)
+    expect(parseCsv(outOnly.body as string).slice(1).every((r) => r[1] === 'out')).toBe(true)
+    const audit = await request(app).get(`/api/workspace/audit-logs?workspaceId=${co.id}&limit=200`).set(as('owner'))
+    expect((audit.body.logs as Array<{ action: string }>).filter((l) => l.action === 'payment_feed.exported').length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('is open only to people who can see the money history', async () => {
+    for (const who of ['ann', 'client1']) expect((await request(app).get(`/api/payment-feeds/export.csv?workspaceId=${co.id}`).set(as(who))).status).toBe(403)
+    expect((await request(app).get(`/api/payment-feeds/export.csv?workspaceId=${co.id}`)).status).toBe(401)
+    expect((await request(app).get(`/api/payment-feeds/export.csv?workspaceId=${co.id}`).set(as('boss', other))).status).toBe(403)
+    expect((await request(app).get(`/api/payment-feeds/export.csv?workspaceId=${other.id}`).set(as('boss', other))).status).toBe(200)
   })
 })

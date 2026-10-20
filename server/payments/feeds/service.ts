@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, inArray, ne, sql } from 'drizzle-orm'
 import { db } from '../../db'
 import { financeAccounts, financeInvoices, financeTransactions, journalEntries, paymentConnections, paymentMovements, paymentRequests } from '../../db/app-schema'
 import { recordInvoicePaymentTx } from '../../finance/routes'
@@ -186,3 +186,59 @@ export async function summaryFor(workspaceId: string) {
   // Different currencies are never added together.
   return Array.from(byCurrency.values()).sort((a, b) => a.currency.localeCompare(b.currency)).map((e) => ({ currency: e.currency, moneyIn: fromCents(e.inTotal), moneyOut: fromCents(e.outTotal), unmatched: e.unmatched }))
 }
+
+/* ------------------------------------------------------------------------------- suggestions */
+
+export type Suggestion =
+  | { kind: 'invoice'; invoiceNumber: string; why: string }
+  | { kind: 'payment_request'; paymentRequestId: string; payee: string; why: string }
+
+/**
+ * A hint for finance, never an action: which invoice or approved payment request a waiting movement most likely belongs to.
+ * Money in: an invoice whose number equals the movement's reference, otherwise the only unpaid invoice for exactly that amount and currency.
+ * Money out: among approved or paid payment requests not yet explaining another payment, the one for exactly that amount and currency
+ * (the one whose payee matches the counterparty when there are several). Nothing is suggested when it would be a guess.
+ */
+export async function suggestMatches(workspaceId: string, movements: MovementRow[]): Promise<Map<string, Suggestion>> {
+  const out = new Map<string, Suggestion>()
+  const waiting = movements.filter((m) => m.matchState === 'unmatched' && m.status === 'succeeded')
+  if (waiting.length === 0) return out
+  const currencies = Array.from(new Set(waiting.map((m) => m.currency)))
+
+  if (waiting.some((m) => m.direction === 'in')) {
+    const invoices = await db.select({ number: financeInvoices.invoiceNumber, total: financeInvoices.totalAmount, currency: financeInvoices.currency })
+      .from(financeInvoices).where(and(eq(financeInvoices.workspaceId, workspaceId), ne(financeInvoices.status, 'paid'), inArray(financeInvoices.currency, currencies))).limit(2000) as Array<{ number: string; total: string; currency: string }>
+    for (const m of waiting.filter((x) => x.direction === 'in')) {
+      const reference = (m.reference ?? '').trim().toLowerCase()
+      const byReference = reference ? invoices.find((i) => i.number.toLowerCase() === reference && i.currency === m.currency) : undefined
+      if (byReference) { out.set(m.id, { kind: 'invoice', invoiceNumber: byReference.number, why: cents(byReference.total) === cents(m.amount) ? 'The reference is this invoice number and the amount matches' : `The reference is this invoice number, but the invoice is for ${byReference.total}` }); continue }
+      const sameAmount = invoices.filter((i) => i.currency === m.currency && cents(i.total) === cents(m.amount))
+      if (sameAmount.length === 1) out.set(m.id, { kind: 'invoice', invoiceNumber: sameAmount[0].number, why: 'The only unpaid invoice for exactly this amount' })
+    }
+  }
+
+  if (waiting.some((m) => m.direction === 'out')) {
+    const used = new Set((await db.select({ id: paymentMovements.paymentRequestId }).from(paymentMovements).where(and(eq(paymentMovements.workspaceId, workspaceId), eq(paymentMovements.matchState, 'matched'))) as Array<{ id: string | null }>).map((r) => r.id).filter((v): v is string => Boolean(v)))
+    const requests = (await db.select({ id: paymentRequests.id, payee: paymentRequests.payeeName, amount: paymentRequests.amount, currency: paymentRequests.currency })
+      .from(paymentRequests).where(and(eq(paymentRequests.workspaceId, workspaceId), inArray(paymentRequests.status, ['approved', 'paid']), inArray(paymentRequests.currency, currencies))).limit(2000) as Array<{ id: string; payee: string; amount: string; currency: string }>).filter((r) => !used.has(r.id))
+    const claimed = new Set<string>()
+    for (const m of waiting.filter((x) => x.direction === 'out')) {
+      const candidates = requests.filter((r) => r.currency === m.currency && cents(r.amount) === cents(m.amount) && !claimed.has(r.id))
+      const name = (m.counterpartyName ?? '').trim().toLowerCase()
+      const byPayee = name ? candidates.filter((r) => r.payee.toLowerCase().includes(name) || name.includes(r.payee.toLowerCase())) : []
+      const pick = byPayee.length === 1 ? byPayee[0] : candidates.length === 1 ? candidates[0] : null
+      if (pick) { claimed.add(pick.id); out.set(m.id, { kind: 'payment_request', paymentRequestId: pick.id, payee: pick.payee, why: byPayee.length === 1 ? 'Approved request with the same amount and payee' : 'The only approved request for exactly this amount' }) }
+    }
+  }
+  return out
+}
+
+/* ------------------------------------------------------------------------------- export */
+
+/** A spreadsheet treats a cell that begins with = + - @ (or a tab or return) as a formula; a leading apostrophe makes it plain text. */
+export function csvCell(value: unknown): string {
+  let text = value === null || value === undefined ? '' : String(value)
+  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`
+  return `"${text.replace(/"/g, '""')}"`
+}
+export const csvLine = (cells: unknown[]) => cells.map(csvCell).join(',')

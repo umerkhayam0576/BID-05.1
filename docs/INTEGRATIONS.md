@@ -76,6 +76,11 @@ Needs a **Date**, an **Amount** (negative means money out) or **Debit** and **Cr
 | Money out with no payment request | Expense without a request | Needs a written reason and enough money in the account; recorded and **flagged "no approval on record"** so partners can see it |
 | Test or duplicate lines | Ignore | Needs a reason; final |
 
+### Suggestions and the accountant's export
+
+- **Suggestions** (a hint, never an action): a waiting payment in is matched to the unpaid invoice whose number equals its reference, otherwise to the only unpaid invoice for exactly that amount and currency; a waiting payment out is matched to the approved or paid payment request for exactly that amount (the payee must agree when several share an amount) that is not already explaining another payment. When it would be a guess, nothing is suggested. Finance still checks and records it.
+- **Export CSV** (the screen's "Export CSV", or `GET /api/payment-feeds/export.csv` with the same filters): one row per movement with the date, direction, amount, fee, provider, method, counterparty, reference, provider reference, how it arrived, whether it is in the books, the invoice or payment request behind it, the approval status, who handled it and when, their note, and the evidence fingerprint. Opens in Excel (UTF-8 with a byte-order mark); a cell that would be read as a spreadsheet formula (beginning with = + - or @) is made plain text. Limited to 20,000 rows per file; every export is written to the audit trail.
+
 ### Not built
 
-Live bank, Wise, Mercury, PayPal and Payoneer connections; reading Stripe/Airwallex refunds, disputes and payouts; automatic matching suggestions; part payments of invoices; currency conversion; comparing the provider's balance with the company account automatically; sending or approving payments at a provider.
+Live bank, Wise, Mercury, PayPal and Payoneer connections; reading Stripe/Airwallex refunds, disputes and payouts; part payments of invoices; currency conversion; comparing the provider's balance with the company account automatically; sending or approving payments at a provider.

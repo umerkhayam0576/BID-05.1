@@ -13,7 +13,7 @@ import { auditLogs, entityOwnerships, financeAccounts, financeInvoices, journalE
 import { PROVIDERS, PROVIDER_INFO, WEBHOOK_PROVIDERS, FeedError, adapterFor, genericMovement } from './adapters'
 import type { Provider } from './adapters'
 import { parseStatement } from './statementImport'
-import { POST_ACTIONS, ingestMovements, postMovement, summaryFor } from './service'
+import { POST_ACTIONS, csvLine, ingestMovements, postMovement, suggestMatches, summaryFor } from './service'
 import type { ConnectionRow, PostAction } from './service'
 
 /**
@@ -205,26 +205,31 @@ paymentFeedRoutes.post('/movements', async (req, res) => {
 
 /* ------------------------------------------------------------------ history */
 
-paymentFeedRoutes.get('/movements', async (req, res) => {
-  try {
-    const { workspaceId, ctx } = await context(req)
-    await assertCanViewMoney(workspaceId, ctx)
-    const q = req.query
-    const where = [eq(paymentMovements.workspaceId, workspaceId)]
+function movementFilters(workspaceId: string, q: Request['query']) {
+  const where = [eq(paymentMovements.workspaceId, workspaceId)]
     if (typeof q.state === 'string' && ['unmatched', 'matched', 'ignored'].includes(q.state)) where.push(eq(paymentMovements.matchState, q.state))
     if (typeof q.direction === 'string' && ['in', 'out'].includes(q.direction)) where.push(eq(paymentMovements.direction, q.direction))
     if (typeof q.provider === 'string' && (PROVIDERS as readonly string[]).includes(q.provider)) where.push(eq(paymentMovements.provider, q.provider))
     if (typeof q.connectionId === 'string' && UUID.test(q.connectionId)) where.push(eq(paymentMovements.connectionId, q.connectionId))
     if (typeof q.from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(q.from)) where.push(gte(paymentMovements.occurredAt, new Date(`${q.from}T00:00:00Z`)))
     if (typeof q.to === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(q.to)) where.push(lte(paymentMovements.occurredAt, new Date(`${q.to}T23:59:59Z`)))
-    const limit = Math.min(Math.max(Number(q.limit) || 50, 1), 200)
-    const offset = Math.max(Number(q.offset) || 0, 0)
+  return where
+}
+
+paymentFeedRoutes.get('/movements', async (req, res) => {
+  try {
+    const { workspaceId, ctx } = await context(req)
+    await assertCanViewMoney(workspaceId, ctx)
+    const where = movementFilters(workspaceId, req.query)
+    const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 200)
+    const offset = Math.max(Number(req.query.offset) || 0, 0)
     const rows = await db.select({ m: paymentMovements, label: paymentConnections.label }).from(paymentMovements)
       .innerJoin(paymentConnections, eq(paymentConnections.id, paymentMovements.connectionId)).where(and(...where)).orderBy(desc(paymentMovements.occurredAt), desc(paymentMovements.createdAt)).limit(limit).offset(offset) as Array<{ m: typeof paymentMovements.$inferSelect; label: string }>
     const invoiceIds = rows.map((r) => r.m.invoiceId).filter((v): v is string => Boolean(v))
     const requestIds = rows.map((r) => r.m.paymentRequestId).filter((v): v is string => Boolean(v))
     const invoices = invoiceIds.length ? await db.select({ id: financeInvoices.id, number: financeInvoices.invoiceNumber }).from(financeInvoices).where(inArray(financeInvoices.id, invoiceIds)) : []
     const requests = requestIds.length ? await db.select({ id: paymentRequests.id, payee: paymentRequests.payeeName, status: paymentRequests.status }).from(paymentRequests).where(inArray(paymentRequests.id, requestIds)) : []
+    const suggestions = await suggestMatches(workspaceId, rows.map((r) => r.m))
     return res.json({
       canHandle: ctx.permissions.includes('finance.manage'), limit, offset,
       movements: rows.map(({ m, label }) => ({
@@ -232,10 +237,43 @@ paymentFeedRoutes.get('/movements', async (req, res) => {
         method: m.method, counterpartyName: m.counterpartyName, reference: m.reference, description: m.description, occurredAt: m.occurredAt, source: m.source, matchState: m.matchState, handledAt: m.handledAt,
         invoiceNumber: invoices.find((i: { id: string }) => i.id === m.invoiceId)?.number ?? null,
         paymentRequest: requests.find((r: { id: string }) => r.id === m.paymentRequestId) ?? null,
+        suggestion: suggestions.get(m.id) ?? null,
         approval: m.direction === 'in' ? null : m.paymentRequestId ? 'approved_request' : m.matchState === 'ignored' ? 'ignored' : m.matchState === 'matched' ? 'none_on_record' : 'pending_review',
       })),
     })
   } catch (error) { return fail(res, error, 'Could not load the payment history') }
+})
+
+// The money history as a spreadsheet for the accountant. Same visibility rule as the screen; every export is itself audited.
+paymentFeedRoutes.get('/export.csv', async (req, res) => {
+  try {
+    const { workspaceId, ctx } = await context(req)
+    await assertCanViewMoney(workspaceId, ctx)
+    const rows = await db.select({ m: paymentMovements, label: paymentConnections.label }).from(paymentMovements).innerJoin(paymentConnections, eq(paymentConnections.id, paymentMovements.connectionId))
+      .where(and(...movementFilters(workspaceId, req.query))).orderBy(asc(paymentMovements.occurredAt), asc(paymentMovements.createdAt)).limit(20001) as Array<{ m: typeof paymentMovements.$inferSelect; label: string }>
+    if (rows.length > 20000) throw new FeedError(413, 'More than 20,000 movements match. Narrow the dates and try again')
+    const invoiceIds = rows.map((r) => r.m.invoiceId).filter((v): v is string => Boolean(v))
+    const requestIds = rows.map((r) => r.m.paymentRequestId).filter((v): v is string => Boolean(v))
+    const handlerIds = Array.from(new Set(rows.map((r) => r.m.handledByUserId).filter((v): v is string => Boolean(v))))
+    const invoices = invoiceIds.length ? await db.select({ id: financeInvoices.id, number: financeInvoices.invoiceNumber }).from(financeInvoices).where(inArray(financeInvoices.id, invoiceIds)) : []
+    const requests = requestIds.length ? await db.select({ id: paymentRequests.id, payee: paymentRequests.payeeName }).from(paymentRequests).where(inArray(paymentRequests.id, requestIds)) : []
+    const people = handlerIds.length ? await db.select({ id: users.id, name: users.displayName }).from(users).where(inArray(users.id, handlerIds)) : []
+    const header = ['Date (UTC)', 'Direction', 'Amount', 'Currency', 'Provider fee', 'Status', 'Provider', 'Connection', 'Method', 'Counterparty', 'Reference', 'Description', 'Provider reference', 'How it arrived', 'In the books', 'Invoice', 'Payment request payee', 'Approval', 'Handled by', 'Handled at (UTC)', 'Handling note', 'Evidence fingerprint']
+    const lines = [csvLine(header)]
+    for (const { m, label } of rows) {
+      const approval = m.direction === 'in' ? '' : m.paymentRequestId ? 'approved payment request' : m.matchState === 'ignored' ? 'ignored' : m.matchState === 'matched' ? 'no approval on record' : 'waiting for finance'
+      lines.push(csvLine([
+        m.occurredAt.toISOString(), m.direction === 'in' ? 'in' : 'out', m.amount, m.currency, m.feeAmount, m.status, PROVIDER_INFO[m.provider as Provider]?.name ?? m.provider, label, m.method, m.counterpartyName, m.reference, m.description, m.externalId,
+        m.source, m.matchState === 'matched' ? 'recorded' : m.matchState === 'ignored' ? 'ignored' : 'waiting', invoices.find((i: { id: string }) => i.id === m.invoiceId)?.number, requests.find((r: { id: string }) => r.id === m.paymentRequestId)?.payee,
+        approval, people.find((p: { id: string }) => String(p.id) === m.handledByUserId)?.name, m.handledAt?.toISOString(), m.handlingNote, m.rawHash,
+      ]))
+    }
+    await recordAudit(req, { workspaceId, action: 'payment_feed.exported', entityType: 'payment_connection', entityId: undefined, after: { rows: rows.length, filters: { state: req.query.state ?? null, direction: req.query.direction ?? null, from: req.query.from ?? null, to: req.query.to ?? null } } })
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8')
+    res.setHeader('Content-Disposition', `attachment; filename="payment-history-${new Date().toISOString().slice(0, 10)}.csv"`)
+    res.setHeader('Cache-Control', 'private, no-store')
+    return res.send(`\uFEFF${lines.join('\r\n')}\r\n`)
+  } catch (error) { return fail(res, error, 'Could not export the payment history') }
 })
 
 paymentFeedRoutes.get('/summary', async (req, res) => {
