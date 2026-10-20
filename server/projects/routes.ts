@@ -5,6 +5,7 @@ import { pipeline } from 'node:stream/promises'
 import { db } from '../db'
 import { assertPermission, resolveAuthorizationContext, type AuthorizationContext } from '../auth/authorization'
 import { recordAudit } from '../audit/auditLog'
+import { applyTemplate, CatalogError } from '../services/catalog'
 import { assertReadyForReview, assertReadyToApprove, parseDefects, qualitySettings, recordDefects, recordDelivery, recordDeliveryEvent, currentDelivery } from '../quality/gates'
 import { notifyUsers } from '../communications/routes'
 import {
@@ -367,6 +368,26 @@ projectRoutes.delete('/:projectId/access/:userId', async (req, res) => {
 })
 
 /* ------------------------------------------------------------------ tasks */
+
+// Copies a project template's tasks and deliverables into this project, due dates counted from the start date. Project managers only.
+projectRoutes.post('/:projectId/apply-template', async (req, res) => {
+  try {
+    const { workspaceId, ctx, isClient, canManage } = await context(req)
+    const view = await loadProject(workspaceId, idParam(req.params.projectId, 'Project not found'), ctx, isClient, canManage)
+    if (!view.isManager) throw new HttpError(403, 'Permission denied: only a project manager can apply a template')
+    assertPermission(ctx, 'services.view')
+    const templateId = optionalUuid(req.body?.templateId)
+    if (!templateId) throw new HttpError(400, 'Choose a template')
+    const startDate = req.body?.startDate ? validDate(req.body.startDate) : (view.project.startDate ?? new Date().toISOString().slice(0, 10))
+    if (!startDate) throw new HttpError(400, 'startDate must be a valid YYYY-MM-DD date')
+    const result = await applyTemplate({ workspaceId, projectId: view.project.id, templateId, startDate, createdByUserId: ctx.userId, allowRepeat: req.body?.allowRepeat === true })
+    await recordAudit(req, { workspaceId, action: 'project.template_applied', entityType: 'project', entityId: view.project.id, after: { template: result.templateName, tasks: result.tasks, deliverables: result.deliverables, startDate } })
+    return res.status(201).json(result)
+  } catch (error) {
+    if (error instanceof CatalogError) return res.status(error.status).json({ error: error.message })
+    return fail(res, error, 'Failed to apply the template')
+  }
+})
 
 projectRoutes.post('/:projectId/tasks', async (req, res) => {
   try {

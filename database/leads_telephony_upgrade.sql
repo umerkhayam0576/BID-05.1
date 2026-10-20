@@ -993,4 +993,62 @@ ALTER TABLE "app_hr_advances" DROP CONSTRAINT IF EXISTS "app_hr_advances_repaid_
 ALTER TABLE "app_hr_advances" ADD CONSTRAINT "app_hr_advances_status_check" CHECK ("app_hr_advances"."status" in ('pending_approval', 'approved', 'disbursed', 'repaid', 'written_off', 'rejected', 'cancelled', 'needs_revision'));
 ALTER TABLE "app_hr_advances" ADD CONSTRAINT "app_hr_advances_repaid_check" CHECK ("app_hr_advances"."repaid_amount" >= 0 AND "app_hr_advances"."written_off_amount" >= 0 AND "app_hr_advances"."repaid_amount" + "app_hr_advances"."written_off_amount" <= "app_hr_advances"."amount");
 
+-- Service catalog, categories and project templates (2026-10-20).
+CREATE TABLE IF NOT EXISTS "app_service_categories" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"name" text NOT NULL,
+	"sort_order" integer DEFAULT 0 NOT NULL,
+	"status" text DEFAULT 'active' NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_service_categories_status_check" CHECK ("app_service_categories"."status" in ('active', 'archived'))
+);
+
+CREATE TABLE IF NOT EXISTS "app_services" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"category_id" uuid,
+	"name" text NOT NULL,
+	"description" text,
+	"pricing_unit" text DEFAULT 'fixed' NOT NULL,
+	"default_price" numeric(14, 2),
+	"currency" text,
+	"default_duration_days" integer,
+	"status" text DEFAULT 'active' NOT NULL,
+	"created_by_user_id" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_services_status_check" CHECK ("app_services"."status" in ('active', 'archived')),
+	CONSTRAINT "app_services_unit_check" CHECK ("app_services"."pricing_unit" in ('fixed', 'hour', 'day', 'item', 'unit')),
+	CONSTRAINT "app_services_price_check" CHECK (("app_services"."default_price" is null and "app_services"."currency" is null) or ("app_services"."default_price" >= 0 and "app_services"."currency" ~ '^[A-Z]{3}$')),
+	CONSTRAINT "app_services_duration_check" CHECK ("app_services"."default_duration_days" is null or "app_services"."default_duration_days" between 1 and 3650)
+);
+
+CREATE TABLE IF NOT EXISTS "app_project_templates" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"service_id" uuid,
+	"name" text NOT NULL,
+	"description" text,
+	"tasks" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"deliverables" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"status" text DEFAULT 'active' NOT NULL,
+	"created_by_user_id" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_project_templates_status_check" CHECK ("app_project_templates"."status" in ('active', 'archived'))
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS "app_project_templates_name_unique" ON "app_project_templates" USING btree ("workspace_id",lower("name"));
+CREATE UNIQUE INDEX IF NOT EXISTS "app_service_categories_name_unique" ON "app_service_categories" USING btree ("workspace_id",lower("name"));
+CREATE UNIQUE INDEX IF NOT EXISTS "app_services_name_unique" ON "app_services" USING btree ("workspace_id",lower("name"));
+CREATE INDEX IF NOT EXISTS "app_services_category_idx" ON "app_services" USING btree ("workspace_id","category_id");
+DO $$ BEGIN
+  ALTER TABLE "app_project_templates" ADD CONSTRAINT "app_project_templates_service_fk" FOREIGN KEY ("service_id") REFERENCES "public"."app_services"("id") ON DELETE set null ON UPDATE no action;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN
+  ALTER TABLE "app_services" ADD CONSTRAINT "app_services_category_fk" FOREIGN KEY ("category_id") REFERENCES "public"."app_service_categories"("id") ON DELETE set null ON UPDATE no action;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
 COMMIT;

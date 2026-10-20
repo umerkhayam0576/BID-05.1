@@ -347,6 +347,62 @@ export const hrOffboardings = pgTable('app_hr_offboardings', {
   treatmentCheck: check('app_hr_offboardings_treatment_check', sql`${table.advanceTreatment} in ('none', 'settle_in_final_pay', 'write_off')`),
 }))
 
+// Service catalog: what the company sells, grouped by category the company defines, and reusable project templates (a list of tasks and
+// deliverables with day offsets). Applying a template COPIES its items into a project, so editing a template later never changes work
+// that was already created. Prices here are internal defaults and are never shown to clients.
+export const serviceCategories = pgTable('app_service_categories', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  name: text('name').notNull(),
+  sortOrder: integer('sort_order').default(0).notNull(),
+  status: text('status').default('active').notNull(),
+  ...timestamps,
+}, (table) => ({
+  nameUnique: uniqueIndex('app_service_categories_name_unique').on(table.workspaceId, sql`lower(${table.name})`),
+  statusCheck: check('app_service_categories_status_check', sql`${table.status} in ('active', 'archived')`),
+}))
+
+export const services = pgTable('app_services', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  categoryId: uuid('category_id'),
+  name: text('name').notNull(),
+  description: text('description'),
+  pricingUnit: text('pricing_unit').default('fixed').notNull(),
+  defaultPrice: numeric('default_price', { precision: 14, scale: 2 }),
+  currency: text('currency'),
+  defaultDurationDays: integer('default_duration_days'),
+  status: text('status').default('active').notNull(),
+  createdByUserId: text('created_by_user_id').notNull(),
+  ...timestamps,
+}, (table) => ({
+  nameUnique: uniqueIndex('app_services_name_unique').on(table.workspaceId, sql`lower(${table.name})`),
+  categoryIndex: index('app_services_category_idx').on(table.workspaceId, table.categoryId),
+  categoryForeignKey: foreignKey({ name: 'app_services_category_fk', columns: [table.categoryId], foreignColumns: [serviceCategories.id] }).onDelete('set null'),
+  statusCheck: check('app_services_status_check', sql`${table.status} in ('active', 'archived')`),
+  unitCheck: check('app_services_unit_check', sql`${table.pricingUnit} in ('fixed', 'hour', 'day', 'item', 'unit')`),
+  priceCheck: check('app_services_price_check', sql`(${table.defaultPrice} is null and ${table.currency} is null) or (${table.defaultPrice} >= 0 and ${table.currency} ~ '^[A-Z]{3}$')`),
+  durationCheck: check('app_services_duration_check', sql`${table.defaultDurationDays} is null or ${table.defaultDurationDays} between 1 and 3650`),
+}))
+
+export const projectTemplates = pgTable('app_project_templates', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  serviceId: uuid('service_id'),
+  name: text('name').notNull(),
+  description: text('description'),
+  // [{ title, description?, offsetDays, estimatedHours?, priority? }] and [{ title, description?, offsetDays }]; checked when saved.
+  tasks: jsonb('tasks').default([]).notNull(),
+  deliverables: jsonb('deliverables').default([]).notNull(),
+  status: text('status').default('active').notNull(),
+  createdByUserId: text('created_by_user_id').notNull(),
+  ...timestamps,
+}, (table) => ({
+  nameUnique: uniqueIndex('app_project_templates_name_unique').on(table.workspaceId, sql`lower(${table.name})`),
+  serviceForeignKey: foreignKey({ name: 'app_project_templates_service_fk', columns: [table.serviceId], foreignColumns: [services.id] }).onDelete('set null'),
+  statusCheck: check('app_project_templates_status_check', sql`${table.status} in ('active', 'archived')`),
+}))
+
 export const projects = pgTable('app_projects', {
   id: uuid('id').defaultRandom().primaryKey(),
   workspaceId: uuid('workspace_id').notNull(),
@@ -2309,6 +2365,9 @@ export const appSchema = {
   hrAdvances,
   hrPayrollDeductions,
   hrOffboardings,
+  serviceCategories,
+  services,
+  projectTemplates,
   auditLogs,
   financeAccounts,
   financeTransactions,

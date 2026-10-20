@@ -1674,6 +1674,21 @@ CREATE TABLE "app_project_tasks" (
 	CONSTRAINT "app_project_tasks_reviewer_check" CHECK ("app_project_tasks"."reviewer_user_id" IS NULL OR "app_project_tasks"."assignee_user_id" IS NULL OR "app_project_tasks"."reviewer_user_id" <> "app_project_tasks"."assignee_user_id")
 );
 
+CREATE TABLE "app_project_templates" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"service_id" uuid,
+	"name" text NOT NULL,
+	"description" text,
+	"tasks" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"deliverables" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"status" text DEFAULT 'active' NOT NULL,
+	"created_by_user_id" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_project_templates_status_check" CHECK ("app_project_templates"."status" in ('active', 'archived'))
+);
+
 CREATE TABLE "app_projects" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"workspace_id" uuid NOT NULL,
@@ -1888,6 +1903,37 @@ CREATE TABLE "app_security_events" (
 	"status" integer NOT NULL,
 	"ip" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "app_service_categories" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"name" text NOT NULL,
+	"sort_order" integer DEFAULT 0 NOT NULL,
+	"status" text DEFAULT 'active' NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_service_categories_status_check" CHECK ("app_service_categories"."status" in ('active', 'archived'))
+);
+
+CREATE TABLE "app_services" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"category_id" uuid,
+	"name" text NOT NULL,
+	"description" text,
+	"pricing_unit" text DEFAULT 'fixed' NOT NULL,
+	"default_price" numeric(14, 2),
+	"currency" text,
+	"default_duration_days" integer,
+	"status" text DEFAULT 'active' NOT NULL,
+	"created_by_user_id" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_services_status_check" CHECK ("app_services"."status" in ('active', 'archived')),
+	CONSTRAINT "app_services_unit_check" CHECK ("app_services"."pricing_unit" in ('fixed', 'hour', 'day', 'item', 'unit')),
+	CONSTRAINT "app_services_price_check" CHECK (("app_services"."default_price" is null and "app_services"."currency" is null) or ("app_services"."default_price" >= 0 and "app_services"."currency" ~ '^[A-Z]{3}$')),
+	CONSTRAINT "app_services_duration_check" CHECK ("app_services"."default_duration_days" is null or "app_services"."default_duration_days" between 1 and 3650)
 );
 
 CREATE TABLE "app_support_access_grants" (
@@ -2113,7 +2159,9 @@ ALTER TABLE "app_hr_payroll_items" ADD CONSTRAINT "app_hr_payroll_items_workspac
 ALTER TABLE "app_project_deliverables" ADD CONSTRAINT "app_project_deliverables_project_fk" FOREIGN KEY ("project_id") REFERENCES "public"."app_projects"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "app_project_messages" ADD CONSTRAINT "app_project_messages_project_fk" FOREIGN KEY ("project_id") REFERENCES "public"."app_projects"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "app_project_tasks" ADD CONSTRAINT "app_project_tasks_project_fk" FOREIGN KEY ("project_id") REFERENCES "public"."app_projects"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "app_project_templates" ADD CONSTRAINT "app_project_templates_service_fk" FOREIGN KEY ("service_id") REFERENCES "public"."app_services"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "app_reminder_targets" ADD CONSTRAINT "app_reminder_targets_reminder_fk" FOREIGN KEY ("reminder_id") REFERENCES "public"."app_reminders"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "app_services" ADD CONSTRAINT "app_services_category_fk" FOREIGN KEY ("category_id") REFERENCES "public"."app_service_categories"("id") ON DELETE set null ON UPDATE no action;
 CREATE INDEX "app_approval_absences_user_idx" ON "app_approval_absences" USING btree ("workspace_id","user_id","ends_at");
 CREATE INDEX "app_approval_decisions_request_idx" ON "app_approval_decisions" USING btree ("workspace_id","request_id");
 CREATE INDEX "app_approval_delegations_delegator_idx" ON "app_approval_delegations" USING btree ("workspace_id","delegator_user_id","status");
@@ -2162,6 +2210,7 @@ CREATE INDEX "app_project_events_project_idx" ON "app_project_events" USING btre
 CREATE INDEX "app_project_messages_project_time_idx" ON "app_project_messages" USING btree ("project_id","created_at");
 CREATE INDEX "app_project_tasks_project_idx" ON "app_project_tasks" USING btree ("workspace_id","project_id");
 CREATE INDEX "app_project_tasks_assignee_idx" ON "app_project_tasks" USING btree ("workspace_id","assignee_user_id");
+CREATE UNIQUE INDEX "app_project_templates_name_unique" ON "app_project_templates" USING btree ("workspace_id",lower("name"));
 CREATE INDEX "app_reminder_targets_workspace_user_idx" ON "app_reminder_targets" USING btree ("workspace_id","user_id");
 CREATE INDEX "app_sales_lead_ownership_events_lead_idx" ON "app_sales_lead_ownership_events" USING btree ("workspace_id","lead_id","created_at");
 CREATE INDEX "app_sales_leads_email_idx" ON "app_sales_leads" USING btree ("workspace_id","email");
@@ -2170,6 +2219,9 @@ CREATE INDEX "app_sales_quote_items_quote_idx" ON "app_sales_quote_items" USING 
 CREATE INDEX "app_security_alerts_workspace_status_idx" ON "app_security_alerts" USING btree ("workspace_id","status");
 CREATE INDEX "app_security_events_user_idx" ON "app_security_events" USING btree ("user_id","created_at");
 CREATE INDEX "app_security_events_workspace_idx" ON "app_security_events" USING btree ("workspace_attempted","created_at");
+CREATE UNIQUE INDEX "app_service_categories_name_unique" ON "app_service_categories" USING btree ("workspace_id",lower("name"));
+CREATE UNIQUE INDEX "app_services_name_unique" ON "app_services" USING btree ("workspace_id",lower("name"));
+CREATE INDEX "app_services_category_idx" ON "app_services" USING btree ("workspace_id","category_id");
 CREATE INDEX "app_support_access_grants_workspace_idx" ON "app_support_access_grants" USING btree ("workspace_id","status");
 CREATE INDEX "app_telephony_calls_lead_idx" ON "app_telephony_calls" USING btree ("workspace_id","lead_id","created_at");
 CREATE INDEX "app_telephony_calls_owner_idx" ON "app_telephony_calls" USING btree ("workspace_id","owner_user_id","created_at");
