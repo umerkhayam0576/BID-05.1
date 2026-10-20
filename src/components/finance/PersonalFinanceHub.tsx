@@ -105,6 +105,8 @@ export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
   });
 
   const [isAddCompanyOpen, setIsAddCompanyOpen] = useState(false);
+  // The company just registered. It opens when the registration dialog closes, so the setup and invite steps are not cut short.
+  const [pendingEntityId, setPendingEntityId] = useState<string | null>(null);
   const [isRecordCapitalOpen, setIsRecordCapitalOpen] = useState(false);
   const [isReviewGovOpen, setIsReviewGovOpen] = useState(false);
   const [selectedGovRequest, setSelectedGovRequest] = useState<GovernanceChangeRequest | null>(null);
@@ -136,6 +138,7 @@ export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
           name: string;
           legalStructure?: string;
           industryType?: string;
+          industryLabel?: string | null;
           ownershipPercent?: string | number;
           profitSharePercent?: string | number;
           membershipRole?: string;
@@ -165,7 +168,7 @@ export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
               id: existing?.id || 'workspace-' + entity.id,
               workspaceId: entity.id,
               name: entity.name,
-              industry: {
+              industry: entity.industryLabel?.trim() || {
                 services: 'Services',
                 construction_management: 'Construction Management',
                 agriculture: 'Agriculture',
@@ -258,7 +261,8 @@ export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
 
     const newCompany: CompanyEntity = {
       ...newCompanyData,
-      id: `comp-${Date.now()}`,
+      // Keep the id given by the registration (it matches the company's workspace), so the next sync with the server finds it instead of adding a copy.
+      id: (newCompanyData as Partial<CompanyEntity>).id || `comp-${Date.now()}`,
       equityPositionValue: equityValue,
       attributedProfit: attrProfit,
     };
@@ -272,7 +276,7 @@ export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
       profitAttributed: prev.profitAttributed + attrProfit,
       distributionsReceived: prev.distributionsReceived + newCompanyData.distributionsReceived,
     }));
-    setActiveEntityId(newCompany.id);
+    setPendingEntityId(newCompany.id);
   };
 
   const handleDeleteCompany = (id: string) => {
@@ -521,7 +525,13 @@ export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
 
       <AddCompanyModal
         isOpen={isAddCompanyOpen}
-        onClose={() => setIsAddCompanyOpen(false)}
+        onClose={() => {
+          setIsAddCompanyOpen(false);
+          if (pendingEntityId) {
+            setActiveEntityId(pendingEntityId);
+            setPendingEntityId(null);
+          }
+        }}
         onAddCompany={handleAddCompany}
       />
 

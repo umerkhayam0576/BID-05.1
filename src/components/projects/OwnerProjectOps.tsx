@@ -15,7 +15,8 @@ interface Workload {
   definitions: Record<string, string>
 }
 interface TimeEntry { id: string; userId: string; projectName: string | null; elapsedSeconds: number; startedAt: string; note: string | null; approvalStatus: string }
-interface Settings { startRule: string; depositPercent: string | null; workingDays: number[]; holidays: string[]; timezone: string; canConfigure: boolean }
+interface FileTypePreset { id: string; label: string; extensions: string[] }
+interface Settings { startRule: string; depositPercent: string | null; workingDays: number[]; holidays: string[]; timezone: string; canConfigure: boolean; allowedFileExtensions: string[] | null; defaultFileExtensions: string[]; blockedFileExtensions: string[]; fileTypePresets: FileTypePreset[] }
 
 async function timeApi<T>(workspaceId: string, path: string, method = 'GET', body?: Record<string, unknown>): Promise<T> {
   const query = method === 'GET' ? `${path.includes('?') ? '&' : '?'}workspaceId=${encodeURIComponent(workspaceId)}` : ''
@@ -224,10 +225,12 @@ function RulesTab({ workspaceId }: { workspaceId: string }) {
   const [form, setForm] = useState({ startRule: 'none', depositPercent: '', workingDays: [1, 2, 3, 4, 5], holidays: '', timezone: 'UTC' })
   const [staff, setStaff] = useState<Array<{ userId: string; name: string }>>([])
   const [skillForm, setSkillForm] = useState({ userId: '', skills: '', capacity: '40' })
+  const [fileTypes, setFileTypes] = useState('')
   const load = useCallback(async () => {
     const s = await projectsApi<Settings>(workspaceId, '/settings')
     setSettings(s)
     setForm({ startRule: s.startRule, depositPercent: s.depositPercent ?? '', workingDays: s.workingDays, holidays: s.holidays.join('\n'), timezone: s.timezone })
+    setFileTypes((s.allowedFileExtensions ?? s.defaultFileExtensions).join(' '))
     setStaff((await projectsApi<{ staff: Array<{ userId: string; name: string }> }>(workspaceId, '/people').catch(() => ({ staff: [] }))).staff)
   }, [workspaceId])
   const { run, banners } = useAction(load)
@@ -239,6 +242,15 @@ function RulesTab({ workspaceId }: { workspaceId: string }) {
       return 'Saved. The start rule applies to projects started from now on.'
     })
   }
+  // File types are saved on their own; the rest of the settings are sent back unchanged.
+  const saveFileTypes = (event: FormEvent<HTMLFormElement>, list: string[] | null) => {
+    event.preventDefault()
+    void run(async () => {
+      await projectsApi(workspaceId, '/settings', { method: 'PUT', body: { startRule: settings!.startRule, depositPercent: settings!.depositPercent ?? undefined, workingDays: settings!.workingDays, holidays: settings!.holidays, timezone: settings!.timezone, allowedFileExtensions: list } })
+      return list ? 'Saved. Uploads of other file types are now refused for this company.' : 'Back to the standard list of file types.'
+    })
+  }
+  const addPreset = (preset: FileTypePreset) => setFileTypes((current) => Array.from(new Set([...current.split(/[\s,]+/).filter(Boolean), ...preset.extensions])).join(' '))
   const saveSkills = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     void run(async () => { await projectsApi(workspaceId, `/people/${skillForm.userId}/skills`, { method: 'PUT', body: { skills: skillForm.skills.split(',').map((s) => s.trim()).filter(Boolean), weeklyCapacityHours: Number(skillForm.capacity) } }); return 'Skills saved.' })
@@ -257,6 +269,18 @@ function RulesTab({ workspaceId }: { workspaceId: string }) {
         <input aria-label="Time zone" disabled={!settings.canConfigure} placeholder="Time zone, e.g. America/New_York" className={`${field} w-full`} value={form.timezone} onChange={(e) => setForm({ ...form, timezone: e.target.value })} />
         <textarea aria-label="Holidays" disabled={!settings.canConfigure} placeholder="Holidays, one per line or comma separated (YYYY-MM-DD)" className={`${field} h-20 w-full`} value={form.holidays} onChange={(e) => setForm({ ...form, holidays: e.target.value })} />
         {settings.canConfigure ? <button className="rounded-lg bg-[#4edea3] px-4 py-2 text-xs font-bold text-[#07101f]">Save</button> : <p className="text-xs text-[#f0b44d]">You can view these settings; changing them needs the project configuration permission.</p>}
+      </form>
+      <form onSubmit={(event) => saveFileTypes(event, fileTypes.split(/[\s,]+/).filter(Boolean))} className={`${card} space-y-3`} aria-label="Accepted file types">
+        <h3 className="text-sm font-semibold text-white">Accepted file types</h3>
+        <p className="text-[11px] text-[#86948a]">The kinds of file your team and clients can upload with project deliverables. {settings.allowedFileExtensions ? 'This company has chosen its own list.' : 'This company uses the standard list (office documents, images, archives and drawings).'} Choose what suits your business; programs and scripts are never accepted ({settings.blockedFileExtensions.slice(0, 8).join(' ')} and similar).</p>
+        <div className="flex flex-wrap gap-2">{settings.fileTypePresets.map((preset) => <button key={preset.id} type="button" disabled={!settings.canConfigure} onClick={() => addPreset(preset)} className="rounded-full border border-[#2b3851] px-3 py-1 text-[11px] text-white disabled:opacity-50">+ {preset.label}</button>)}</div>
+        <textarea aria-label="Accepted file extensions" disabled={!settings.canConfigure} className={`${field} h-20 w-full font-mono`} value={fileTypes} onChange={(e) => setFileTypes(e.target.value)} placeholder=".pdf .docx .xlsx .png" />
+        {settings.canConfigure ? (
+          <div className="flex gap-2">
+            <button className="rounded-lg bg-[#4edea3] px-4 py-2 text-xs font-bold text-[#07101f]">Save file types</button>
+            {settings.allowedFileExtensions && <button type="button" onClick={(event) => saveFileTypes(event as unknown as FormEvent<HTMLFormElement>, null)} className="rounded-lg border border-[#2b3851] px-3 py-2 text-xs text-white">Use the standard list</button>}
+          </div>
+        ) : <p className="text-xs text-[#f0b44d]">You can view these settings; an administrator changes them.</p>}
       </form>
       <form onSubmit={saveSkills} className={`${card} space-y-3`}>
         <h3 className="text-sm font-semibold text-white">Team skills and capacity</h3>

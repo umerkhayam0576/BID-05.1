@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { CompanyEntity } from '../../types/wealth';
+import { suggestionsFor } from '../../data/starterSuggestions';
 
 type IndustryType =
   | 'services'
@@ -31,7 +32,7 @@ const COUNTRIES = [
   { name: 'France', currency: 'EUR', taxIdLabel: 'SIREN / Tax Identification Number' },
 ];
 
-type CreatedEntity = { workspaceId: string; name: string };
+type CreatedEntity = { workspaceId: string; name: string; currency: string; industryType: IndustryType };
 
 interface AddCompanyModalProps {
   isOpen: boolean;
@@ -46,6 +47,7 @@ export const AddCompanyModal: React.FC<AddCompanyModalProps> = ({
 }) => {
   const [name, setName] = useState('');
   const [industryType, setIndustryType] = useState<IndustryType>('services');
+  const [industryLabel, setIndustryLabel] = useState('');
   const [legalStructure, setLegalStructure] = useState<LegalStructure>('llc');
   const [country, setCountry] = useState('United States');
   const [taxId, setTaxId] = useState('');
@@ -64,6 +66,13 @@ export const AddCompanyModal: React.FC<AddCompanyModalProps> = ({
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [inviteLinkCopied, setInviteLinkCopied] = useState(false);
+  const [deptName, setDeptName] = useState('');
+  const [serviceName, setServiceName] = useState('');
+  const [servicePrice, setServicePrice] = useState('');
+  const [addedDepartments, setAddedDepartments] = useState<string[]>([]);
+  const [addedServices, setAddedServices] = useState<string[]>([]);
+  const [setupBusy, setSetupBusy] = useState(false);
+  const [setupError, setSetupError] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
@@ -96,7 +105,7 @@ export const AddCompanyModal: React.FC<AddCompanyModalProps> = ({
     const newCompany: CompanyEntity = {
       id,
       name: name.trim(),
-      industry: {
+      industry: industryLabel.trim() || {
         services: 'Services',
         construction_management: 'Construction Management',
         agriculture: 'Agriculture',
@@ -142,6 +151,7 @@ export const AddCompanyModal: React.FC<AddCompanyModalProps> = ({
           name: newCompany.name,
           legalStructure,
           industryType,
+          industryLabel: industryLabel.trim() || undefined,
           country,
           taxId: taxId.trim() || undefined,
           ownershipPercent: String(newCompany.legalOwnershipPercent),
@@ -160,10 +170,11 @@ export const AddCompanyModal: React.FC<AddCompanyModalProps> = ({
         id: `workspace-${workspaceId}`,
         workspaceId,
       });
-      setCreatedEntity({ workspaceId, name: entityName });
+      setCreatedEntity({ workspaceId, name: entityName, currency: String(payload.entity.currency || COUNTRIES.find((c) => c.name === country)?.currency || 'USD'), industryType });
       setInviteError(null);
       setName('');
       setIndustryType('services');
+      setIndustryLabel('');
       setLegalStructure('llc');
       setCountry('United States');
       setTaxId('');
@@ -177,6 +188,12 @@ export const AddCompanyModal: React.FC<AddCompanyModalProps> = ({
   const closeModal = () => {
     if (isSaving || isSendingInvite) return;
     setCreatedEntity(null);
+    setAddedDepartments([]);
+    setAddedServices([]);
+    setDeptName('');
+    setServiceName('');
+    setServicePrice('');
+    setSetupError(null);
     setInviteEmail('');
     setInviteLink(null);
     setInviteError(null);
@@ -215,6 +232,51 @@ export const AddCompanyModal: React.FC<AddCompanyModalProps> = ({
     }
   };
 
+  const postJson = async (url: string, body: Record<string, unknown>) => {
+    const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify(body) });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || 'That did not work');
+    return payload;
+  };
+
+  const addDepartment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const value = deptName.trim();
+    if (!createdEntity || !value || setupBusy) return;
+    setSetupBusy(true);
+    setSetupError(null);
+    try {
+      await postJson('/api/workspace/departments', { workspaceId: createdEntity.workspaceId, name: value });
+      setAddedDepartments((list) => [...list, value]);
+      setDeptName('');
+    } catch (error) {
+      setSetupError(error instanceof Error ? error.message : 'Unable to add the department');
+    } finally {
+      setSetupBusy(false);
+    }
+  };
+
+  const addService = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const value = serviceName.trim();
+    if (!createdEntity || !value || setupBusy) return;
+    setSetupBusy(true);
+    setSetupError(null);
+    try {
+      await postJson('/api/services', {
+        workspaceId: createdEntity.workspaceId, name: value, pricingUnit: 'fixed',
+        ...(servicePrice.trim() ? { defaultPrice: servicePrice.trim(), currency: createdEntity.currency } : {}),
+      });
+      setAddedServices((list) => [...list, value]);
+      setServiceName('');
+      setServicePrice('');
+    } catch (error) {
+      setSetupError(error instanceof Error ? error.message : 'Unable to add the service');
+    } finally {
+      setSetupBusy(false);
+    }
+  };
+
   const icons = [
     { label: 'Corporate', value: 'corporate_fare' },
     { label: 'Domain', value: 'domain' },
@@ -236,7 +298,41 @@ export const AddCompanyModal: React.FC<AddCompanyModalProps> = ({
             <p className="mt-1 text-sm text-[#a3a3a3]">{createdEntity.name} is connected to your workspace.</p>
           </div>
           <div className="p-6 space-y-5">
-            <div>
+            <section aria-label="Set up your company" className="space-y-4">
+              <div>
+                <h3 className="text-sm font-bold text-white">Set up your company</h3>
+                <p className="text-xs text-[#737373] mt-1">Nothing is preset: add the departments and services your company really has. The ideas below are only suggestions. You can add, change or archive all of this later in Settings.</p>
+              </div>
+              {setupError && <p role="alert" className="text-sm text-red-400">{setupError}</p>}
+              <form onSubmit={addDepartment} className="space-y-2">
+                <label htmlFor="setup-department" className="block text-[10px] font-bold uppercase tracking-wider text-[#737373]">Departments</label>
+                <div className="flex gap-2">
+                  <input id="setup-department" aria-label="Department name" value={deptName} onChange={(event) => setDeptName(event.target.value)} placeholder="Name a department" className="min-w-0 flex-1 bg-[#0b1326] border border-[#2d3449] rounded px-3 py-2 text-sm text-white" />
+                  <button type="submit" disabled={setupBusy || !deptName.trim()} className="rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 px-4 text-sm font-semibold text-white">Add department</button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {suggestionsFor(createdEntity.industryType).departments.filter((d) => !addedDepartments.includes(d)).map((d) => (
+                    <button key={d} type="button" onClick={() => setDeptName(d)} className="rounded-full border border-[#2d3449] px-2.5 py-1 text-[11px] text-[#bbcabf] hover:text-white">{d}</button>
+                  ))}
+                </div>
+                {addedDepartments.length > 0 && <p className="text-xs text-emerald-300">Added: {addedDepartments.join(', ')}</p>}
+              </form>
+              <form onSubmit={addService} className="space-y-2">
+                <label htmlFor="setup-service" className="block text-[10px] font-bold uppercase tracking-wider text-[#737373]">Services you offer</label>
+                <div className="flex flex-wrap gap-2">
+                  <input id="setup-service" aria-label="Service name" value={serviceName} onChange={(event) => setServiceName(event.target.value)} placeholder="Name a service" className="min-w-0 flex-1 bg-[#0b1326] border border-[#2d3449] rounded px-3 py-2 text-sm text-white" />
+                  <input aria-label="Service default price" value={servicePrice} onChange={(event) => setServicePrice(event.target.value)} inputMode="decimal" placeholder={`Price (${createdEntity.currency}, optional)`} className="w-44 bg-[#0b1326] border border-[#2d3449] rounded px-3 py-2 text-sm text-white" />
+                  <button type="submit" disabled={setupBusy || !serviceName.trim()} className="rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 px-4 text-sm font-semibold text-white">Add service</button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {suggestionsFor(createdEntity.industryType).services.filter((d) => !addedServices.includes(d)).map((d) => (
+                    <button key={d} type="button" onClick={() => setServiceName(d)} className="rounded-full border border-[#2d3449] px-2.5 py-1 text-[11px] text-[#bbcabf] hover:text-white">{d}</button>
+                  ))}
+                </div>
+                {addedServices.length > 0 && <p className="text-xs text-emerald-300">Added: {addedServices.join(', ')}</p>}
+              </form>
+            </section>
+            <div className="border-t border-[#222a3d] pt-5">
               <h3 className="text-sm font-bold text-white">Invite a partner (optional)</h3>
               <p className="text-xs text-[#737373] mt-1">Create an invite link to give a partner access to this company.</p>
             </div>
@@ -345,6 +441,7 @@ export const AddCompanyModal: React.FC<AddCompanyModalProps> = ({
                 Industry / Sector
               </label>
               <select
+                aria-label="Industry or sector"
                 value={industryType}
                 onChange={(e) => {
                   const nextIndustry = e.target.value as IndustryType;
@@ -360,6 +457,15 @@ export const AddCompanyModal: React.FC<AddCompanyModalProps> = ({
                 <option value="manufacturing">Manufacturing</option>
                 <option value="other">Other</option>
               </select>
+              <input
+                aria-label="What the company does"
+                value={industryLabel}
+                onChange={(e) => setIndustryLabel(e.target.value)}
+                maxLength={80}
+                required={industryType === 'other'}
+                placeholder={industryType === 'other' ? 'Describe the business (required), e.g. Boat building' : 'In your own words (optional), e.g. Residential estimating'}
+                className="mt-2 w-full bg-[#0b1326] border border-[#2d3449] focus:border-[#4edea3] rounded px-3 py-2 text-sm text-[#dae2fd] outline-none"
+              />
             </div>
 
             <div className="space-y-1">

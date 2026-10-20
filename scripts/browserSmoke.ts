@@ -55,6 +55,15 @@ async function clickElement(page: Page, text: string, selector = 'button, a, [ro
   }, selector, text)
 }
 
+/** Clicks a button that opens a dialog and waits for text that only the dialog shows. */
+async function openModal(page: Page, buttonText: string, expectedText: string) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await clickElement(page, buttonText, 'button')
+    if (await waitForText(page, expectedText, 3000)) return true
+  }
+  return false
+}
+
 /** Opens a company-workspace tab and waits for its content, clicking again if the screen re-rendered under the first click. */
 async function openTab(page: Page, label: string, expectedText: string) {
   for (let attempt = 0; attempt < 6; attempt++) {
@@ -184,6 +193,32 @@ async function main() {
     const ownerPage = await h.newPage(await sessionFor(co.users.owner.id), 'owner')
     await ownerPage.goto(h.baseUrl, { waitUntil: 'networkidle2' })
     check('owner dashboard loads and lists the company', await waitForText(ownerPage, 'Northwind Detailing'))
+
+    // Registering a company in its own words: nothing is preset, and the owner adds their own departments and services straight away.
+    check('register: the hub offers to add a company', await openModal(ownerPage, 'Add Company', 'Connect New Company Entity'))
+    await ownerPage.type('input[placeholder="e.g. Starlight AI Systems LLC"]', 'Harbour Boatworks')
+    await ownerPage.select('select[aria-label="Industry or sector"]', 'other')
+    const labelField = await ownerPage.waitForSelector('input[aria-label="What the company does"]')
+    check('register: "other" asks for a description of the business', (await labelField!.evaluate((el) => (el as HTMLInputElement).required && (el as HTMLInputElement).placeholder.includes('required'))) === true)
+    await ownerPage.type('input[aria-label="What the company does"]', 'Boat building and repair')
+    const registeredOk = await clickElement(ownerPage, 'Connect Entity', 'form button[type="submit"]') && await waitForText(ownerPage, 'Set up your company', 20000)
+    check('register: the owner registers the company', registeredOk, registeredOk ? undefined : ((await ownerPage.$eval('[role="alert"]', (el) => el.textContent).catch(() => 'no alert shown')) ?? '') + ' | modal: ' + ((await bodyText(ownerPage)).replace(/\s+/g, ' ').split('Connect New Company Entity')[1] ?? 'modal closed: ' + (await bodyText(ownerPage)).replace(/\s+/g, ' ').slice(0, 300)).slice(0, 700) + ' | invalid: ' + JSON.stringify(await ownerPage.evaluate(() => Array.from(document.querySelectorAll('form :invalid')).map((e) => (e as HTMLInputElement).getAttribute('aria-label') || (e as HTMLInputElement).placeholder || (e as HTMLInputElement).name || e.tagName))))
+    check('register: nothing is preset, and suggestions are offered only as suggestions', await waitForText(ownerPage, 'Nothing is preset') && await waitForText(ownerPage, 'only suggestions'))
+    await ownerPage.type('input[aria-label="Department name"]', 'Hull fabrication')
+    check('register: the owner adds their own department', await clickElement(ownerPage, 'Add department', 'button') && await waitForText(ownerPage, 'Added: Hull fabrication'))
+    await ownerPage.type('input[aria-label="Service name"]', 'Custom hull build')
+    await ownerPage.type('input[aria-label="Service default price"]', '25000')
+    check('register: the owner adds their own service with a price', await clickElement(ownerPage, 'Add service', 'button') && await waitForText(ownerPage, 'Added: Custom hull build'))
+    const registered = await db.select().from(schema.workspaces).where(eq(schema.workspaces.name, 'Harbour Boatworks'))
+    check('register: the company kept its own description of the business', registered.length === 1 && registered[0].industryType === 'other' && registered[0].industryLabel === 'Boat building and repair')
+    const registeredDepartments = registered.length ? await db.select().from(schema.departments).where(eq(schema.departments.workspaceId, registered[0].id)) : []
+    const registeredServices = registered.length ? await db.select().from(schema.services).where(eq(schema.services.workspaceId, registered[0].id)) : []
+    check('register: it has exactly the departments and services the owner added, and no others', registeredDepartments.length === 1 && registeredDepartments[0].name === 'Hull fabrication' && registeredServices.length === 1 && registeredServices[0].defaultPrice === '25000.00')
+    await clickElement(ownerPage, 'Skip for now', 'button')
+    check('register: the new company opens, described in its own words', await waitForText(ownerPage, 'Harbour Boatworks', 15000) && await waitForText(ownerPage, 'Boat building and repair'))
+    await h.shot(ownerPage, '10a-registered-company')
+    await clickElement(ownerPage, 'Return to Personal Wealth Hub', 'button')
+    await waitForText(ownerPage, 'Northwind Detailing', 15000)
     await ownerPage.waitForFunction(() => /Good (morning|afternoon|evening), /.test(document.body.innerText), { timeout: 8000 }).catch(() => undefined)
     const landing = await bodyText(ownerPage)
     check('owner dashboard greets the signed-in person, not a hard-coded name', /Good (morning|afternoon|evening), Olivia/.test(landing) && !/Good (morning|afternoon|evening), Umer/.test(landing), landing.slice(Math.max(0, landing.indexOf('Good')), Math.max(0, landing.indexOf('Good')) + 50))
