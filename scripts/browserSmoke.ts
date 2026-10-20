@@ -316,6 +316,20 @@ async function main() {
     await receiptInput!.uploadFile(receiptPath)
     check('expenses: owner attaches a receipt and it is listed with its name', await waitForText(ownerPage, 'Receipt attached') && await waitForText(ownerPage, path.basename(receiptPath)))
     rmSync(receiptPath, { force: true })
+    const claimList = await (await fetch(`${h.baseUrl}/api/expenses/claims?workspaceId=${co.id}`, { headers: bearer(co.users.owner) })).json() as { claims: Array<{ approvalRequestId: string; description: string }> }
+    const smokeClaim = claimList.claims.find((c) => c.description === 'Taxi to client site')
+    const approveRes = await fetch(`${h.baseUrl}/api/approvals/requests/${smokeClaim?.approvalRequestId}/decide`, { method: 'POST', headers: { ...bearer(co.users.rep), 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId: co.id, decision: 'approve' }) })
+    check('expenses: the approver approves the claim', approveRes.status === 200, String(approveRes.status))
+    await jobs.drain(new Date(Date.now() + 2000))
+    await clickByText(ownerPage, 'Approvals & Audit')
+    await clickByText(ownerPage, 'Expense Claims')
+    check('expenses: the claim now shows as approved', await waitForText(ownerPage, 'Taxi to client site') && await waitForText(ownerPage, 'approved'))
+    const accountSelect = await ownerPage.waitForSelector('select[aria-label="Reimbursing account"]')
+    const accountValue = await accountSelect!.evaluate((el) => Array.from((el as HTMLSelectElement).options).find((o) => o.value)?.value ?? '')
+    check('expenses: finance can choose a paying account of the claim currency', accountValue !== '')
+    await ownerPage.select('select[aria-label="Reimbursing account"]', accountValue)
+    check('expenses: finance records the reimbursement', await clickByText(ownerPage, 'Record reimbursement', 'button') && await waitForText(ownerPage, 'Reimbursement recorded in the ledger'))
+    check('expenses: the claim is listed as reimbursed', await waitForText(ownerPage, 'reimbursed'))
     await h.shot(ownerPage, '11e-expenses')
 
     // Leave policies and balances
