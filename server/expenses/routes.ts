@@ -4,7 +4,9 @@ import { and, desc, eq, inArray } from 'drizzle-orm'
 import { db } from '../db'
 import { assertPermission, resolveAuthorizationContext } from '../auth/authorization'
 import type { AuthorizationContext } from '../auth/authorization'
-import { financeAccounts, financeExpenses, approvalRequests } from '../db/app-schema'
+import { approvalRequests, expenseReceipts, financeAccounts, financeExpenses } from '../db/app-schema'
+import { recordAudit } from '../audit/auditLog'
+import { FileTooLargeError, InvalidFileError, mediaTypeForFileName, openStoredFile, removeStoredFile, safeFileName, storeFile } from '../projects/fileStorage'
 import { ApprovalError, cancelRequest, runExecution } from '../approvals/engine'
 import { buildApprovalRecord, canReadRecord } from '../approvals/record'
 import { CLAIM_LINKED_TYPE, createExpenseClaim, reimburseClaim } from './service'
@@ -48,7 +50,7 @@ expenseRoutes.get('/meta', async (req, res) => {
     const accounts = canReimburse
       ? await db.select({ id: financeAccounts.id, name: financeAccounts.name, currency: financeAccounts.currency, currentBalance: financeAccounts.currentBalance }).from(financeAccounts).where(and(eq(financeAccounts.workspaceId, workspaceId), eq(financeAccounts.status, 'active')))
       : []
-    return res.json({ canSubmit: ctx.permissions.includes('approvals.request'), canSeeAll: seesAll(ctx), canReimburse, accounts })
+    return res.json({ userId: ctx.userId, canSubmit: ctx.permissions.includes('approvals.request'), canSeeAll: seesAll(ctx), canReimburse, accounts })
   } catch (error) { return fail(res, error, 'Could not load expense settings') }
 })
 
@@ -129,4 +131,107 @@ expenseRoutes.get('/claims/:id/record', async (req, res) => {
     if (!claim || !approval || !(claim.employeeUserId === ctx.userId || seesAll(ctx) || canReadRecord(approval, ctx.userId, ctx.permissions))) throw new ApprovalError(404, 'Not found')
     return res.json({ claim: { id: claim.id, category: claim.category, description: claim.description, amount: claim.amount, currency: claim.currency, expenseDate: claim.expenseDate, status: claim.status }, approval })
   } catch (error) { return fail(res, error, 'Could not load the record') }
+})
+
+/* ------------------------------------------------------------------ receipts */
+
+const RECEIPT_EXTENSIONS = ['.pdf', '.png', '.jpg', '.jpeg']
+const RECEIPT_MAX_BYTES = 10 * 1024 * 1024
+const RECEIPTS_PER_CLAIM = 5
+const OPEN_STATUSES = ['pending_approval', 'needs_revision']
+
+async function loadClaim(req: Request) {
+  const { workspaceId, ctx, actor } = await context(req)
+  const claimId = idParam(req.params.id)
+  const [claim] = await db.select().from(financeExpenses).where(and(eq(financeExpenses.id, claimId), eq(financeExpenses.workspaceId, workspaceId))).limit(1)
+  const approval = claim ? await approvalFor(workspaceId, claimId) : null
+  if (!claim || !approval) throw new ApprovalError(404, 'Not found')
+  return { workspaceId, ctx, actor, claim, approval }
+}
+const publicReceipt = (r: typeof expenseReceipts.$inferSelect) => ({ id: r.id, fileName: r.fileName, mediaType: r.mediaType, fileSizeBytes: r.fileSizeBytes, createdAt: r.createdAt })
+
+// Who may see a claim's receipts: the claimant, finance, and anyone who can read its approval record (the approvers).
+async function canSeeReceipts(workspaceId: string, ctx: AuthorizationContext, claim: typeof financeExpenses.$inferSelect, approvalId: string) {
+  if (claim.employeeUserId === ctx.userId || seesAll(ctx)) return true
+  const record = await buildApprovalRecord(workspaceId, approvalId)
+  return Boolean(record) && canReadRecord(record!, ctx.userId, ctx.permissions)
+}
+
+expenseRoutes.get('/claims/:id/receipts', async (req, res) => {
+  try {
+    const { workspaceId, ctx, claim, approval } = await loadClaim(req)
+    if (!(await canSeeReceipts(workspaceId, ctx, claim, approval.id))) throw new ApprovalError(404, 'Not found')
+    const rows = await db.select().from(expenseReceipts).where(and(eq(expenseReceipts.workspaceId, workspaceId), eq(expenseReceipts.expenseId, claim.id))).orderBy(expenseReceipts.createdAt)
+    return res.json({ receipts: rows.map(publicReceipt) })
+  } catch (error) { return fail(res, error, 'Could not load receipts') }
+})
+
+expenseRoutes.post('/claims/:id/receipts', async (req, res) => {
+  let stored: Awaited<ReturnType<typeof storeFile>> | null = null
+  let committed = false
+  try {
+    const { workspaceId, ctx, claim } = await loadClaim(req)
+    if (claim.employeeUserId !== ctx.userId) throw new ApprovalError(403, 'Permission denied: only the person who made the claim can attach receipts')
+    if (!OPEN_STATUSES.includes(claim.status)) throw new ApprovalError(409, `Receipts cannot be added to a claim that is ${claim.status.replace('_', ' ')}`)
+    if (!req.is('application/octet-stream')) throw new ApprovalError(415, 'Upload the file as application/octet-stream')
+    let fileName: string
+    try { fileName = safeFileName(decodeURIComponent(String(req.header('x-file-name') ?? ''))) } catch (error) {
+      if (error instanceof InvalidFileError || error instanceof URIError) throw new ApprovalError(400, error.message)
+      throw error
+    }
+    if (!RECEIPT_EXTENSIONS.some((ext) => fileName.toLowerCase().endsWith(ext))) throw new ApprovalError(400, 'A receipt must be a PDF or a PNG or JPEG image')
+    const contentLength = req.header('content-length')
+    if (contentLength !== undefined && (!/^\d+$/.test(contentLength) || Number(contentLength) > RECEIPT_MAX_BYTES)) throw new ApprovalError(413, 'A receipt can be at most 10 MB')
+
+    stored = await storeFile(workspaceId, req, RECEIPT_MAX_BYTES)
+    const receipt = await db.transaction(async (tx: any) => {
+      const [locked] = await tx.select().from(financeExpenses).where(eq(financeExpenses.id, claim.id)).for('update').limit(1)
+      if (!OPEN_STATUSES.includes(locked.status)) throw new ApprovalError(409, `Receipts cannot be added to a claim that is ${locked.status.replace('_', ' ')}`)
+      const existing = await tx.select({ id: expenseReceipts.id, sha256: expenseReceipts.sha256 }).from(expenseReceipts).where(eq(expenseReceipts.expenseId, claim.id))
+      if (existing.length >= RECEIPTS_PER_CLAIM) throw new ApprovalError(409, `A claim can have at most ${RECEIPTS_PER_CLAIM} receipts`)
+      if (existing.some((r: { sha256: string }) => r.sha256 === stored!.sha256)) throw new ApprovalError(409, 'This file is already attached to the claim')
+      const [row] = await tx.insert(expenseReceipts).values({ workspaceId, expenseId: claim.id, fileName, mediaType: mediaTypeForFileName(fileName), fileSizeBytes: stored!.sizeBytes, sha256: stored!.sha256, storageRef: stored!.storageRef, uploadedByUserId: ctx.userId }).returning()
+      return row
+    })
+    committed = true
+    await recordAudit(req, { workspaceId, action: 'expense.receipt_attached', entityType: 'expense_claim', entityId: claim.id, after: { fileName, sizeBytes: stored.sizeBytes, sha256: stored.sha256 } })
+    return res.status(201).json({ receipt: publicReceipt(receipt) })
+  } catch (error) {
+    if (stored && !committed) await removeStoredFile(stored.storageRef).catch((e: Error) => console.error('[expenses] could not remove an uncommitted receipt:', e.message))
+    if (error instanceof FileTooLargeError) return res.status(413).json({ error: 'A receipt can be at most 10 MB' })
+    if (error instanceof InvalidFileError) return res.status(400).json({ error: error.message })
+    return fail(res, error, 'Could not attach the receipt')
+  }
+})
+
+expenseRoutes.get('/claims/:id/receipts/:receiptId/download', async (req, res) => {
+  try {
+    const { workspaceId, ctx, claim, approval } = await loadClaim(req)
+    if (!(await canSeeReceipts(workspaceId, ctx, claim, approval.id))) throw new ApprovalError(404, 'Not found')
+    const [receipt] = await db.select().from(expenseReceipts).where(and(eq(expenseReceipts.id, idParam(req.params.receiptId)), eq(expenseReceipts.expenseId, claim.id), eq(expenseReceipts.workspaceId, workspaceId))).limit(1)
+    if (!receipt) throw new ApprovalError(404, 'Not found')
+    const file = await openStoredFile(receipt.storageRef)
+    await recordAudit(req, { workspaceId, action: 'expense.receipt_downloaded', entityType: 'expense_claim', entityId: claim.id, after: { receiptId: receipt.id, fileName: receipt.fileName } })
+    const encodedName = encodeURIComponent(receipt.fileName).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
+    res.setHeader('Content-Type', receipt.mediaType)
+    res.setHeader('Content-Length', String(receipt.fileSizeBytes))
+    res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodedName}`)
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Cache-Control', 'private, no-store')
+    file.on('error', () => res.destroy())
+    file.pipe(res)
+  } catch (error) { return fail(res, error, 'Could not download the receipt') }
+})
+
+expenseRoutes.delete('/claims/:id/receipts/:receiptId', async (req, res) => {
+  try {
+    const { workspaceId, ctx, claim } = await loadClaim(req)
+    if (claim.employeeUserId !== ctx.userId) throw new ApprovalError(403, 'Permission denied: only the person who made the claim can remove receipts')
+    if (!OPEN_STATUSES.includes(claim.status)) throw new ApprovalError(409, `Receipts cannot be removed from a claim that is ${claim.status.replace('_', ' ')}`)
+    const [receipt] = await db.delete(expenseReceipts).where(and(eq(expenseReceipts.id, idParam(req.params.receiptId)), eq(expenseReceipts.expenseId, claim.id), eq(expenseReceipts.workspaceId, workspaceId))).returning()
+    if (!receipt) throw new ApprovalError(404, 'Not found')
+    await removeStoredFile(receipt.storageRef).catch((e: Error) => console.error('[expenses] could not remove a stored receipt:', e.message))
+    await recordAudit(req, { workspaceId, action: 'expense.receipt_removed', entityType: 'expense_claim', entityId: claim.id, after: { fileName: receipt.fileName, sha256: receipt.sha256 } })
+    return res.json({ removed: true })
+  } catch (error) { return fail(res, error, 'Could not remove the receipt') }
 })

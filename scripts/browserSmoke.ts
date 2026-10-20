@@ -6,7 +6,9 @@
  *
  * Exit code 1 if any check fails.
  */
+import os from 'node:os'
 import path from 'node:path'
+import { rmSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import type { Page } from 'puppeteer-core'
 import { SMTPServer } from 'smtp-server'
@@ -307,6 +309,13 @@ async function main() {
     await ownerPage.type('input[aria-label="Expense description"]', 'Taxi to client site')
     check('expenses: owner submits a claim for approval', await clickByText(ownerPage, 'Submit claim for approval', 'button') && await waitForText(ownerPage, 'Claim submitted for approval'))
     check('expenses: the claim is listed as pending approval', await waitForText(ownerPage, 'Taxi to client site') && await waitForText(ownerPage, 'pending approval'))
+    check('expenses: the receipts section opens and is empty', await clickByText(ownerPage, 'Receipts', 'button') && await waitForText(ownerPage, 'No receipts attached'))
+    const receiptPath = path.join(os.tmpdir(), `smoke-receipt-${Date.now()}.pdf`)
+    writeFileSync(receiptPath, '%PDF-1.4 smoke receipt')
+    const receiptInput = await ownerPage.waitForSelector('input[aria-label="Attach receipt"]')
+    await receiptInput!.uploadFile(receiptPath)
+    check('expenses: owner attaches a receipt and it is listed with its name', await waitForText(ownerPage, 'Receipt attached') && await waitForText(ownerPage, path.basename(receiptPath)))
+    rmSync(receiptPath, { force: true })
     await h.shot(ownerPage, '11e-expenses')
 
     // Manual journal entry, approval and automation settings

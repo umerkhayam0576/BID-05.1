@@ -882,4 +882,38 @@ DROP TRIGGER IF EXISTS app_journal_lines_no_truncate ON app_journal_lines;
 CREATE TRIGGER app_journal_lines_no_truncate BEFORE TRUNCATE ON app_journal_lines
   FOR EACH STATEMENT EXECUTE FUNCTION app_ledger_block_change();
 
+-- Expense receipts and leave policies (2026-10-20).
+CREATE TABLE IF NOT EXISTS "app_expense_receipts" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"expense_id" uuid NOT NULL,
+	"file_name" text NOT NULL,
+	"media_type" text NOT NULL,
+	"file_size_bytes" integer NOT NULL,
+	"sha256" text NOT NULL,
+	"storage_ref" text NOT NULL,
+	"uploaded_by_user_id" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_expense_receipts_file_unique" UNIQUE("expense_id","sha256"),
+	CONSTRAINT "app_expense_receipts_size_check" CHECK ("app_expense_receipts"."file_size_bytes" > 0)
+);
+
+CREATE INDEX IF NOT EXISTS "app_expense_receipts_expense_idx" ON "app_expense_receipts" USING btree ("workspace_id","expense_id");
+
+CREATE TABLE IF NOT EXISTS "app_hr_leave_policies" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"leave_type" text NOT NULL,
+	"annual_allowance_days" numeric(6, 2),
+	"carry_over_max_days" numeric(6, 2) DEFAULT '0' NOT NULL,
+	"updated_by_user_id" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_hr_leave_policies_type_unique" UNIQUE("workspace_id","leave_type"),
+	CONSTRAINT "app_hr_leave_policies_type_check" CHECK ("app_hr_leave_policies"."leave_type" IN ('annual', 'sick', 'unpaid', 'other')),
+	CONSTRAINT "app_hr_leave_policies_allowance_check" CHECK ("app_hr_leave_policies"."annual_allowance_days" IS NULL OR ("app_hr_leave_policies"."annual_allowance_days" >= 0 AND "app_hr_leave_policies"."annual_allowance_days" <= 366)),
+	CONSTRAINT "app_hr_leave_policies_carry_check" CHECK ("app_hr_leave_policies"."carry_over_max_days" >= 0 AND "app_hr_leave_policies"."carry_over_max_days" <= 366)
+);
+
+
 COMMIT;

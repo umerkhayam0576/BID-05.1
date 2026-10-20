@@ -2084,3 +2084,35 @@ CREATE UNIQUE INDEX "app_time_entries_one_active_idx" ON "app_time_entries" USIN
 CREATE INDEX "app_time_entries_user_idx" ON "app_time_entries" USING btree ("workspace_id","user_id","started_at");
 CREATE INDEX "app_time_entries_project_idx" ON "app_time_entries" USING btree ("workspace_id","project_id");
 CREATE INDEX "app_workspace_invitations_client_idx" ON "app_workspace_invitations" USING btree ("workspace_id","client_id");
+
+CREATE TABLE "app_expense_receipts" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"expense_id" uuid NOT NULL,
+	"file_name" text NOT NULL,
+	"media_type" text NOT NULL,
+	"file_size_bytes" integer NOT NULL,
+	"sha256" text NOT NULL,
+	"storage_ref" text NOT NULL,
+	"uploaded_by_user_id" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_expense_receipts_file_unique" UNIQUE("expense_id","sha256"),
+	CONSTRAINT "app_expense_receipts_size_check" CHECK ("app_expense_receipts"."file_size_bytes" > 0)
+);
+
+CREATE TABLE "app_hr_leave_policies" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"leave_type" text NOT NULL,
+	"annual_allowance_days" numeric(6, 2),
+	"carry_over_max_days" numeric(6, 2) DEFAULT '0' NOT NULL,
+	"updated_by_user_id" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_hr_leave_policies_type_unique" UNIQUE("workspace_id","leave_type"),
+	CONSTRAINT "app_hr_leave_policies_type_check" CHECK ("app_hr_leave_policies"."leave_type" IN ('annual', 'sick', 'unpaid', 'other')),
+	CONSTRAINT "app_hr_leave_policies_allowance_check" CHECK ("app_hr_leave_policies"."annual_allowance_days" IS NULL OR ("app_hr_leave_policies"."annual_allowance_days" >= 0 AND "app_hr_leave_policies"."annual_allowance_days" <= 366)),
+	CONSTRAINT "app_hr_leave_policies_carry_check" CHECK ("app_hr_leave_policies"."carry_over_max_days" >= 0 AND "app_hr_leave_policies"."carry_over_max_days" <= 366)
+);
+
+CREATE INDEX "app_expense_receipts_expense_idx" ON "app_expense_receipts" USING btree ("workspace_id","expense_id");

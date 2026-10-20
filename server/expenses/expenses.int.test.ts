@@ -1,6 +1,9 @@
 import request from 'supertest'
 import { eq } from 'drizzle-orm'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { mkdtemp, rm } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { assertTestDatabase, bearer, createTenant, type TestTenant } from '../testing/fixtures'
 
 let app: import('express').Express
@@ -9,6 +12,8 @@ let other: TestTenant
 let db: typeof import('../db').db
 let schema: typeof import('../db/app-schema')
 let queue: typeof import('../jobs/queue')
+let storageRoot = ''
+let previousStorageRoot: string | undefined
 
 const as = (who: string, t: TestTenant = co) => bearer(t.users[who])
 const get = (who: string, path: string, t: TestTenant = co) => request(app).get(`/api/expenses${path}${path.includes('?') ? '&' : '?'}workspaceId=${t.id}`).set(as(who, t))
@@ -31,6 +36,9 @@ async function submitApproved(who = 'ann', extra: object = {}) {
 
 beforeAll(async () => {
   assertTestDatabase()
+  previousStorageRoot = process.env.FILE_STORAGE_ROOT
+  storageRoot = await mkdtemp(path.join(os.tmpdir(), 'bidexact-expense-receipts-'))
+  process.env.FILE_STORAGE_ROOT = storageRoot
   ;({ db } = await import('../db'))
   schema = await import('../db/app-schema')
   queue = await import('../jobs/queue')
@@ -42,6 +50,12 @@ beforeAll(async () => {
   other = await createTenant('ExpenseOther', { boss: 'OWNER' })
   const policy = await request(app).post('/api/approvals/policies').set(as('owner')).send({ workspaceId: co.id, requestType: 'expense', riskClass: 'high', currency: 'USD', name: 'Expense claims', mode: 'single', eligibleRoles: ['OWNER'], amountMax: 5000 })
   expect(policy.status).toBe(201)
+})
+
+afterAll(async () => {
+  if (storageRoot) await rm(storageRoot, { recursive: true, force: true })
+  if (previousStorageRoot === undefined) delete process.env.FILE_STORAGE_ROOT
+  else process.env.FILE_STORAGE_ROOT = previousStorageRoot
 })
 
 describe('submitting a claim', () => {
@@ -154,6 +168,60 @@ describe('approval and reimbursement', () => {
     expect((await post('ann', `/claims/${cancelled.body.claim.id}/cancel`)).status).toBe(200)
     expect((await claimRow(cancelled.body.claim.id)).status).toBe('cancelled')
     expect((await post('ann', `/claims/${cancelled.body.claim.id}/cancel`)).status).toBe(409)
+  })
+})
+
+const upload = (who: string, claimId: string, fileName: string, contents: string | Buffer = `${fileName} contents`) =>
+  request(app).post(`/api/expenses/claims/${claimId}/receipts?workspaceId=${co.id}`).set(as(who)).set('X-File-Name', encodeURIComponent(fileName)).type('application/octet-stream').send(Buffer.isBuffer(contents) ? contents : Buffer.from(contents))
+
+describe('receipts', () => {
+  it('the claimant attaches, lists and downloads a receipt; the bytes round-trip', async () => {
+    const id = (await post('ann', '/claims', body)).body.claim.id
+    const res = await upload('ann', id, 'taxi.pdf', '%PDF-1.4 taxi receipt')
+    expect(res.status).toBe(201)
+    expect(res.body.receipt.storageRef).toBeUndefined()
+    const list = await get('ann', `/claims/${id}/receipts`)
+    expect(list.body.receipts).toHaveLength(1)
+    const file = await get('ann', `/claims/${id}/receipts/${res.body.receipt.id}/download`).buffer(true).parse((r, cb) => { const chunks: Buffer[] = []; r.on('data', (c: Buffer) => chunks.push(c)); r.on('end', () => cb(null, Buffer.concat(chunks))) })
+    expect(file.status).toBe(200)
+    expect(file.headers['content-disposition']).toContain('taxi.pdf')
+    expect((file.body as Buffer).toString()).toBe('%PDF-1.4 taxi receipt')
+  })
+
+  it('refuses unsuitable files, duplicates and too many receipts', async () => {
+    const id = (await post('ann', '/claims', body)).body.claim.id
+    expect((await upload('ann', id, 'macro.exe')).status).toBe(400)
+    expect((await upload('ann', id, 'plan.dwg')).status).toBe(400)
+    expect((await upload('ann', id, '../escape.pdf')).status).toBe(400)
+    expect((await upload('ann', id, 'empty.pdf', Buffer.alloc(0))).status).toBe(400)
+    // The server refuses an oversize upload from its declared length and closes the connection, so the client may see 413 or a reset.
+    const oversize = await upload('ann', id, 'big.pdf', Buffer.alloc(10 * 1024 * 1024 + 1)).then((r) => r.status, () => 413)
+    expect(oversize).toBe(413)
+    expect((await upload('ann', id, 'a.pdf', 'same bytes')).status).toBe(201)
+    expect((await upload('ann', id, 'b.pdf', 'same bytes')).status).toBe(409)
+    for (const n of [2, 3, 4, 5]) expect((await upload('ann', id, `r${n}.png`, `receipt ${n}`)).status).toBe(201)
+    expect((await upload('ann', id, 'r6.png', 'receipt 6')).status).toBe(409)
+    expect((await get('ann', `/claims/${id}/receipts`)).body.receipts).toHaveLength(5)
+  })
+
+  it('only the claimant can attach or remove; others cannot see them unless they are finance or an approver', async () => {
+    const id = (await post('ann', '/claims', body)).body.claim.id
+    expect((await upload('bob', id, 'bobs.pdf')).status).toBe(403)
+    expect((await upload('fin', id, 'fins.pdf')).status).toBe(403)
+    const receipt = (await upload('ann', id, 'mine.pdf', 'ann receipt')).body.receipt
+    expect((await get('bob', `/claims/${id}/receipts`)).status).toBe(404)
+    expect((await get('bob', `/claims/${id}/receipts/${receipt.id}/download`)).status).toBe(404)
+    expect((await get('fin', `/claims/${id}/receipts`)).status).toBe(200)
+    expect((await get('owner', `/claims/${id}/receipts/${receipt.id}/download`)).status).toBe(200)
+    expect((await get('boss', `/claims/${id}/receipts`, other)).status).toBe(404)
+    expect((await request(app).delete(`/api/expenses/claims/${id}/receipts/${receipt.id}?workspaceId=${co.id}`).set(as('bob'))).status).toBe(403)
+    expect((await request(app).delete(`/api/expenses/claims/${id}/receipts/${receipt.id}?workspaceId=${co.id}`).set(as('ann'))).status).toBe(200)
+    expect((await get('ann', `/claims/${id}/receipts`)).body.receipts).toHaveLength(0)
+  })
+
+  it('receipts are locked once the claim is decided', async () => {
+    const id = await submitApproved('ann')
+    expect((await upload('ann', id, 'late.pdf')).status).toBe(409)
   })
 })
 

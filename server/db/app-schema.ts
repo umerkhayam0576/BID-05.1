@@ -458,6 +458,24 @@ export const hrLeaveRequests = pgTable('app_hr_leave_requests', {
   leaverequestsstatuscheckCheck: check('app_hr_leave_requests_status_check', sql`${table.status} IN ('pending', 'approved', 'declined', 'cancelled')`),
 }))
 
+export const hrLeavePolicies = pgTable('app_hr_leave_policies', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  leaveType: text('leave_type').notNull(),
+  // Working days per calendar year. NULL means this type has no balance (for example unpaid leave): requests are never blocked by it.
+  annualAllowanceDays: numeric('annual_allowance_days', { precision: 6, scale: 2 }),
+  // Most unused days that roll into the next year. 0 means unused days expire.
+  carryOverMaxDays: numeric('carry_over_max_days', { precision: 6, scale: 2 }).default('0').notNull(),
+  updatedByUserId: text('updated_by_user_id'),
+  createdAt: timestamps.createdAt,
+  updatedAt: timestamps.updatedAt,
+}, (table) => ({
+  typeUnique: unique('app_hr_leave_policies_type_unique').on(table.workspaceId, table.leaveType),
+  typeCheck: check('app_hr_leave_policies_type_check', sql`${table.leaveType} IN ('annual', 'sick', 'unpaid', 'other')`),
+  allowanceCheck: check('app_hr_leave_policies_allowance_check', sql`${table.annualAllowanceDays} IS NULL OR (${table.annualAllowanceDays} >= 0 AND ${table.annualAllowanceDays} <= 366)`),
+  carryCheck: check('app_hr_leave_policies_carry_check', sql`${table.carryOverMaxDays} >= 0 AND ${table.carryOverMaxDays} <= 366`),
+}))
+
 export const auditLogs = pgTable('app_audit_logs', {
   id: uuid('id').defaultRandom().primaryKey(),
   workspaceId: uuid('workspace_id').notNull(),
@@ -891,6 +909,25 @@ export const financeExpenses = pgTable('app_finance_expenses', {
   notes: text('notes'),
   ...timestamps,
 })
+
+export const expenseReceipts = pgTable('app_expense_receipts', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  expenseId: uuid('expense_id').notNull(),
+  fileName: text('file_name').notNull(),
+  mediaType: text('media_type').notNull(),
+  fileSizeBytes: integer('file_size_bytes').notNull(),
+  sha256: text('sha256').notNull(),
+  // Opaque reference into private storage; never sent to a client.
+  storageRef: text('storage_ref').notNull(),
+  uploadedByUserId: text('uploaded_by_user_id').notNull(),
+  createdAt: timestamps.createdAt,
+}, (table) => ({
+  expenseIndex: index('app_expense_receipts_expense_idx').on(table.workspaceId, table.expenseId),
+  // The same file is attached to a claim once.
+  fileUnique: unique('app_expense_receipts_file_unique').on(table.expenseId, table.sha256),
+  sizeCheck: check('app_expense_receipts_size_check', sql`${table.fileSizeBytes} > 0`),
+}))
 
 export const financeInvoices = pgTable('app_finance_invoices', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -2186,6 +2223,8 @@ export const appSchema = {
   attendanceRecords,
   hrAttendance,
   hrLeaveRequests,
+  hrLeavePolicies,
+  expenseReceipts,
   auditLogs,
   financeAccounts,
   financeTransactions,
