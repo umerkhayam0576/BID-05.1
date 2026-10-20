@@ -46,5 +46,7 @@ Direction agreed in conversation: make the Studio generic (wording configurable 
 - **Money areas** (expenses and advances, loans, payments and bank feeds, budgets and ledger, partners, payroll, approvals) open the same live panels as the company workspace.
 - **Expense and personal finance:** when a claim is reimbursed, the person also gets an income entry in their personal finance (their first active personal account in that currency, once; nothing is invented if they have none).
 - **Company loan to an owner:** already in both places (the company's loans, and the owner's personal liabilities, linked and kept in step on repayment).
-- **Not yet built:** contracts (document, terms, dates) as a real module; per-company wording presets; the sample Studio's other screens (cap table, client portal view, commission settings, workflow automation) have no live equivalent inside `LiveStudio` yet.
+- **Contracts are now real** (`server/projects/contracts.ts`, table `app_contracts`): title, client, project, value, dates and terms; draft, sent, signed (with who signed), active, completed or terminated, in that order only; a signed contract is not edited; contracts ending soon or past their end date show on the overview. Audited.
+- **Clients answer in their portal:** RFIs the company asks them, and questions they raise, are in the client portal.
+- **Not yet built:** per-company wording presets; the sample Studio's other screens (cap table, client portal view, commission settings, workflow automation) have no live equivalent inside `LiveStudio` yet.
 

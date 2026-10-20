@@ -680,6 +680,29 @@ CREATE TABLE "app_company_loans" (
 	CONSTRAINT "app_company_loans_workspace_number_unique" UNIQUE("workspace_id","loan_number")
 );
 
+CREATE TABLE "app_contracts" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"client_id" uuid,
+	"project_id" uuid,
+	"contract_number" text,
+	"title" text NOT NULL,
+	"status" text DEFAULT 'draft' NOT NULL,
+	"value" numeric(14, 2) DEFAULT '0' NOT NULL,
+	"currency" text DEFAULT 'USD' NOT NULL,
+	"start_date" date,
+	"end_date" date,
+	"terms" text,
+	"signed_at" timestamp with time zone,
+	"signed_by_name" text,
+	"created_by_user_id" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_contracts_status_check" CHECK ("app_contracts"."status" IN ('draft', 'sent', 'signed', 'active', 'completed', 'terminated')),
+	CONSTRAINT "app_contracts_value_check" CHECK ("app_contracts"."value" >= 0),
+	CONSTRAINT "app_contracts_dates_check" CHECK ("app_contracts"."end_date" IS NULL OR "app_contracts"."start_date" IS NULL OR "app_contracts"."end_date" >= "app_contracts"."start_date")
+);
+
 CREATE TABLE "app_deliverable_defects" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"workspace_id" uuid NOT NULL,
@@ -2268,6 +2291,7 @@ CREATE INDEX "app_commissions_recipient_idx" ON "app_commissions" USING btree ("
 CREATE INDEX "app_commissions_status_idx" ON "app_commissions" USING btree ("workspace_id","status","created_at");
 CREATE INDEX "app_company_loan_installments_loan_idx" ON "app_company_loan_installments" USING btree ("workspace_id","loan_id","status","due_date");
 CREATE INDEX "app_company_loan_restructures_loan_idx" ON "app_company_loan_restructures" USING btree ("workspace_id","loan_id","status");
+CREATE INDEX "app_contracts_workspace_idx" ON "app_contracts" USING btree ("workspace_id","status");
 CREATE INDEX "app_deliverable_defects_deliverable_idx" ON "app_deliverable_defects" USING btree ("workspace_id","deliverable_id","status");
 CREATE INDEX "app_deliveries_deliverable_idx" ON "app_deliveries" USING btree ("workspace_id","deliverable_id","published_at");
 CREATE INDEX "app_delivery_events_delivery_idx" ON "app_delivery_events" USING btree ("workspace_id","delivery_id","created_at");

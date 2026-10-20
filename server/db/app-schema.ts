@@ -1536,6 +1536,31 @@ export const projectRfis = pgTable('app_project_rfis', {
   projectForeignKey: foreignKey({ name: 'app_project_rfis_project_fk', columns: [table.projectId], foreignColumns: [projects.id] }).onDelete('cascade'),
 }))
 
+// An agreement with a client: its terms, value and dates, and where it stands (draft, sent, signed, active, ended).
+export const contracts = pgTable('app_contracts', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  clientId: uuid('client_id'),
+  projectId: uuid('project_id'),
+  contractNumber: text('contract_number'),
+  title: text('title').notNull(),
+  status: text('status').default('draft').notNull(),
+  value: numeric('value', { precision: 14, scale: 2 }).default('0').notNull(),
+  currency: text('currency').default('USD').notNull(),
+  startDate: date('start_date'),
+  endDate: date('end_date'),
+  terms: text('terms'),
+  signedAt: timestamp('signed_at', { withTimezone: true }),
+  signedByName: text('signed_by_name'),
+  createdByUserId: text('created_by_user_id').notNull(),
+  ...timestamps,
+}, (table) => ({
+  workspaceIndex: index('app_contracts_workspace_idx').on(table.workspaceId, table.status),
+  statusCheck: check('app_contracts_status_check', sql`${table.status} IN ('draft', 'sent', 'signed', 'active', 'completed', 'terminated')`),
+  valueCheck: check('app_contracts_value_check', sql`${table.value} >= 0`),
+  datesCheck: check('app_contracts_dates_check', sql`${table.endDate} IS NULL OR ${table.startDate} IS NULL OR ${table.endDate} >= ${table.startDate}`),
+}))
+
 export const telephonyConnections = pgTable('app_telephony_connections', {
   id: uuid('id').defaultRandom().primaryKey(),
   workspaceId: uuid('workspace_id').notNull(),
@@ -2444,6 +2469,7 @@ export const appSchema = {
   deliverableVersions,
   projectMessages,
   projectRfis,
+  contracts,
   groups,
   groupMembers,
   groupCompanies,

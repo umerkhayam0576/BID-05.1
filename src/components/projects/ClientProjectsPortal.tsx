@@ -1,4 +1,5 @@
 import { FormEvent, useState } from 'react'
+import { RfisPanel } from './RfisPanel'
 import { ArrowLeft, CheckCircle2, Download, FileText, LogOut, Send, ShieldCheck } from 'lucide-react'
 import { useLive } from '../employee/live/liveApi'
 import { projectFileUrl, projectsApi, statusLabel, statusTone, when } from './projectsApi'
@@ -40,7 +41,7 @@ export function ClientProjectsPortal({ workspaceId, onLogout }: { workspaceId: s
         <div className="flex items-center gap-3"><div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#4edea3]/10 text-[#4edea3]"><ShieldCheck className="h-5 w-5" /></div><div><p className="text-sm font-bold text-white">Client portal</p><p className="text-[10px] uppercase tracking-widest text-[#4edea3]">Your projects and deliverables</p></div></div>
         {onLogout && <button type="button" onClick={onLogout} className="inline-flex items-center gap-2 rounded-lg border border-[#2b3851] px-3 py-2 text-xs font-semibold text-[#bbcabf] hover:text-white"><LogOut className="h-4 w-4" />Log out</button>}
       </header>
-      <main className="mx-auto max-w-5xl space-y-8 p-4 md:p-8"><ClientQuotes workspaceId={workspaceId} />{openId ? <ClientProject workspaceId={workspaceId} projectId={openId} onBack={() => setOpenId(null)} /> : <ClientProjectList workspaceId={workspaceId} onOpen={setOpenId} />}</main>
+      <main className="mx-auto max-w-5xl space-y-8 p-4 md:p-8"><ClientQuotes workspaceId={workspaceId} />{openId ? <ClientProject workspaceId={workspaceId} projectId={openId} onBack={() => setOpenId(null)} /> : <><ClientProjectList workspaceId={workspaceId} onOpen={setOpenId} /><RfisPanel workspaceId={workspaceId} isClient /></>}</main>
     </div>
   )
 }

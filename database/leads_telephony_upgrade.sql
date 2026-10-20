@@ -1145,4 +1145,29 @@ CREATE TABLE IF NOT EXISTS "app_project_rfis" (
 CREATE INDEX IF NOT EXISTS "app_project_rfis_project_idx" ON "app_project_rfis" USING btree ("workspace_id","project_id");
 CREATE UNIQUE INDEX IF NOT EXISTS "app_project_rfis_number_unique" ON "app_project_rfis" USING btree ("project_id","number");
 
+-- Contracts: an agreement with a client, with terms, value, dates and status (2026-10-21).
+CREATE TABLE IF NOT EXISTS "app_contracts" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"client_id" uuid,
+	"project_id" uuid,
+	"contract_number" text,
+	"title" text NOT NULL,
+	"status" text DEFAULT 'draft' NOT NULL,
+	"value" numeric(14, 2) DEFAULT '0' NOT NULL,
+	"currency" text DEFAULT 'USD' NOT NULL,
+	"start_date" date,
+	"end_date" date,
+	"terms" text,
+	"signed_at" timestamp with time zone,
+	"signed_by_name" text,
+	"created_by_user_id" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_contracts_status_check" CHECK ("status" IN ('draft', 'sent', 'signed', 'active', 'completed', 'terminated')),
+	CONSTRAINT "app_contracts_value_check" CHECK ("value" >= 0),
+	CONSTRAINT "app_contracts_dates_check" CHECK ("end_date" IS NULL OR "start_date" IS NULL OR "end_date" >= "start_date")
+);
+CREATE INDEX IF NOT EXISTS "app_contracts_workspace_idx" ON "app_contracts" USING btree ("workspace_id","status");
+
 COMMIT;

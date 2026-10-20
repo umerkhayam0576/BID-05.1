@@ -3,6 +3,8 @@ import type { ReactNode } from 'react'
 import { useLive } from '../employee/live/liveApi'
 import { projectsApi } from '../projects/projectsApi'
 import { RfisPanel, rfiApi } from '../projects/RfisPanel'
+import { ContractsPanel, contractApi } from '../projects/ContractsPanel'
+import type { ContractList } from '../projects/ContractsPanel'
 import type { RfiList } from '../projects/RfisPanel'
 import { OwnerProjectOps } from '../projects/OwnerProjectOps'
 import { OwnerSalesHub } from '../employee/live/OwnerSalesHub'
@@ -24,13 +26,14 @@ interface ProjectRow {
 }
 interface Deadline { projectId: string; state: string; text?: string }
 
-type StudioTab = 'overview' | 'projects' | 'rfis' | 'sales' | 'expenses' | 'loans' | 'money' | 'ledger' | 'people' | 'payroll' | 'partners' | 'approvals' | 'services'
+type StudioTab = 'overview' | 'projects' | 'rfis' | 'contracts' | 'sales' | 'expenses' | 'loans' | 'money' | 'ledger' | 'people' | 'payroll' | 'partners' | 'approvals' | 'services'
 const MENU: Array<{ id: StudioTab; label: string; group: string }> = [
   { id: 'overview', label: 'Needs attention', group: 'Today' },
   { id: 'projects', label: 'Projects & deliverables', group: 'Delivery' },
   { id: 'rfis', label: 'RFIs & client questions', group: 'Delivery' },
   { id: 'services', label: 'Services & templates', group: 'Delivery' },
   { id: 'sales', label: 'Clients & sales', group: 'Sales' },
+  { id: 'contracts', label: 'Contracts', group: 'Sales' },
   { id: 'expenses', label: 'Expenses & advances', group: 'Money' },
   { id: 'loans', label: 'Loans & repayments', group: 'Money' },
   { id: 'money', label: 'Payments & bank feeds', group: 'Money' },
@@ -52,12 +55,14 @@ function Overview({ workspaceId, go }: { workspaceId: string; go: (tab: StudioTa
     return r.ok ? ((await r.json()) as { requests: unknown[] }).requests.length : 0
   }, [workspaceId], 60_000)
 
+  const contracts = useLive(() => contractApi<ContractList>(workspaceId, '').catch(() => ({ contracts: [], next: {} } as ContractList)), [workspaceId], 120_000)
   const state = new Map((deadlines.data?.deadlines ?? []).map((d) => [d.projectId, d]))
   const list = projects.data?.projects ?? []
   const active = list.filter((p) => !['completed', 'cancelled', 'archived'].includes(p.status))
   const late = active.filter((p) => /overdue|late/i.test(state.get(p.id)?.state ?? ''))
   const openDeliverables = active.reduce((sum, p) => sum + (p.deliverables?.open ?? 0), 0)
   const openTasks = active.reduce((sum, p) => sum + (p.tasks?.open ?? 0), 0)
+  const attentionContracts = (contracts.data?.contracts ?? []).filter((c) => c.pastEnd || c.endingSoon)
   const needing = (rfis.data?.rfis ?? []).filter((r) => r.needsMyResponse)
 
   const tile = (label: string, value: number, tab: StudioTab, warn = false) => (
@@ -69,12 +74,13 @@ function Overview({ workspaceId, go }: { workspaceId: string; go: (tab: StudioTa
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
         {tile('Active projects', active.length, 'projects')}
         {tile('Late projects', late.length, 'projects', true)}
         {tile('Deliverables to do', openDeliverables, 'projects')}
         {tile('RFIs waiting on you', needing.length, 'rfis', true)}
         {tile('Approvals waiting on you', approvals.data ?? 0, 'approvals', true)}
+        {tile('Contracts ending or past end', attentionContracts.length, 'contracts', true)}
       </div>
       <p className="text-[11px] text-[#9aa7c0]">{openTasks} open task{openTasks === 1 ? '' : 's'} across active projects. This page reads the company&apos;s real records and refreshes by itself.</p>
 
@@ -127,6 +133,7 @@ export function LiveStudio({ workspaceId, companyName, industryLabel, onExit }: 
     rfis: <RfisPanel workspaceId={workspaceId} />,
     services: <ServicesCatalogPanel workspaceId={workspaceId} />,
     sales: <OwnerSalesHub workspaceId={workspaceId} />,
+    contracts: <ContractsPanel workspaceId={workspaceId} />,
     expenses: <div className="space-y-8"><ExpenseClaimsPanel workspaceId={workspaceId} /><AdvancesPanel workspaceId={workspaceId} /></div>,
     loans: <LoansPanel workspaceId={workspaceId} />,
     money: <PaymentFeedsPanel workspaceId={workspaceId} />,
