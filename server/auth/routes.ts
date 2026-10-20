@@ -1,4 +1,6 @@
 import { Request, Router } from 'express'
+import { emailConfigured, sendEmail } from '../jobs/email'
+import { bodyEmail, rateLimit } from '../middleware/rateLimit'
 import fs from 'fs/promises'
 import path from 'path'
 import { and, eq, gt, isNull } from 'drizzle-orm'
@@ -143,7 +145,7 @@ authRoutes.get('/invitations/preview', async (req, res) => {
   }
 })
 
-authRoutes.post('/register', async (req, res) => {
+authRoutes.post('/register', rateLimit({ name: 'register', windowMs: 3_600_000, max: 20 }), async (req, res) => {
   try {
     const displayName = typeof req.body?.displayName === 'string' ? req.body.displayName.trim() : ''
     const email = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : ''
@@ -199,7 +201,7 @@ authRoutes.post('/register', async (req, res) => {
     return res.status(500).json({ error: 'Unable to create account' })
   }
 })
-authRoutes.post('/forgot-password', async (req, res) => {
+authRoutes.post('/forgot-password', rateLimit({ name: 'forgot', windowMs: 3_600_000, max: 5, keyOf: bodyEmail }), async (req, res) => {
   try {
     const email = typeof req.body?.email === 'string'
       ? normalizeEmail(req.body.email)
@@ -245,13 +247,25 @@ authRoutes.post('/forgot-password', async (req, res) => {
       expiresAt,
     })
 
-    if (process.env.NODE_ENV !== 'production') {
-      const appUrl = process.env.APP_URL || 'http://localhost:3000'
+    const appUrl = process.env.APP_URL || 'http://localhost:3000'
+    const resetUrl = `${appUrl}/reset-password?token=${encodeURIComponent(resetToken)}`
 
-      return res.json({
-        ...genericResponse,
-        developmentResetUrl: `${appUrl}/reset-password?token=${encodeURIComponent(resetToken)}`,
-      })
+    if (emailConfigured()) {
+      // Not awaited: the response must not reveal, by timing, whether the address belongs to an account.
+      void sendEmail({
+        to: email,
+        subject: 'Reset your password',
+        text: `A password reset was requested for your account.
+
+Open this link within one hour to choose a new password:
+${resetUrl}
+
+If you did not ask for this, you can ignore this email; your password has not changed.`,
+      }).catch((error) => console.error('Password reset email failed:', error instanceof Error ? error.message : error))
+    }
+
+    if (process.env.NODE_ENV !== 'production') {
+      return res.json({ ...genericResponse, developmentResetUrl: resetUrl })
     }
 
     return res.json(genericResponse)
@@ -259,7 +273,7 @@ authRoutes.post('/forgot-password', async (req, res) => {
     return res.status(500).json({ error: 'Unable to process password reset request' })
   }
 })
-authRoutes.post('/reset-password', async (req, res) => {
+authRoutes.post('/reset-password', rateLimit({ name: 'reset', windowMs: 3_600_000, max: 20 }), async (req, res) => {
   try {
     const token = typeof req.body?.token === 'string'
       ? req.body.token.trim()
@@ -353,7 +367,7 @@ authRoutes.post('/reset-password', async (req, res) => {
     })
   }
 })
-authRoutes.post('/login', async (req, res) => {
+authRoutes.post('/login', rateLimit({ name: 'login', windowMs: 900_000, max: 10, keyOf: bodyEmail }), async (req, res) => {
   try {
     const email = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : ''
     const password = typeof req.body?.password === 'string' ? req.body.password : ''
