@@ -103,7 +103,7 @@ registerExecutor('expense', async (request) => {
     if (claim.employeeUserId) await notifyUsers(claim.workspaceId, [claim.employeeUserId], { type: 'expense', title: 'Your expense claim was approved', body: 'Finance will record the reimbursement.', entityType: 'expense_claim', entityId: claim.id })
   }
   return { note: 'Approved. Finance records the reimbursement.' }
-})
+}, (request) => request.linkedEntityType === CLAIM_LINKED_TYPE)
 
 registerFinalizer('expense', async (request, outcome) => {
   if (request.linkedEntityType !== CLAIM_LINKED_TYPE || !request.linkedEntityId) return

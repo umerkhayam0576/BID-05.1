@@ -157,6 +157,28 @@ describe('approval and reimbursement', () => {
   })
 })
 
+describe('generic expense approvals', () => {
+  it('an approved expense request that is not a claim has nothing to run', async () => {
+    const created = await request(app).post('/api/approvals/requests').set(as('ann')).send({ workspaceId: co.id, requestType: 'expense', title: 'Booth deposit', amount: 450, currency: 'USD', category: 'events', justification: 'Quarterly event' })
+    expect(created.status).toBe(201)
+    const id = created.body.request?.id ?? created.body.id
+    expect((await decide('owner', id)).status).toBe(200)
+    const [row] = await db.select().from(schema.approvalRequests).where(eq(schema.approvalRequests.id, id))
+    expect(row.state).toBe('approved')
+    expect(row.executionState).toBe('not_applicable')
+  })
+
+  it('a claim still runs its executor', async () => {
+    const created = await post('ann', '/claims', body)
+    await decide('owner', created.body.approvalRequestId)
+    const [row] = await db.select().from(schema.approvalRequests).where(eq(schema.approvalRequests.id, created.body.approvalRequestId))
+    expect(row.executionState).toBe('not_started')
+    await queue.drain(new Date())
+    const [done] = await db.select().from(schema.approvalRequests).where(eq(schema.approvalRequests.id, created.body.approvalRequestId))
+    expect(done.executionState).toBe('completed')
+  })
+})
+
 describe('company totals', () => {
   it('count a claim only once it is approved', async () => {
     const t = await createTenant('ExpenseTotalsCo', { owner: 'OWNER', fin: 'FINANCE', ann: 'EMPLOYEE' })

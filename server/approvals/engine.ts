@@ -47,8 +47,10 @@ export interface Snapshot {
 export type Executor = (request: RequestRow) => Promise<{ note?: string } | void>
 const executors = new Map<string, Executor>()
 /** A module registers what happens, exactly once, after a request of its type is approved. */
-export const registerExecutor = (type: string, executor: Executor) => { executors.set(type, executor) }
-export const hasExecutor = (type: string) => executors.has(type)
+export const registerExecutor = (type: string, executor: Executor, appliesTo?: (request: { linkedEntityType: string | null }) => boolean) => { executors.set(type, executor); if (appliesTo) applicability.set(type, appliesTo); else applicability.delete(type) }
+const applicability = new Map<string, (request: { linkedEntityType: string | null }) => boolean>()
+/** True when something will run after this request is approved. An executor may limit itself to requests linked to its own kind of record. */
+export const hasExecutor = (request: { requestType: string; linkedEntityType: string | null }) => executors.has(request.requestType) && (applicability.get(request.requestType)?.(request) ?? true)
 
 // Called when a request ends WITHOUT approval (rejected, sent back, cancelled, expired) so the thing it was about can record that.
 export type Finalizer = (request: RequestRow, outcome: 'rejected' | 'needs_revision' | 'cancelled' | 'expired') => Promise<void>
@@ -284,11 +286,11 @@ export async function decideRequest(args: { workspaceId: string; requestId: stri
     const verdict = evaluate(snapshot, request.currentStage, all)
     const patch: Record<string, unknown> = { updatedAt: now }
     if (verdict === 'stage_approved') patch.currentStage = request.currentStage + 1
-    if (verdict === 'approved') Object.assign(patch, { state: 'approved', decidedAt: now, approvalBasis: 'votes', executionState: hasExecutor(request.requestType) ? 'not_started' : 'not_applicable' })
+    if (verdict === 'approved') Object.assign(patch, { state: 'approved', decidedAt: now, approvalBasis: 'votes', executionState: hasExecutor(request) ? 'not_started' : 'not_applicable' })
     if (verdict === 'rejected') Object.assign(patch, { state: 'rejected', decidedAt: now })
     if (verdict === 'needs_revision') Object.assign(patch, { state: 'needs_revision', decidedAt: now })
     const [updated] = await tx.update(approvalRequests).set(patch).where(eq(approvalRequests.id, request.id)).returning()
-    if (verdict === 'approved' && hasExecutor(request.requestType)) {
+    if (verdict === 'approved' && hasExecutor(request)) {
       await enqueue({ workspaceId, kind: 'approval_execute', dedupeKey: `approval-exec:${request.id}`, payload: { requestId: request.id } }, tx)
     }
     return { updated, verdict, slot, request }
@@ -337,7 +339,7 @@ export async function runExecution(requestId: string, actor: Actor = { userId: n
     .where(and(eq(approvalRequests.id, requestId), eq(approvalRequests.state, 'approved'), inArray(approvalRequests.executionState, ['not_started', 'scheduled', 'failed']))).returning()
   const request: RequestRow | undefined = claimed[0]
   if (!request) return null
-  const executor = executors.get(request.requestType)
+  const executor = hasExecutor(request) ? executors.get(request.requestType) : undefined
   try {
     if (!executor) {
       const [row] = await db.update(approvalRequests).set({ executionState: 'not_applicable', updatedAt: new Date() }).where(eq(approvalRequests.id, request.id)).returning()
@@ -394,10 +396,10 @@ export async function processDeadlines(now: Date = new Date()): Promise<{ remind
     const approvals = decisions.filter((d) => d.decision === 'approve').length
     // Low-risk, pre-authorised routine operations only: continue, but as "policy continuation", never as a person's vote.
     if (snapshot.timeoutBehavior === 'continue' && snapshot.riskClass === 'low' && snapshot.preAuthorizedContinue && approvals >= snapshot.continueMinApprovals) {
-      const [row] = await db.update(approvalRequests).set({ state: 'approved', decidedAt: now, approvalBasis: 'policy_continuation', executionState: hasExecutor(request.requestType) ? 'not_started' : 'not_applicable', updatedAt: now })
+      const [row] = await db.update(approvalRequests).set({ state: 'approved', decidedAt: now, approvalBasis: 'policy_continuation', executionState: hasExecutor(request) ? 'not_started' : 'not_applicable', updatedAt: now })
         .where(and(eq(approvalRequests.id, request.id), eq(approvalRequests.state, 'pending'))).returning()
       if (row) {
-        if (hasExecutor(row.requestType)) await enqueue({ workspaceId: row.workspaceId, kind: 'approval_execute', dedupeKey: `approval-exec:${row.id}`, payload: { requestId: row.id } })
+        if (hasExecutor(row)) await enqueue({ workspaceId: row.workspaceId, kind: 'approval_execute', dedupeKey: `approval-exec:${row.id}`, payload: { requestId: row.id } })
         await audit({ userId: null }, row.workspaceId, row, 'approval.policy_continuation', { reason: `${policyText}; pre-authorised low-risk continuation with ${approvals} approval(s)` })
         await notifyUsers(row.workspaceId, [row.requesterUserId, ...stage.approverUserIds], { type: 'approval', title: 'A request continued under its pre-authorised policy', body: row.title, entityType: 'approval_request', entityId: row.id })
         result.continued++
