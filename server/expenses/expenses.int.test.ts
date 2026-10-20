@@ -171,13 +171,18 @@ describe('approval and reimbursement', () => {
   })
 })
 
-const upload = (who: string, claimId: string, fileName: string, contents: string | Buffer = `${fileName} contents`) =>
-  request(app).post(`/api/expenses/claims/${claimId}/receipts?workspaceId=${co.id}`).set(as(who)).set('X-File-Name', encodeURIComponent(fileName)).type('application/octet-stream').send(Buffer.isBuffer(contents) ? contents : Buffer.from(contents))
+// Real files start with a recognisable signature; the server checks it against the file name.
+const HEADERS: Record<string, Buffer> = { pdf: Buffer.from('%PDF-1.4\n'), png: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), jpg: Buffer.from([0xff, 0xd8, 0xff, 0xe0]) }
+const withHeader = (fileName: string, text: string) => Buffer.concat([HEADERS[fileName.split('.').pop()!] ?? Buffer.alloc(0), Buffer.from(text)])
+const upload = (who: string, claimId: string, fileName: string, rawContents: string | Buffer = `${fileName} contents`) => {
+  const contents = typeof rawContents === 'string' ? withHeader(fileName, rawContents) : rawContents
+  return request(app).post(`/api/expenses/claims/${claimId}/receipts?workspaceId=${co.id}`).set(as(who)).set('X-File-Name', encodeURIComponent(fileName)).type('application/octet-stream').send(contents)
+}
 
 describe('receipts', () => {
   it('the claimant attaches, lists and downloads a receipt; the bytes round-trip', async () => {
     const id = (await post('ann', '/claims', body)).body.claim.id
-    const res = await upload('ann', id, 'taxi.pdf', '%PDF-1.4 taxi receipt')
+    const res = await upload('ann', id, 'taxi.pdf', 'taxi receipt')
     expect(res.status).toBe(201)
     expect(res.body.receipt.storageRef).toBeUndefined()
     const list = await get('ann', `/claims/${id}/receipts`)
@@ -185,7 +190,7 @@ describe('receipts', () => {
     const file = await get('ann', `/claims/${id}/receipts/${res.body.receipt.id}/download`).buffer(true).parse((r, cb) => { const chunks: Buffer[] = []; r.on('data', (c: Buffer) => chunks.push(c)); r.on('end', () => cb(null, Buffer.concat(chunks))) })
     expect(file.status).toBe(200)
     expect(file.headers['content-disposition']).toContain('taxi.pdf')
-    expect((file.body as Buffer).toString()).toBe('%PDF-1.4 taxi receipt')
+    expect((file.body as Buffer).toString()).toBe('%PDF-1.4\ntaxi receipt')
   })
 
   it('refuses unsuitable files, duplicates and too many receipts', async () => {
@@ -197,6 +202,11 @@ describe('receipts', () => {
     // The server refuses an oversize upload from its declared length and closes the connection, so the client may see 413 or a reset.
     const oversize = await upload('ann', id, 'big.pdf', Buffer.alloc(10 * 1024 * 1024 + 1)).then((r) => r.status, () => 413)
     expect(oversize).toBe(413)
+    // Content must match the file name: HTML or a program renamed to .pdf / .png is refused, and nothing is kept.
+    expect((await upload('ann', id, 'page.pdf', Buffer.from('<html><script>alert(1)</script></html>'))).status).toBe(400)
+    expect((await upload('ann', id, 'fake.png', Buffer.from('MZ  not an image'))).status).toBe(400)
+    expect((await upload('ann', id, 'swapped.jpg', Buffer.concat([HEADERS.png, Buffer.from('x')]))).status).toBe(400)
+    expect((await get('ann', `/claims/${id}/receipts`)).body.receipts).toHaveLength(0)
     expect((await upload('ann', id, 'a.pdf', 'same bytes')).status).toBe(201)
     expect((await upload('ann', id, 'b.pdf', 'same bytes')).status).toBe(409)
     for (const n of [2, 3, 4, 5]) expect((await upload('ann', id, `r${n}.png`, `receipt ${n}`)).status).toBe(201)

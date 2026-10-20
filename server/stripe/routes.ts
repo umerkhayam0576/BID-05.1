@@ -1,10 +1,13 @@
 import express from 'express'
 import crypto from 'node:crypto'
 import { stripe, stripeIsConfigured } from './client'
+import { requireAuthentication } from '../auth/middleware'
 
 export const stripeRoutes = express.Router()
 
-stripeRoutes.get('/status', (_req, res) => {
+// Status and checkout are used from inside the signed-in app. Checkout creates sessions on the company's payment account for any amount
+// the caller names, so it must never be open to the internet. Only the webhook is public: it proves itself with Stripe's signature.
+stripeRoutes.get('/status', requireAuthentication, (_req, res) => {
   res.json({
     configured: stripeIsConfigured(),
     hasWebhookSecret: Boolean(process.env.STRIPE_WEBHOOK_SECRET),
@@ -12,7 +15,7 @@ stripeRoutes.get('/status', (_req, res) => {
   })
 })
 
-stripeRoutes.post('/checkout', express.json(), async (req, res) => {
+stripeRoutes.post('/checkout', requireAuthentication, express.json(), async (req, res) => {
   if (!stripeIsConfigured()) return res.status(503).json({ error: 'Stripe is not configured' })
 
   try {

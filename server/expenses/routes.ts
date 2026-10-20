@@ -140,6 +140,22 @@ const RECEIPT_MAX_BYTES = 10 * 1024 * 1024
 const RECEIPTS_PER_CLAIM = 5
 const OPEN_STATUSES = ['pending_approval', 'needs_revision']
 
+// The first bytes of a real PDF, PNG or JPEG. The file name alone proves nothing, so the content must agree with it.
+const SIGNATURES: Record<string, number[]> = { '.pdf': [0x25, 0x50, 0x44, 0x46, 0x2d], '.png': [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], '.jpg': [0xff, 0xd8, 0xff], '.jpeg': [0xff, 0xd8, 0xff] }
+async function contentMatchesName(storageRef: string, fileName: string): Promise<boolean> {
+  const signature = SIGNATURES[fileName.slice(fileName.lastIndexOf('.')).toLowerCase()]
+  if (!signature) return false
+  const stream = await openStoredFile(storageRef)
+  const head: Buffer = await new Promise((resolve, reject) => {
+    const chunks: Buffer[] = []
+    let length = 0
+    stream.on('data', (chunk: Buffer) => { chunks.push(chunk); length += chunk.length; if (length >= signature.length) stream.destroy() })
+    stream.on('close', () => resolve(Buffer.concat(chunks)))
+    stream.on('error', reject)
+  })
+  return signature.every((byte, i) => head[i] === byte)
+}
+
 async function loadClaim(req: Request) {
   const { workspaceId, ctx, actor } = await context(req)
   const claimId = idParam(req.params.id)
@@ -184,6 +200,7 @@ expenseRoutes.post('/claims/:id/receipts', async (req, res) => {
     if (contentLength !== undefined && (!/^\d+$/.test(contentLength) || Number(contentLength) > RECEIPT_MAX_BYTES)) throw new ApprovalError(413, 'A receipt can be at most 10 MB')
 
     stored = await storeFile(workspaceId, req, RECEIPT_MAX_BYTES)
+    if (!(await contentMatchesName(stored.storageRef, fileName))) throw new ApprovalError(400, 'The file content does not match its type. A receipt must be a real PDF, PNG or JPEG file.')
     const receipt = await db.transaction(async (tx: any) => {
       const [locked] = await tx.select().from(financeExpenses).where(eq(financeExpenses.id, claim.id)).for('update').limit(1)
       if (!OPEN_STATUSES.includes(locked.status)) throw new ApprovalError(409, `Receipts cannot be added to a claim that is ${locked.status.replace('_', ' ')}`)

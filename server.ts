@@ -10,6 +10,7 @@ import { portalRoutes } from './server/portal/routes'
 import { sanitizeServerErrors } from './server/middleware/safeErrors'
 import { workspaceRoutes } from './server/workspace/routes'
 import { leaveRoutes } from './server/hr/leaveRoutes'
+import { rejectCrossSiteWrites } from './server/middleware/sameOrigin'
 import { payslipRoutes } from './server/hr/payslipRoutes'
 import { communicationRoutes } from './server/communications/routes'
 import { groupRoutes } from './server/groups/routes'
@@ -62,6 +63,8 @@ export function createApp() {
     if (req.method === 'OPTIONS') return res.sendStatus(204)
     next()
   })
+
+  app.use('/api', rejectCrossSiteWrites(allowedOrigins))
 
   // rawBody is kept for provider webhook signature verification (HMAC is computed over the exact bytes).
   app.use(express.json({
