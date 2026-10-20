@@ -80,6 +80,18 @@ describe('platform security events', () => {
   })
 })
 
+describe('platform automation settings', () => {
+  it('can be read and changed by platform support only, and are validated', async () => {
+    expect((await request(app).get('/api/support-access/automation-settings').set(as('owner'))).status).toBe(403)
+    const put = (body: object, who = support) => request(app).put('/api/support-access/automation-settings/probing').set(who.headers).send(body)
+    expect((await put({ params: { companies: 1 } })).status).toBe(400)
+    expect((await put({ params: { companies: 4 } })).status).toBe(200)
+    expect((await sup.get('/automation-settings', support)).body.automations[0]).toMatchObject({ key: 'probing', params: { companies: 4 }, customised: true })
+    expect((await request(app).delete('/api/support-access/automation-settings/probing').set(support.headers)).status).toBe(200)
+    expect((await sup.get('/automation-settings', support)).body.automations[0]).toMatchObject({ params: { companies: 3 }, customised: false })
+  })
+})
+
 describe('getting in needs the company to say yes', () => {
   it('support cannot get access when the company has no support_access policy', async () => {
     const res = await sup.post('/requests', { workspaceId: co.id, reason: 'Ticket 1', hours: 2 })

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Scale } from 'lucide-react'
 import { ApprovalRecordView } from './ApprovalRecordView'
+import { AutomationSettings } from './AutomationSettings'
 
 interface Meta { canManageBudgets: boolean; canSeeAll: boolean; accounts: Array<{ id: string; name: string; currency: string; currentBalance: string }> }
 interface Payment { id: string; payeeName: string; amount: string; currency: string; category: string | null; status: string; accountId: string | null; overBudget: boolean; approvalRequestId: string | null }
@@ -28,7 +29,7 @@ const TONE: Record<string, string> = { applied: 'bg-[#4edea3]/20 text-[#4edea3]'
 const money = (a: string, c: string) => `${c} ${Number(a).toLocaleString(undefined, { minimumFractionDigits: 2 })}`
 const label = (v: string) => v.replace(/_/g, ' ')
 
-type Section = 'payments' | 'budgets' | 'distributions' | 'ledger' | 'support'
+type Section = 'payments' | 'budgets' | 'distributions' | 'ledger' | 'support' | 'automations'
 
 /** Payments, budgets, partner distributions, the double-entry ledger and platform support access. Every currency is shown on its own. */
 export function FinanceGovernancePanel({ workspaceId }: { workspaceId: string }) {
@@ -84,7 +85,7 @@ export function FinanceGovernancePanel({ workspaceId }: { workspaceId: string })
         <option value="">Choose paying account</option>{meta.accounts.filter((a) => a.currency === currency).map((a) => <option key={a.id} value={a.id}>{a.name} ({a.currentBalance} {a.currency})</option>)}</select>
       <button type="button" disabled={busy || !pick[id]} className={btn} onClick={() => void act(async () => { const r = await call<{ paid: boolean }>(`/api/${kind}/${kind === 'distributions' ? `${id}/account` : `${id}/account`}`, 'PUT', { workspaceId, accountId: pick[id] }); return r.paid ? 'Account set and the payment was recorded in the ledger.' : 'Paying account set. It is recorded once the approval is complete and the account has enough money.' })}>Set account</button></span>)
 
-  const sections: Array<[Section, string]> = [['payments', 'Payments'], ['budgets', 'Budgets'], ['distributions', 'Partner distributions'], ['ledger', 'Ledger by currency'], ['support', 'Support access']]
+  const sections: Array<[Section, string]> = [['payments', 'Payments'], ['budgets', 'Budgets'], ['distributions', 'Partner distributions'], ['ledger', 'Ledger by currency'], ['support', 'Support access'], ['automations', 'Automations']]
 
   return (
     <div className="space-y-4 text-[#dae2fd]">
@@ -190,6 +191,8 @@ export function FinanceGovernancePanel({ workspaceId }: { workspaceId: string })
                 {p.status === 'pending' && meta?.canManageBudgets && <button type="button" disabled={busy} className={btn} onClick={() => void act(async () => { await call(`/api/ledger/proposals/${p.id}/cancel`, 'POST', { workspaceId }); return 'Proposal cancelled.' })}>Cancel</button>}</li>))}</ul>}
           </>)}
         </section>)}
+
+      {section === 'automations' && <AutomationSettings workspaceId={workspaceId} />}
 
       {section === 'support' && (
         <section className={card} aria-label="Platform support access">

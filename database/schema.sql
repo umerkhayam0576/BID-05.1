@@ -1792,6 +1792,18 @@ CREATE TABLE "app_manual_journal_proposals" (
 	CONSTRAINT "app_manual_journal_proposals_amount_check" CHECK ("app_manual_journal_proposals"."total_amount" > 0)
 );
 
+CREATE TABLE "app_automation_settings" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"key" text NOT NULL,
+	"enabled" boolean DEFAULT true NOT NULL,
+	"params" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"updated_by_user_id" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_automation_settings_workspace_key_unique" UNIQUE("workspace_id","key")
+);
+
 CREATE TABLE "app_support_access_grants" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"workspace_id" uuid NOT NULL,

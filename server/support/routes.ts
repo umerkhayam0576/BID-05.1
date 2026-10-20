@@ -7,6 +7,7 @@ import { resolveAuthorizationContext } from '../auth/authorization'
 import { auditLogs, securityEvents, supportAccessGrants } from '../db/app-schema'
 import { recordAudit } from '../audit/auditLog'
 import { ApprovalError, cancelRequest } from '../approvals/engine'
+import { listEffective, PLATFORM, resetSettings, saveSettings } from '../security/automations'
 import { diagnostics, isPlatformSupport, requestSupportAccess } from './service'
 
 /** Platform support access. Mounted at /api/support-access. */
@@ -49,6 +50,32 @@ supportRoutes.get('/security-events', async (req, res) => {
     const events = await db.select().from(securityEvents).where(type ? eq(securityEvents.eventType, type) : undefined).orderBy(desc(securityEvents.createdAt)).limit(limit)
     return res.json({ events })
   } catch (error) { return fail(res, error, 'Could not load security events') }
+})
+
+// Platform-wide automation settings (for example how many companies count as probing). Platform support only.
+supportRoutes.get('/automation-settings', async (req, res) => {
+  try { supportUser(req); return res.json({ automations: await listEffective(PLATFORM, 'platform') }) } catch (error) { return fail(res, error, 'Could not load settings') }
+})
+
+supportRoutes.put('/automation-settings/:key', async (req, res) => {
+  try {
+    const userId = supportUser(req)
+    if (!['probing'].includes(req.params.key)) throw new ApprovalError(404, 'Unknown automation')
+    return res.json({ automation: await saveSettings(PLATFORM, req.params.key, { enabled: req.body?.enabled, params: req.body?.params }, userId) })
+  } catch (error) {
+    const e = error as { status?: number; message?: string }
+    if (!(error instanceof ApprovalError) && typeof e?.status === 'number' && e.status < 500) return res.status(e.status).json({ error: e.message })
+    return fail(res, error, 'Could not save the setting')
+  }
+})
+
+supportRoutes.delete('/automation-settings/:key', async (req, res) => {
+  try {
+    supportUser(req)
+    if (!['probing'].includes(req.params.key)) throw new ApprovalError(404, 'Unknown automation')
+    await resetSettings(PLATFORM, req.params.key)
+    return res.json({ reset: true })
+  } catch (error) { return fail(res, error, 'Could not reset the setting') }
 })
 
 supportRoutes.get('/mine', async (req, res) => {

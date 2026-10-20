@@ -2112,6 +2112,19 @@ export const securityEvents = pgTable('app_security_events', {
   workspaceIndex: index('app_security_events_workspace_idx').on(table.workspaceAttempted, table.createdAt),
 }))
 
+// Switches and numbers for automations, editable at runtime. A missing row means "use the built-in default". The all-zero workspace id holds platform-wide settings.
+export const automationSettings = pgTable('app_automation_settings', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  key: text('key').notNull(),
+  enabled: boolean('enabled').default(true).notNull(),
+  params: jsonb('params').default({}).notNull(),
+  updatedByUserId: text('updated_by_user_id'),
+  ...timestamps,
+}, (table) => ({
+  keyUnique: unique('app_automation_settings_workspace_key_unique').on(table.workspaceId, table.key),
+}))
+
 // A proposed manual journal entry. Nothing is posted to the ledger until the approval engine approves it.
 export const manualJournalProposals = pgTable('app_manual_journal_proposals', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -2212,6 +2225,7 @@ export const appSchema = {
   jobs,
   schedulerRuns,
   securityEvents,
+  automationSettings,
   manualJournalProposals,
   budgets,
   budgetChanges,
