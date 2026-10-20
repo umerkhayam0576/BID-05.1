@@ -8,6 +8,7 @@ import { getAuthenticatedUserId, getMembership, requireWorkspaceMembership, requ
 import { hashSessionToken, normalizeEmail } from '../auth/service'
 import { resolveAuthorizationContext, assertPermission } from '../auth/authorization'
 import { recordAudit, verifyAuditChain } from '../audit/auditLog'
+import { assertLeaveAvailable, LeaveBalanceError } from '../hr/leaveBalances'
 import { attendanceRecords, auditLogs, clients, departments, employeeCompensation, employees, hrAttendance, hrLeaveRequests, hrPayrollItems, hrPayrollRuns, memberships, notifications, projects, projectAccess, reminders, salesActivities, salesLeads, workspaceInvitations, users, roles, permissions, rolePermissions, userRoles } from '../db/app-schema'
 
 export const workspaceRoutes = Router()
@@ -587,6 +588,14 @@ workspaceRoutes.get('/hr/me', async (req, res) => {
   }
 })
 
+/** Serialises leave decisions for one employee so two requests cannot both pass the balance check. */
+async function withEmployeeLock<T>(employeeId: string, work: (tx: any) => Promise<T>): Promise<T> {
+  return db.transaction(async (tx: any) => {
+    await tx.select({ id: employees.id }).from(employees).where(eq(employees.id, employeeId)).for('update')
+    return work(tx)
+  })
+}
+
 workspaceRoutes.post('/hr/me/leave-requests', async (req, res) => {
   try {
     const workspaceId = typeof req.body?.workspaceId === 'string' ? req.body.workspaceId.trim() : ''
@@ -618,17 +627,22 @@ workspaceRoutes.post('/hr/me/leave-requests', async (req, res) => {
 
     const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : ''
     if (reason.length > 2000) return res.status(400).json({ error: 'Leave reason must not exceed 2,000 characters' })
-    const [record] = await db.insert(hrLeaveRequests).values({
-      workspaceId,
-      employeeId: ownEmployees[0].id,
-      leaveType,
-      startDate,
-      endDate,
-      reason: reason || null,
-      createdByUserId: context.userId,
-    }).returning({ id: hrLeaveRequests.id })
+    const record = await withEmployeeLock(ownEmployees[0].id, async (tx) => {
+      await assertLeaveAvailable({ workspaceId, employeeId: ownEmployees[0].id, leaveType, startDate, endDate })
+      const [created] = await tx.insert(hrLeaveRequests).values({
+        workspaceId,
+        employeeId: ownEmployees[0].id,
+        leaveType,
+        startDate,
+        endDate,
+        reason: reason || null,
+        createdByUserId: context.userId,
+      }).returning({ id: hrLeaveRequests.id })
+      return created
+    })
     return res.status(201).json({ created: true, leaveRequestId: record.id })
   } catch (error: any) {
+    if (error instanceof LeaveBalanceError) return res.status(error.status).json({ error: error.message })
     const status = error?.message === 'Authentication required'
       ? 401
       : error?.message?.startsWith('Permission denied') ||
@@ -665,17 +679,22 @@ workspaceRoutes.post('/hr/leave-requests', async (req, res) => {
 
     const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : ''
     if (reason.length > 2000) return res.status(400).json({ error: 'Leave reason must not exceed 2,000 characters' })
-    const [record] = await db.insert(hrLeaveRequests).values({
-      workspaceId,
-      employeeId,
-      leaveType,
-      startDate,
-      endDate,
-      reason: reason || null,
-      createdByUserId: context.userId,
-    }).returning({ id: hrLeaveRequests.id })
+    const record = await withEmployeeLock(employeeId, async (tx) => {
+      await assertLeaveAvailable({ workspaceId, employeeId, leaveType, startDate, endDate })
+      const [created] = await tx.insert(hrLeaveRequests).values({
+        workspaceId,
+        employeeId,
+        leaveType,
+        startDate,
+        endDate,
+        reason: reason || null,
+        createdByUserId: context.userId,
+      }).returning({ id: hrLeaveRequests.id })
+      return created
+    })
     return res.status(201).json({ created: true, leaveRequestId: record.id })
   } catch (error: any) {
+    if (error instanceof LeaveBalanceError) return res.status(error.status).json({ error: error.message })
     const status = error?.message === 'Authentication required'
       ? 401
       : error?.message?.startsWith('Permission denied') ||
@@ -699,21 +718,34 @@ workspaceRoutes.patch('/hr/leave-requests/:requestId', async (req, res) => {
 
     const context = await resolveAuthorizationContext(req, workspaceId)
     assertPermission(context, 'hr.leave.manage')
-    const [request] = await db.update(hrLeaveRequests).set({
-      status,
-      reviewedByUserId: status === 'cancelled' ? null : context.userId,
-      reviewedAt: status === 'cancelled' ? null : new Date(),
-      reviewNote: typeof req.body?.reviewNote === 'string' ? req.body.reviewNote.trim().slice(0, 2000) || null : null,
-    }).where(and(
+    const [existing] = await db.select().from(hrLeaveRequests).where(and(
       eq(hrLeaveRequests.id, requestId),
       eq(hrLeaveRequests.workspaceId, workspaceId),
       eq(hrLeaveRequests.status, 'pending'),
-    )).returning({ id: hrLeaveRequests.id })
+    )).limit(1)
+    if (!existing) return res.status(404).json({ error: 'Pending leave request not found' })
+    const [request] = await withEmployeeLock(existing.employeeId, async (tx) => {
+      // Approving spends the balance, so check it again now: other requests may have been approved since this one was made.
+      if (status === 'approved') {
+        await assertLeaveAvailable({ workspaceId, employeeId: existing.employeeId, leaveType: existing.leaveType, startDate: existing.startDate, endDate: existing.endDate, forApprovalOf: existing.id })
+      }
+      return tx.update(hrLeaveRequests).set({
+        status,
+        reviewedByUserId: status === 'cancelled' ? null : context.userId,
+        reviewedAt: status === 'cancelled' ? null : new Date(),
+        reviewNote: typeof req.body?.reviewNote === 'string' ? req.body.reviewNote.trim().slice(0, 2000) || null : null,
+      }).where(and(
+        eq(hrLeaveRequests.id, requestId),
+        eq(hrLeaveRequests.workspaceId, workspaceId),
+        eq(hrLeaveRequests.status, 'pending'),
+      )).returning({ id: hrLeaveRequests.id })
+    })
 
     if (!request) return res.status(404).json({ error: 'Pending leave request not found' })
     await recordAudit(req, { workspaceId, action: `leave.${status}`, entityType: 'leave_request', entityId: requestId, after: { status } })
     return res.json({ updated: true })
   } catch (error: any) {
+    if (error instanceof LeaveBalanceError) return res.status(error.status).json({ error: error.message })
     const status = error?.message === 'Authentication required'
       ? 401
       : error?.message?.startsWith('Permission denied') ||

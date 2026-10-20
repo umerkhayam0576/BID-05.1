@@ -9,6 +9,7 @@ import { stripeRoutes } from './server/stripe/routes'
 import { portalRoutes } from './server/portal/routes'
 import { sanitizeServerErrors } from './server/middleware/safeErrors'
 import { workspaceRoutes } from './server/workspace/routes'
+import { leaveRoutes } from './server/hr/leaveRoutes'
 import { communicationRoutes } from './server/communications/routes'
 import { groupRoutes } from './server/groups/routes'
 import { projectRoutes } from './server/projects/routes'
@@ -79,6 +80,7 @@ export function createApp() {
   // All authenticated application APIs must pass through request authentication.
   // The x-user-id header remains supported only in non-production development when explicitly enabled.
   app.use('/api/portal', requireAuthentication, portalRoutes)
+  app.use('/api/workspace/hr/leave', requireAuthentication, leaveRoutes)
   app.use('/api/workspace', requireAuthentication, workspaceRoutes)
   app.use('/api/comms', requireAuthentication, communicationRoutes)
   app.use('/api/groups', requireAuthentication, groupRoutes)
