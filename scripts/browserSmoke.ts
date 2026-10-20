@@ -418,7 +418,9 @@ async function main() {
     await clickElement(ownerPage, 'Approvals & Audit')
     await clickElement(ownerPage, 'Expenses & Advances')
     check('advances: the screen explains approval is not payment', await waitForText(ownerPage, 'Salary advances') && await waitForText(ownerPage, 'equal monthly installments'))
-    check('advances: the approved advance waits for finance to disburse it', await waitForText(ownerPage, 'Moving costs') && await waitForText(ownerPage, 'Record disbursement'))
+    const advanceWaiting = await waitForText(ownerPage, 'Moving costs') && await waitForText(ownerPage, 'Record disbursement')
+    const advanceRowNow = (await db.select().from(schema.hrAdvances).where(eq(schema.hrAdvances.employeeId, danEmployee.id)))[0]
+    check('advances: the approved advance waits for finance to disburse it', advanceWaiting, advanceWaiting ? undefined : 'database status: ' + advanceRowNow?.status + ' | page: ' + ((await bodyText(ownerPage)).replace(/\s+/g, ' ').split('Salary advances')[1]?.slice(0, 700) ?? 'panel not shown'))
     const advanceSelect = await ownerPage.waitForSelector('select[aria-label="Paying account"]')
     const advanceAccount = await advanceSelect!.evaluate((el) => Array.from((el as HTMLSelectElement).options).find((o) => o.value)?.value ?? '')
     await ownerPage.select('select[aria-label="Paying account"]', advanceAccount)
