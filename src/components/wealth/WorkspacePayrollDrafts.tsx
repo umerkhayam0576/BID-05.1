@@ -136,6 +136,7 @@ export const WorkspacePayrollDrafts: React.FC<{ workspaceId: string }> = ({ work
       const payload: unknown = await response.json();
       if (!response.ok) throw new Error(getResponseError(payload) || 'Unable to create payroll draft.');
       setNotice(`Draft payroll created for ${month} (${currency}).`);
+      window.dispatchEvent(new Event('payroll-changed'));
       await loadRuns();
     } catch (createError) {
       setError(createError instanceof Error ? createError.message : 'Unable to create payroll draft.');
@@ -165,6 +166,7 @@ export const WorkspacePayrollDrafts: React.FC<{ workspaceId: string }> = ({ work
       const payload: unknown = await response.json().catch(() => null);
       if (!response.ok) throw new Error(getResponseError(payload) || 'Unable to update payroll run.');
       setNotice(`Payroll ${status === 'approved' ? 'approved' : status === 'paid' ? 'marked as paid' : 'cancelled'}.`);
+      window.dispatchEvent(new Event('payroll-changed'));
       await loadRuns();
     } catch (actionError) {
       setError(actionError instanceof Error ? actionError.message : 'Unable to update payroll run.');

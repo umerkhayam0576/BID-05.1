@@ -37,6 +37,18 @@ interface LeaveBalance {
   available: string | null
 }
 
+interface Payslip {
+  id: string
+  period: string
+  currency: string
+  grossAmount: string
+  payFrequency: string
+  paidAt: string | null
+  employeeName: string
+  employeeNumber: string | null
+  note: string
+}
+
 interface SelfServiceData {
   employee: EmployeeSummary
   attendance: AttendanceRecord[]
@@ -76,6 +88,8 @@ export function EmployeeHrSelfService({ workspaceId, readOnlyPreview }: Employee
   const [endDate, setEndDate] = useState('')
   const [reason, setReason] = useState('')
   const [balances, setBalances] = useState<LeaveBalance[]>([])
+  const [payslips, setPayslips] = useState<Payslip[]>([])
+  const [openSlip, setOpenSlip] = useState<string | null>(null)
 
   const loadData = useCallback(async () => {
     if (readOnlyPreview) return
@@ -90,6 +104,9 @@ export function EmployeeHrSelfService({ workspaceId, readOnlyPreview }: Employee
       // Balances are optional: a person who may not view leave, or has no policy, simply sees none.
       const balanceResponse = await fetch(`/api/workspace/hr/leave/balances/me?workspaceId=${encodeURIComponent(workspaceId)}&year=${month.slice(0, 4)}`, { credentials: 'include' })
       const balanceResult = await balanceResponse.json().catch(() => null)
+      const slipResponse = await fetch(`/api/workspace/hr/me/payslips?workspaceId=${encodeURIComponent(workspaceId)}&year=${month.slice(0, 4)}`, { credentials: 'include' })
+      const slipResult = await slipResponse.json().catch(() => null)
+      setPayslips(slipResponse.ok && Array.isArray(slipResult?.payslips) ? (slipResult.payslips as Payslip[]) : [])
       setBalances(balanceResponse.ok && Array.isArray(balanceResult?.balances) ? (balanceResult.balances as LeaveBalance[]).filter((b) => b.tracked) : [])
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Failed to load your HR records')
@@ -265,6 +282,35 @@ export function EmployeeHrSelfService({ workspaceId, readOnlyPreview }: Employee
                   ))}
                 </ul>
                 <p className="mt-3 text-xs text-slate-500">Working days, Monday to Friday. Requests that would exceed your balance are refused.</p>
+              </section>
+            )}
+
+            {payslips.length > 0 && (
+              <section className="rounded-xl border border-slate-200 bg-white p-5" aria-label="My payslips">
+                <div className="mb-4 flex items-center gap-2">
+                  <CalendarDays size={18} className="text-indigo-600" />
+                  <h2 className="font-semibold text-slate-900">My payslips · {month.slice(0, 4)}</h2>
+                </div>
+                <ul className="space-y-3">
+                  {payslips.map((slip) => (
+                    <li key={slip.id} className="rounded-lg border border-slate-100 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-medium text-slate-800">{slip.period} · {slip.currency} {Number(slip.grossAmount).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                        <button type="button" className="rounded border border-slate-300 px-2.5 py-1 text-xs text-slate-700" onClick={() => setOpenSlip(openSlip === slip.id ? null : slip.id)}>{openSlip === slip.id ? 'Hide statement' : 'View statement'}</button>
+                      </div>
+                      {openSlip === slip.id && (
+                        <div className="mt-3 rounded-md border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700" aria-label="Payslip statement">
+                          <p><strong>{slip.employeeName}</strong>{slip.employeeNumber ? ` · ${slip.employeeNumber}` : ''}</p>
+                          <p className="mt-1">Pay period: {slip.period} ({slip.payFrequency})</p>
+                          <p>Paid: {slip.paidAt ? new Date(slip.paidAt).toLocaleDateString() : '—'}</p>
+                          <p className="mt-2 text-base font-semibold text-slate-900">Gross pay: {slip.currency} {Number(slip.grossAmount).toLocaleString(undefined, { minimumFractionDigits: 2 })}</p>
+                          <p className="mt-2 text-xs text-slate-500">{slip.note}</p>
+                          <button type="button" className="mt-3 rounded border border-slate-300 px-2.5 py-1 text-xs" onClick={() => window.print()}>Print</button>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
               </section>
             )}
 

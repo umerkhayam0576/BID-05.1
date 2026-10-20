@@ -13,6 +13,7 @@ import { ApprovalsPanel } from './ApprovalsPanel';
 import { PartnersPanel } from './PartnersPanel';
 import { CharityPanel } from './CharityPanel';
 import { ExpenseClaimsPanel } from './ExpenseClaimsPanel';
+import { PayrollHistoryPanel } from './PayrollHistoryPanel';
 import { LoansPanel } from './LoansPanel';
 import { FinanceGovernancePanel } from './FinanceGovernancePanel';
 
@@ -500,6 +501,7 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
             <WorkspaceEmployeeDirectory workspaceId={company.workspaceId || ''} />
             <WorkspaceHrTimeManagement workspaceId={company.workspaceId || ''} />
             <WorkspacePayrollDrafts workspaceId={company.workspaceId || ''} />
+            <PayrollHistoryPanel workspaceId={company.workspaceId || ''} />
             <PeopleManagement
               workspaceId={company.workspaceId || ""}
               companyName={company.name}
