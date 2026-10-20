@@ -1,6 +1,6 @@
 import request from 'supertest'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { assertTestDatabase, bearer, createTenant, type TestTenant } from '../testing/fixtures'
 
 let app: import('express').Express
@@ -47,7 +47,7 @@ describe('older money flows are now journaled, so the books stay in step with th
     expect(paid.status, JSON.stringify(paid.body)).toBe(201)
     expect(paid.body.ledger.posted).toBe(true)
     expect(await recon(usd)).toMatchObject({ inLedger: true, inStep: true })
-    const entry = (await db.select().from(schema.journalEntries).where(eq(schema.journalEntries.sourceType, 'invoice_payment')))[0]
+    const entry = (await db.select().from(schema.journalEntries).where(and(eq(schema.journalEntries.workspaceId, co.id), eq(schema.journalEntries.sourceType, 'invoice_payment'))))[0]
     const lines = await db.select().from(schema.journalLines).where(eq(schema.journalLines.entryId, entry.id))
     expect(lines.some((l: { credit: string }) => l.credit === '1000.00')).toBe(true)
     expect(lines.length).toBe(3)
