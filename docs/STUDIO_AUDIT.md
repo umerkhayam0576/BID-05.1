@@ -6,7 +6,7 @@ It was checked in a real browser: every screen was opened and every button on ea
 
 ## Result in one paragraph
 
-All 26 screens open and show content, and no screen crashed. The Studio is a **front-end prototype on sample data**, not yet a working system of record. What a person creates in it works while the page stays open and is **lost on reload**. Most of it is not connected to the company's real records, with a few exceptions listed below.
+All 26 screens open and show content, and no screen crashed. The Studio is a **front-end prototype on sample data**, not yet a working system of record. What a person creates in it works, and (since the corrections below) is kept across a reload **in that browser only**; it was originally lost on every reload. Most of it is not connected to the company's real records, with a few exceptions listed below.
 
 ## Found and fixed
 
