@@ -12,6 +12,7 @@ import { runDueMandates } from '../charity/service'
 import { expireSupportGrants } from '../support/service'
 import { companyLoanInstallments, companyLoans } from '../db/app-schema'
 import type { NotifyPayload } from './handlers'
+import { scanLedgerDrift, scanProbing, scanRepeatedDenials } from '../security/watch'
 
 /**
  * Recurring scans. Each scan looks for things that need attention and queues notification jobs with a deterministic
@@ -220,6 +221,7 @@ const SCANS: Array<[string, (now: Date) => Promise<number>]> = [
   ['loan-installments', async (now) => scanLoanInstallments(now)],
   ['charity-mandates', async (now) => runDueMandates(now)],
   ['ownership-effective', async (now) => applyDueOwnershipChanges(now)],
+  ['repeated-denials', scanRepeatedDenials], ['probing', scanProbing], ['ledger-drift', scanLedgerDrift],
   ['approvals', async (now) => { const r = await processDeadlines(now); return r.reminded + r.escalated + r.expired + r.continued }],
 ]
 
