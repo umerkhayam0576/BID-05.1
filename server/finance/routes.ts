@@ -538,7 +538,8 @@ router.get('/company/dashboard', async (req, res) => {
     )
     const totalExpenses = expenses
       .filter(
-        (row: any) => row.status !== 'rejected',
+        // Employee claims count once approved; one still waiting, sent back, cancelled or rejected is not an expense of the company yet.
+        (row: any) => !['rejected', 'pending_approval', 'needs_revision', 'cancelled'].includes(row.status),
       )
       .reduce(
         (sum: number, row: any) =>

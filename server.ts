@@ -22,6 +22,7 @@ import { systemRoutes } from './server/jobs/routes'
 import { clientPortalRoutes } from './server/clients/routes'
 import { approvalRoutes } from './server/approvals/routes'
 import { charityRoutes } from './server/charity/routes'
+import { expenseRoutes } from './server/expenses/routes'
 import { loanRoutes } from './server/loans/routes'
 import { ledgerRoutes } from './server/ledger/routes'
 import { paymentRoutes } from './server/payments/routes'
@@ -93,6 +94,7 @@ export function createApp() {
   app.use('/api/clients', requireAuthentication, clientPortalRoutes)
   app.use('/api/approvals', requireAuthentication, approvalRoutes)
   app.use('/api/charity', requireAuthentication, charityRoutes)
+  app.use('/api/expenses', requireAuthentication, expenseRoutes)
   app.use('/api/loans', requireAuthentication, loanRoutes)
   app.use('/api/ledger', requireAuthentication, ledgerRoutes)
   app.use('/api/payments', requireAuthentication, paymentRoutes)
