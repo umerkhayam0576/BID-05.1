@@ -963,4 +963,34 @@ DO $$ BEGIN
   ALTER TABLE "app_hr_payroll_items" ADD CONSTRAINT "app_hr_payroll_items_deduction_check" CHECK ("app_hr_payroll_items"."deduction_amount" >= 0 AND "app_hr_payroll_items"."deduction_amount" <= "app_hr_payroll_items"."gross_amount");
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
+-- Offboarding and advance write-offs (2026-10-20).
+CREATE TABLE IF NOT EXISTS "app_hr_offboardings" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"employee_id" uuid NOT NULL,
+	"last_working_day" date NOT NULL,
+	"reason" text NOT NULL,
+	"advance_treatment" text DEFAULT 'none' NOT NULL,
+	"write_off_reason" text,
+	"status" text DEFAULT 'initiated' NOT NULL,
+	"initiated_by_user_id" text NOT NULL,
+	"completed_by_user_id" text,
+	"completed_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_hr_offboardings_status_check" CHECK ("app_hr_offboardings"."status" in ('initiated', 'completed', 'cancelled')),
+	CONSTRAINT "app_hr_offboardings_treatment_check" CHECK ("app_hr_offboardings"."advance_treatment" in ('none', 'settle_in_final_pay', 'write_off'))
+);
+
+CREATE INDEX IF NOT EXISTS "app_hr_offboardings_workspace_idx" ON "app_hr_offboardings" USING btree ("workspace_id","status");
+CREATE UNIQUE INDEX IF NOT EXISTS "app_hr_offboardings_one_open_unique" ON "app_hr_offboardings" USING btree ("employee_id") WHERE "app_hr_offboardings"."status" = 'initiated';
+DO $$ BEGIN
+  ALTER TABLE "app_hr_offboardings" ADD CONSTRAINT "app_hr_offboardings_workspace_employee_fk" FOREIGN KEY ("employee_id","workspace_id") REFERENCES "public"."app_employees"("id","workspace_id") ON DELETE cascade ON UPDATE no action;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+ALTER TABLE "app_hr_advances" ADD COLUMN IF NOT EXISTS "written_off_amount" numeric(14, 2) DEFAULT '0' NOT NULL;
+ALTER TABLE "app_hr_advances" DROP CONSTRAINT IF EXISTS "app_hr_advances_status_check";
+ALTER TABLE "app_hr_advances" DROP CONSTRAINT IF EXISTS "app_hr_advances_repaid_check";
+ALTER TABLE "app_hr_advances" ADD CONSTRAINT "app_hr_advances_status_check" CHECK ("app_hr_advances"."status" in ('pending_approval', 'approved', 'disbursed', 'repaid', 'written_off', 'rejected', 'cancelled', 'needs_revision'));
+ALTER TABLE "app_hr_advances" ADD CONSTRAINT "app_hr_advances_repaid_check" CHECK ("app_hr_advances"."repaid_amount" >= 0 AND "app_hr_advances"."written_off_amount" >= 0 AND "app_hr_advances"."repaid_amount" + "app_hr_advances"."written_off_amount" <= "app_hr_advances"."amount");
+
 COMMIT;

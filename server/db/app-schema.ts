@@ -286,6 +286,8 @@ export const hrAdvances = pgTable('app_hr_advances', {
   disbursedAt: timestamp('disbursed_at', { withTimezone: true }),
   // Counted only when the payroll run that deducted it is PAID.
   repaidAmount: numeric('repaid_amount', { precision: 14, scale: 2 }).default('0').notNull(),
+  // What the company gave up when the person left owing money. Recorded by finance, with a reason, in the ledger.
+  writtenOffAmount: numeric('written_off_amount', { precision: 14, scale: 2 }).default('0').notNull(),
   ...timestamps,
 }, (table) => ({
   employeeForeignKey: foreignKey({
@@ -296,10 +298,10 @@ export const hrAdvances = pgTable('app_hr_advances', {
   workspaceIndex: index('app_hr_advances_workspace_idx').on(table.workspaceId, table.status),
   // One open advance per employee: a second request is refused until the first is repaid, rejected or cancelled.
   openUnique: uniqueIndex('app_hr_advances_one_open_unique').on(table.employeeId).where(sql`${table.status} in ('pending_approval', 'approved', 'disbursed')`),
-  statusCheck: check('app_hr_advances_status_check', sql`${table.status} in ('pending_approval', 'approved', 'disbursed', 'repaid', 'rejected', 'cancelled', 'needs_revision')`),
+  statusCheck: check('app_hr_advances_status_check', sql`${table.status} in ('pending_approval', 'approved', 'disbursed', 'repaid', 'written_off', 'rejected', 'cancelled', 'needs_revision')`),
   amountCheck: check('app_hr_advances_amount_check', sql`${table.amount} > 0 AND ${table.installmentAmount} > 0`),
   installmentsCheck: check('app_hr_advances_installments_check', sql`${table.installments} between 1 and 36`),
-  repaidCheck: check('app_hr_advances_repaid_check', sql`${table.repaidAmount} >= 0 AND ${table.repaidAmount} <= ${table.amount}`),
+  repaidCheck: check('app_hr_advances_repaid_check', sql`${table.repaidAmount} >= 0 AND ${table.writtenOffAmount} >= 0 AND ${table.repaidAmount} + ${table.writtenOffAmount} <= ${table.amount}`),
 }))
 
 export const hrPayrollDeductions = pgTable('app_hr_payroll_deductions', {
@@ -315,6 +317,34 @@ export const hrPayrollDeductions = pgTable('app_hr_payroll_deductions', {
   runAdvanceUnique: unique('app_hr_payroll_deductions_run_advance_unique').on(table.payrollRunId, table.advanceId),
   advanceIndex: index('app_hr_payroll_deductions_advance_idx').on(table.advanceId),
   amountCheck: check('app_hr_payroll_deductions_amount_check', sql`${table.amount} > 0`),
+}))
+
+export const hrOffboardings = pgTable('app_hr_offboardings', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  employeeId: uuid('employee_id').notNull(),
+  lastWorkingDay: date('last_working_day').notNull(),
+  reason: text('reason').notNull(),
+  // What happens to an unpaid salary advance: 'none' (decide later), 'settle_in_final_pay' (the next payroll draft deducts the whole
+  // balance, up to that month's gross pay), or 'write_off' (finance gives it up, recorded in the ledger).
+  advanceTreatment: text('advance_treatment').default('none').notNull(),
+  writeOffReason: text('write_off_reason'),
+  status: text('status').default('initiated').notNull(),
+  initiatedByUserId: text('initiated_by_user_id').notNull(),
+  completedByUserId: text('completed_by_user_id'),
+  completedAt: timestamp('completed_at', { withTimezone: true }),
+  ...timestamps,
+}, (table) => ({
+  employeeForeignKey: foreignKey({
+    name: 'app_hr_offboardings_workspace_employee_fk',
+    columns: [table.employeeId, table.workspaceId],
+    foreignColumns: [employees.id, employees.workspaceId],
+  }).onDelete('cascade'),
+  workspaceIndex: index('app_hr_offboardings_workspace_idx').on(table.workspaceId, table.status),
+  // One offboarding in progress per employee.
+  openUnique: uniqueIndex('app_hr_offboardings_one_open_unique').on(table.employeeId).where(sql`${table.status} = 'initiated'`),
+  statusCheck: check('app_hr_offboardings_status_check', sql`${table.status} in ('initiated', 'completed', 'cancelled')`),
+  treatmentCheck: check('app_hr_offboardings_treatment_check', sql`${table.advanceTreatment} in ('none', 'settle_in_final_pay', 'write_off')`),
 }))
 
 export const projects = pgTable('app_projects', {
@@ -2278,6 +2308,7 @@ export const appSchema = {
   expenseReceipts,
   hrAdvances,
   hrPayrollDeductions,
+  hrOffboardings,
   auditLogs,
   financeAccounts,
   financeTransactions,

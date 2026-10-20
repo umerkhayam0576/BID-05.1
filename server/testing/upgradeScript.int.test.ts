@@ -21,7 +21,7 @@ describe('existing-database upgrade script', () => {
       'app_sales_lead_ownership_events', 'app_commission_policies', 'app_client_acquisitions', 'app_commissions', 'app_commission_events',
       'app_telephony_calls', 'app_telephony_connections', 'app_telephony_do_not_call', 'app_telephony_webhook_events',
       'app_project_settings', 'app_project_events', 'app_time_entries', 'app_jobs', 'app_scheduler_runs',
-      'app_qa_templates', 'app_deliverable_reviews', 'app_deliverable_defects', 'app_deliveries', 'app_delivery_events', 'app_approval_policies', 'app_approval_requests', 'app_approval_decisions', 'app_approval_delegations', 'app_approval_absences', 'app_charity_requests', 'app_charity_mandates', 'app_charity_payments', 'app_company_loan_installments', 'app_company_loan_restructures', 'app_ledger_accounts', 'app_journal_entries', 'app_journal_lines', 'app_budgets', 'app_budget_changes', 'app_payment_requests', 'app_distributions', 'app_distribution_lines', 'app_support_access_grants', 'app_security_events', 'app_expense_receipts', 'app_hr_leave_policies', 'app_hr_advances', 'app_hr_payroll_deductions',
+      'app_qa_templates', 'app_deliverable_reviews', 'app_deliverable_defects', 'app_deliveries', 'app_delivery_events', 'app_approval_policies', 'app_approval_requests', 'app_approval_decisions', 'app_approval_delegations', 'app_approval_absences', 'app_charity_requests', 'app_charity_mandates', 'app_charity_payments', 'app_company_loan_installments', 'app_company_loan_restructures', 'app_ledger_accounts', 'app_journal_entries', 'app_journal_lines', 'app_budgets', 'app_budget_changes', 'app_payment_requests', 'app_distributions', 'app_distribution_lines', 'app_support_access_grants', 'app_security_events', 'app_expense_receipts', 'app_hr_leave_policies', 'app_hr_advances', 'app_hr_payroll_deductions', 'app_hr_offboardings',
     ]
     try {
       // Put the database back into its "before" state.
@@ -79,6 +79,8 @@ describe('existing-database upgrade script', () => {
       expect(deliverableColumns).toEqual(expect.arrayContaining(['approved_at', 'approved_by_user_id']))
       const payrollItemColumns = (await client.query(`select column_name from information_schema.columns where table_name = 'app_hr_payroll_items'`)).rows.map((r) => r.column_name)
       expect(payrollItemColumns).toContain('deduction_amount')
+      const advanceColumns = (await client.query(`select column_name from information_schema.columns where table_name = 'app_hr_advances'`)).rows.map((r) => r.column_name)
+      expect(advanceColumns).toContain('written_off_amount')
       expect(indexesOf(await client.query(`select indexname from pg_indexes where tablename = 'app_hr_advances'`))).toContain('app_hr_advances_one_open_unique')
       // Existing rows survive and the new columns start empty.
       const lead = (await client.query(`select company_name, email, merged_into_lead_id from app_sales_leads where workspace_id = $1`, [workspace.id])).rows[0]

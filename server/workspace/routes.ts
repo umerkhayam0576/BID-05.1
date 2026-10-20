@@ -11,7 +11,7 @@ import { recordAudit, verifyAuditChain } from '../audit/auditLog'
 import { assertLeaveAvailable, LeaveBalanceError } from '../hr/leaveBalances'
 import { payPayrollRun, PayrollPostingError } from '../hr/payrollPosting'
 import { remainingToSchedule } from '../hr/advances'
-import { attendanceRecords, auditLogs, clients, departments, employeeCompensation, employees, hrAdvances, hrAttendance, hrLeaveRequests, hrPayrollDeductions, hrPayrollItems, hrPayrollRuns, memberships, notifications, projects, projectAccess, reminders, salesActivities, salesLeads, workspaceInvitations, users, roles, permissions, rolePermissions, userRoles } from '../db/app-schema'
+import { attendanceRecords, auditLogs, clients, departments, employeeCompensation, employees, hrAdvances, hrOffboardings, hrAttendance, hrLeaveRequests, hrPayrollDeductions, hrPayrollItems, hrPayrollRuns, memberships, notifications, projects, projectAccess, reminders, salesActivities, salesLeads, workspaceInvitations, users, roles, permissions, rolePermissions, userRoles } from '../db/app-schema'
 
 export const workspaceRoutes = Router()
 
@@ -920,9 +920,12 @@ workspaceRoutes.post('/hr/payroll-runs', async (req, res) => {
           .orderBy(hrAdvances.disbursedAt).for('update')
         let room = BigInt(Math.round(Number(item.grossAmount) * 100))
         let deducted = 0n
+        // A person who is leaving and chose to settle from final pay has the WHOLE balance taken, up to this month's gross pay.
+        const [settling] = await tx.select({ id: hrOffboardings.id }).from(hrOffboardings)
+          .where(and(eq(hrOffboardings.workspaceId, workspaceId), eq(hrOffboardings.employeeId, item.employeeId), eq(hrOffboardings.status, 'initiated'), eq(hrOffboardings.advanceTreatment, 'settle_in_final_pay'))).limit(1)
         for (const advance of advances) {
           const remaining = await remainingToSchedule(tx, advance)
-          const installment = BigInt(Math.round(Number(advance.installmentAmount) * 100))
+          const installment = settling ? remaining : BigInt(Math.round(Number(advance.installmentAmount) * 100))
           const take = [installment, remaining, room].reduce((least, value) => (value < least ? value : least))
           if (take <= 0n) continue
           await tx.insert(hrPayrollDeductions).values({ workspaceId, payrollRunId: run.id, payrollItemId: item.id, advanceId: advance.id, amount: (Number(take) / 100).toFixed(2) })

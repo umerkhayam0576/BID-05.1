@@ -59,7 +59,7 @@ advanceRoutes.get('/', async (req, res) => {
     return res.json({ advances: rows.map((r: { advance: typeof hrAdvances.$inferSelect; employeeName: string }) => ({
       id: r.advance.id, employeeName: r.employeeName, requestedByUserId: r.advance.requestedByUserId, amount: r.advance.amount, currency: r.advance.currency, installments: r.advance.installments,
       installmentAmount: r.advance.installmentAmount, reason: r.advance.reason, status: r.advance.status, repaidAmount: r.advance.repaidAmount,
-      outstanding: ((Math.round(Number(r.advance.amount) * 100) - Math.round(Number(r.advance.repaidAmount) * 100)) / 100).toFixed(2), disbursedAt: r.advance.disbursedAt, approvalRequestId: r.advance.approvalRequestId, createdAt: r.advance.createdAt,
+      outstanding: ((Math.round(Number(r.advance.amount) * 100) - Math.round(Number(r.advance.repaidAmount) * 100) - Math.round(Number(r.advance.writtenOffAmount) * 100)) / 100).toFixed(2), disbursedAt: r.advance.disbursedAt, approvalRequestId: r.advance.approvalRequestId, createdAt: r.advance.createdAt,
     })) })
   } catch (error) { return fail(res, error, 'Could not load advances') }
 })

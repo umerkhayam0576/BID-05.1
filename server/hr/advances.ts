@@ -104,11 +104,11 @@ export async function disburseAdvance(input: { workspaceId: string; advanceId: s
  * What can still be deducted from an advance: its amount, less what was repaid, less what is already planned in payroll runs that are
  * still open (draft or approved). A cancelled run releases its deductions; a paid run's deductions are already in repaid_amount.
  */
-export async function remainingToSchedule(tx: any, advance: { id: string; amount: string; repaidAmount: string }): Promise<bigint> {
+export async function remainingToSchedule(tx: any, advance: { id: string; amount: string; repaidAmount: string; writtenOffAmount: string }): Promise<bigint> {
   const [planned] = await tx.select({ total: sql<string>`coalesce(sum(${hrPayrollDeductions.amount}), 0)::text` }).from(hrPayrollDeductions)
     .innerJoin(hrPayrollRuns, eq(hrPayrollRuns.id, hrPayrollDeductions.payrollRunId))
     .where(and(eq(hrPayrollDeductions.advanceId, advance.id), inArray(hrPayrollRuns.status, ['draft', 'approved'])))
-  return cents(advance.amount) - cents(advance.repaidAmount) - cents(planned?.total ?? '0')
+  return cents(advance.amount) - cents(advance.repaidAmount) - cents(advance.writtenOffAmount) - cents(planned?.total ?? '0')
 }
 
 /* ------------------------------------------------------------------------------- engine hooks */

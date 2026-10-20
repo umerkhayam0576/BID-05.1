@@ -1070,12 +1070,13 @@ CREATE TABLE "app_hr_advances" (
 	"disbursed_account_id" uuid,
 	"disbursed_at" timestamp with time zone,
 	"repaid_amount" numeric(14, 2) DEFAULT '0' NOT NULL,
+	"written_off_amount" numeric(14, 2) DEFAULT '0' NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "app_hr_advances_status_check" CHECK ("app_hr_advances"."status" in ('pending_approval', 'approved', 'disbursed', 'repaid', 'rejected', 'cancelled', 'needs_revision')),
+	CONSTRAINT "app_hr_advances_status_check" CHECK ("app_hr_advances"."status" in ('pending_approval', 'approved', 'disbursed', 'repaid', 'written_off', 'rejected', 'cancelled', 'needs_revision')),
 	CONSTRAINT "app_hr_advances_amount_check" CHECK ("app_hr_advances"."amount" > 0 AND "app_hr_advances"."installment_amount" > 0),
 	CONSTRAINT "app_hr_advances_installments_check" CHECK ("app_hr_advances"."installments" between 1 and 36),
-	CONSTRAINT "app_hr_advances_repaid_check" CHECK ("app_hr_advances"."repaid_amount" >= 0 AND "app_hr_advances"."repaid_amount" <= "app_hr_advances"."amount")
+	CONSTRAINT "app_hr_advances_repaid_check" CHECK ("app_hr_advances"."repaid_amount" >= 0 AND "app_hr_advances"."written_off_amount" >= 0 AND "app_hr_advances"."repaid_amount" + "app_hr_advances"."written_off_amount" <= "app_hr_advances"."amount")
 );
 
 CREATE TABLE "app_hr_attendance" (
@@ -1126,6 +1127,24 @@ CREATE TABLE "app_hr_leave_requests" (
 	CONSTRAINT "app_hr_leave_requests_dates_check" CHECK ("app_hr_leave_requests"."end_date" >= "app_hr_leave_requests"."start_date"),
 	CONSTRAINT "app_hr_leave_requests_type_check" CHECK ("app_hr_leave_requests"."leave_type" IN ('annual', 'sick', 'unpaid', 'other')),
 	CONSTRAINT "app_hr_leave_requests_status_check" CHECK ("app_hr_leave_requests"."status" IN ('pending', 'approved', 'declined', 'cancelled'))
+);
+
+CREATE TABLE "app_hr_offboardings" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"employee_id" uuid NOT NULL,
+	"last_working_day" date NOT NULL,
+	"reason" text NOT NULL,
+	"advance_treatment" text DEFAULT 'none' NOT NULL,
+	"write_off_reason" text,
+	"status" text DEFAULT 'initiated' NOT NULL,
+	"initiated_by_user_id" text NOT NULL,
+	"completed_by_user_id" text,
+	"completed_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_hr_offboardings_status_check" CHECK ("app_hr_offboardings"."status" in ('initiated', 'completed', 'cancelled')),
+	CONSTRAINT "app_hr_offboardings_treatment_check" CHECK ("app_hr_offboardings"."advance_treatment" in ('none', 'settle_in_final_pay', 'write_off'))
 );
 
 CREATE TABLE "app_hr_payroll_deductions" (
@@ -2088,6 +2107,7 @@ ALTER TABLE "app_group_members" ADD CONSTRAINT "app_group_members_group_fk" FORE
 ALTER TABLE "app_hr_advances" ADD CONSTRAINT "app_hr_advances_workspace_employee_fk" FOREIGN KEY ("employee_id","workspace_id") REFERENCES "public"."app_employees"("id","workspace_id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "app_hr_attendance" ADD CONSTRAINT "app_hr_attendance_workspace_employee_fk" FOREIGN KEY ("employee_id","workspace_id") REFERENCES "public"."app_employees"("id","workspace_id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "app_hr_leave_requests" ADD CONSTRAINT "app_hr_leave_requests_workspace_employee_fk" FOREIGN KEY ("employee_id","workspace_id") REFERENCES "public"."app_employees"("id","workspace_id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "app_hr_offboardings" ADD CONSTRAINT "app_hr_offboardings_workspace_employee_fk" FOREIGN KEY ("employee_id","workspace_id") REFERENCES "public"."app_employees"("id","workspace_id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "app_hr_payroll_items" ADD CONSTRAINT "app_hr_payroll_items_workspace_run_fk" FOREIGN KEY ("payroll_run_id","workspace_id") REFERENCES "public"."app_hr_payroll_runs"("id","workspace_id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "app_hr_payroll_items" ADD CONSTRAINT "app_hr_payroll_items_workspace_employee_fk" FOREIGN KEY ("employee_id","workspace_id") REFERENCES "public"."app_employees"("id","workspace_id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "app_project_deliverables" ADD CONSTRAINT "app_project_deliverables_project_fk" FOREIGN KEY ("project_id") REFERENCES "public"."app_projects"("id") ON DELETE cascade ON UPDATE no action;
@@ -2126,6 +2146,8 @@ CREATE INDEX "app_group_companies_workspace_idx" ON "app_group_companies" USING 
 CREATE INDEX "app_group_members_user_idx" ON "app_group_members" USING btree ("user_id");
 CREATE INDEX "app_hr_advances_workspace_idx" ON "app_hr_advances" USING btree ("workspace_id","status");
 CREATE UNIQUE INDEX "app_hr_advances_one_open_unique" ON "app_hr_advances" USING btree ("employee_id") WHERE "app_hr_advances"."status" in ('pending_approval', 'approved', 'disbursed');
+CREATE INDEX "app_hr_offboardings_workspace_idx" ON "app_hr_offboardings" USING btree ("workspace_id","status");
+CREATE UNIQUE INDEX "app_hr_offboardings_one_open_unique" ON "app_hr_offboardings" USING btree ("employee_id") WHERE "app_hr_offboardings"."status" = 'initiated';
 CREATE INDEX "app_hr_payroll_deductions_advance_idx" ON "app_hr_payroll_deductions" USING btree ("advance_id");
 CREATE INDEX "app_jobs_due_idx" ON "app_jobs" USING btree ("status","run_at");
 CREATE INDEX "app_jobs_workspace_idx" ON "app_jobs" USING btree ("workspace_id","status");
