@@ -27,6 +27,16 @@ interface LeaveRequest {
   createdAt: string
 }
 
+interface LeaveBalance {
+  leaveType: string
+  tracked: boolean
+  allowance: string | null
+  carriedOver: string
+  used: string
+  pending: string
+  available: string | null
+}
+
 interface SelfServiceData {
   employee: EmployeeSummary
   attendance: AttendanceRecord[]
@@ -65,6 +75,7 @@ export function EmployeeHrSelfService({ workspaceId, readOnlyPreview }: Employee
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
   const [reason, setReason] = useState('')
+  const [balances, setBalances] = useState<LeaveBalance[]>([])
 
   const loadData = useCallback(async () => {
     if (readOnlyPreview) return
@@ -76,6 +87,10 @@ export function EmployeeHrSelfService({ workspaceId, readOnlyPreview }: Employee
       const result = await response.json().catch(() => null)
       if (!response.ok) throw new Error(result?.error || `Failed to load HR records (${response.status})`)
       setData(result as SelfServiceData)
+      // Balances are optional: a person who may not view leave, or has no policy, simply sees none.
+      const balanceResponse = await fetch(`/api/workspace/hr/leave/balances/me?workspaceId=${encodeURIComponent(workspaceId)}&year=${month.slice(0, 4)}`, { credentials: 'include' })
+      const balanceResult = await balanceResponse.json().catch(() => null)
+      setBalances(balanceResponse.ok && Array.isArray(balanceResult?.balances) ? (balanceResult.balances as LeaveBalance[]).filter((b) => b.tracked) : [])
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Failed to load your HR records')
     } finally {
@@ -229,6 +244,29 @@ export function EmployeeHrSelfService({ workspaceId, readOnlyPreview }: Employee
                 </div>
               )}
             </section>
+
+            {balances.length > 0 && (
+              <section className="rounded-xl border border-slate-200 bg-white p-5" aria-label="My leave balances">
+                <div className="mb-4 flex items-center gap-2">
+                  <CalendarDays size={18} className="text-indigo-600" />
+                  <h2 className="font-semibold text-slate-900">My leave balances · {month.slice(0, 4)}</h2>
+                </div>
+                <ul className="space-y-3">
+                  {balances.map((balance) => (
+                    <li key={balance.leaveType} className="rounded-lg border border-slate-100 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-medium capitalize text-slate-800">{balance.leaveType} leave</span>
+                        <span className="text-sm font-semibold text-slate-900">{balance.available} days available</span>
+                      </div>
+                      <p className="mt-1 text-xs text-slate-500">
+                        Allowance {balance.allowance}{Number(balance.carriedOver) > 0 ? ` + ${balance.carriedOver} carried over` : ''} · used {balance.used} · waiting for approval {balance.pending}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-3 text-xs text-slate-500">Working days, Monday to Friday. Requests that would exceed your balance are refused.</p>
+              </section>
+            )}
 
             <section className="rounded-xl border border-slate-200 bg-white p-5">
               <div className="mb-4 flex items-center gap-2">

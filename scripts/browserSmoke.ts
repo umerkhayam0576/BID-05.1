@@ -318,6 +318,23 @@ async function main() {
     rmSync(receiptPath, { force: true })
     await h.shot(ownerPage, '11e-expenses')
 
+    // Leave policies and balances
+    await clickByText(ownerPage, 'People & Access')
+    check('leave policies: HR section explains working days and untracked types', await waitForText(ownerPage, 'Leave policies & balances') && await waitForText(ownerPage, 'never blocks a request'))
+    check('leave policies: no allowance yet, so no balances', await waitForText(ownerPage, 'no balances to show'))
+    const allowanceField = await ownerPage.waitForSelector('input[aria-label="Annual allowance"]')
+    await allowanceField!.type('20')
+    const saveButtons = await ownerPage.$$('button')
+    let saved = false
+    for (const button of saveButtons) {
+      const label = await button.evaluate((el) => (el.textContent ?? '').trim())
+      const inRow = await button.evaluate((el) => Boolean(el.closest('tr')?.querySelector('input[aria-label="Annual allowance"]')))
+      if (label === 'Save' && inRow) { await button.click(); saved = true; break }
+    }
+    check('leave policies: owner saves an annual allowance', saved && await waitForText(ownerPage, 'Annual leave policy saved'))
+    check('leave policies: balances for the year now show', await waitForText(ownerPage, 'Balances for') && await waitForText(ownerPage, 'Annual: used / pending / available'))
+    await h.shot(ownerPage, '11f-leave-policies')
+
     // Manual journal entry, approval and automation settings
     const journalPolicy = await api('owner', '/policies', { requestType: 'journal_entry', name: 'Smoke journal', mode: 'single', eligibleUserIds: [co.users.owner.id], allowRequesterApprove: true, riskClass: 'high', currency: 'USD' })
     check('journal: a policy exists for manual entries', journalPolicy.status === 201, String(journalPolicy.status))

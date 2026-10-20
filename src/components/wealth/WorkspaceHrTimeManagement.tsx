@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CalendarDays, Clock3, RefreshCw } from 'lucide-react';
+import { LeavePoliciesPanel } from './LeavePoliciesPanel';
 
 interface EmployeeOption {
   id: string;
@@ -238,6 +239,7 @@ export const WorkspaceHrTimeManagement: React.FC<{ workspaceId: string }> = ({ w
   if (!workspaceId) return null;
 
   return (
+    <>
     <section className="mb-6 rounded-xl border border-[#222a3d] bg-[#0f172a]">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#222a3d] p-5">
         <div>
@@ -335,5 +337,7 @@ export const WorkspaceHrTimeManagement: React.FC<{ workspaceId: string }> = ({ w
         )}
       </div>
     </section>
+    {canViewLeave && <LeavePoliciesPanel workspaceId={workspaceId} />}
+    </>
   );
 };
