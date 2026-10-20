@@ -358,6 +358,11 @@ async function main() {
     // Payroll: seed one employee with this month's compensation, then draft, approve and pay it through the screen.
     const payrollMonth = new Date().toISOString().slice(0, 7)
     const [payrollEmployee] = await db.insert(schema.employees).values({ workspaceId: co.id, name: 'Payroll Pat', employeeNumber: `PAY-${Date.now()}` }).returning({ id: schema.employees.id })
+    // A second leaver whose last working day is still ahead, started through the API so the screen has a blocked checklist to show.
+    const [futureEmployee] = await db.insert(schema.employees).values({ workspaceId: co.id, name: 'Future Fran', employeeNumber: `FUT-${Date.now()}` }).returning({ id: schema.employees.id })
+    const futureDay = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10)
+    const futureStart = await fetch(`${h.baseUrl}/api/workspace/hr/offboarding`, { method: 'POST', headers: { ...bearer(co.users.owner), 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId: co.id, employeeId: futureEmployee.id, lastWorkingDay: futureDay, reason: 'Contract ends' }) })
+    check('offboarding: a leaver with a future last day can be started', futureStart.status === 201, String(futureStart.status))
     await db.insert(schema.employeeCompensation).values({ workspaceId: co.id, employeeId: payrollEmployee.id, effectiveMonth: `${payrollMonth}-01`, grossAmount: '1500.00', currency: 'USD', payFrequency: 'monthly', createdByUserId: co.users.owner.id })
     // Leave policies and balances
     await clickByText(ownerPage, 'People & Access')
@@ -386,6 +391,15 @@ async function main() {
     const payrollEntries = await db.select().from(schema.journalEntries).where(eq(schema.journalEntries.workspaceId, co.id))
     check('payroll: exactly one ledger entry was posted for the run', payrollEntries.filter((e: { sourceType: string }) => e.sourceType === 'payroll_run').length === 1)
     check('payroll: the history shows the paid run and the total paid per currency', await waitForText(ownerPage, 'Payroll history') && await waitForText(ownerPage, 'Paid in') && await waitForText(ownerPage, 'no tax or other deductions'))
+    check('offboarding: the screen explains that completing ends access and payroll comes first', await waitForText(ownerPage, 'Offboarding & final settlement') && await waitForText(ownerPage, 'ends their access'))
+    check('offboarding: a blocked leaver shows why they cannot be completed yet', await waitForText(ownerPage, 'Future Fran') && await waitForText(ownerPage, 'has not arrived yet') && await waitForText(ownerPage, 'not ready'))
+    await ownerPage.select('select[aria-label="Leaving employee"]', payrollEmployee.id)
+    await ownerPage.type('input[aria-label="Reason for leaving"]', 'Resigned')
+    check('offboarding: owner starts an offboarding for the payroll employee', await clickByText(ownerPage, 'Start offboarding', 'button') && await waitForText(ownerPage, 'Offboarding started'))
+    check('offboarding: with the final payroll paid and nothing owed, the person is ready', await waitForText(ownerPage, 'ready to complete'))
+    check('offboarding: owner completes it', await clickByText(ownerPage, 'Complete offboarding', 'button') && await waitForText(ownerPage, 'has been offboarded'))
+    const patRow = await db.select().from(schema.employees).where(eq(schema.employees.id, payrollEmployee.id))
+    check('offboarding: the employee is now terminated', patRow[0].status === 'terminated')
     await h.shot(ownerPage, '11f-leave-policies')
 
     // Security headers and the Content-Security-Policy
