@@ -2096,6 +2096,44 @@ export const supportAccessGrants = pgTable('app_support_access_grants', {
   hoursCheck: check('app_support_access_grants_hours_check', sql`${table.requestedHours} between 1 and 24`),
 }))
 
+// Platform-level record of refused requests by people who are NOT members of the company they aimed at. Never shown inside a company.
+export const securityEvents = pgTable('app_security_events', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  userId: text('user_id').notNull(),
+  workspaceAttempted: text('workspace_attempted'),
+  eventType: text('event_type').notNull(),
+  method: text('method').notNull(),
+  route: text('route').notNull(),
+  status: integer('status').notNull(),
+  ip: text('ip'),
+  createdAt: timestamps.createdAt,
+}, (table) => ({
+  userIndex: index('app_security_events_user_idx').on(table.userId, table.createdAt),
+  workspaceIndex: index('app_security_events_workspace_idx').on(table.workspaceAttempted, table.createdAt),
+}))
+
+// A proposed manual journal entry. Nothing is posted to the ledger until the approval engine approves it.
+export const manualJournalProposals = pgTable('app_manual_journal_proposals', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  requesterUserId: text('requester_user_id').notNull(),
+  entryDate: date('entry_date').notNull(),
+  memo: text('memo').notNull(),
+  reason: text('reason').notNull(),
+  currency: text('currency').notNull(),
+  totalAmount: numeric('total_amount', { precision: 16, scale: 2 }).notNull(),
+  lines: jsonb('lines').notNull(),
+  status: text('status').default('pending').notNull(),
+  approvalRequestId: uuid('approval_request_id'),
+  journalEntryId: uuid('journal_entry_id'),
+  appliedAt: timestamp('applied_at', { withTimezone: true }),
+  ...timestamps,
+}, (table) => ({
+  workspaceIndex: index('app_manual_journal_proposals_workspace_idx').on(table.workspaceId, table.status),
+  statusCheck: check('app_manual_journal_proposals_status_check', sql`${table.status} in ('pending', 'applied', 'rejected', 'cancelled', 'needs_revision')`),
+  amountCheck: check('app_manual_journal_proposals_amount_check', sql`${table.totalAmount} > 0`),
+}))
+
 export const appSchema = {
   users,
   userCredentials,
@@ -2173,6 +2211,8 @@ export const appSchema = {
   salesLeadOwnershipEvents,
   jobs,
   schedulerRuns,
+  securityEvents,
+  manualJournalProposals,
   budgets,
   budgetChanges,
   paymentRequests,

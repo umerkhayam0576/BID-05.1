@@ -27,6 +27,7 @@ import { ledgerRoutes } from './server/ledger/routes'
 import { paymentRoutes } from './server/payments/routes'
 import { distributionRoutes } from './server/distributions/routes'
 import { supportRoutes } from './server/support/routes'
+import { denialLogger } from './server/security/denials'
 import { startScheduler } from './server/jobs/scheduler'
 import { requireAuthentication } from './server/auth/middleware'
 import { entityRoutes } from './server/entity/routes'
@@ -64,6 +65,7 @@ export function createApp() {
     verify: (req, _res, buf) => { (req as express.Request & { rawBody?: Buffer }).rawBody = buf },
   }))
   app.use(sanitizeServerErrors)
+  app.use(denialLogger)
   app.use('/uploads', express.static(path.join(process.cwd(), 'uploads')))
 
   app.use('/api/auth', authRoutes)

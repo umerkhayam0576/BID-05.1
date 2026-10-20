@@ -4,8 +4,9 @@ import { and, asc, eq, inArray } from 'drizzle-orm'
 import { db } from '../db'
 import { assertPermission, resolveAuthorizationContext } from '../auth/authorization'
 import { recordAudit } from '../audit/auditLog'
-import { journalEntries, journalLines, ledgerAccounts } from '../db/app-schema'
-import { ApprovalError } from '../approvals/engine'
+import { journalEntries, journalLines, ledgerAccounts, manualJournalProposals } from '../db/app-schema'
+import { ApprovalError, cancelRequest } from '../approvals/engine'
+import { listProposals, proposeJournalEntry } from './manual'
 import { listEntries, reconcile, reportByCurrency, reverseEntry, trialBalance } from './service'
 
 /** Read access to the double-entry ledger, and reversal of entries. Mounted at /api/ledger. */
@@ -97,4 +98,31 @@ ledgerRoutes.post('/entries/:id/reverse', async (req, res) => {
     await recordAudit(req, { workspaceId, action: 'ledger.entry_reversed', entityType: 'journal_entry', entityId: req.params.id, actorRole: ctx.role.code, after: { reversalEntryId: result.entry.id }, reason })
     return res.status(201).json({ entry: result.entry })
   } catch (error) { return fail(res, error, 'Could not reverse the entry') }
+})
+
+// Manual entries are proposals decided by the approval engine; nothing reaches the ledger until approved.
+ledgerRoutes.post('/proposals', async (req, res) => {
+  try {
+    const { workspaceId, ctx } = await context(req, 'finance.manage')
+    const result = await proposeJournalEntry({ workspaceId, actor: { userId: ctx.userId, role: ctx.role.code, req }, body: req.body ?? {} })
+    return res.status(201).json(result)
+  } catch (error) { return fail(res, error, 'Could not propose the entry') }
+})
+
+ledgerRoutes.get('/proposals', async (req, res) => {
+  try {
+    const { workspaceId, ctx } = await context(req, 'finance.view')
+    return res.json({ proposals: await listProposals(workspaceId, ctx.permissions.includes('finance.manage') ? undefined : ctx.userId) })
+  } catch (error) { return fail(res, error, 'Could not load proposals') }
+})
+
+ledgerRoutes.post('/proposals/:id/cancel', async (req, res) => {
+  try {
+    const { workspaceId, ctx } = await context(req, 'finance.manage')
+    const [row] = UUID.test(req.params.id) ? await db.select().from(manualJournalProposals).where(and(eq(manualJournalProposals.id, req.params.id), eq(manualJournalProposals.workspaceId, workspaceId))).limit(1) : []
+    if (!row || !row.approvalRequestId) throw new ApprovalError(404, 'Proposal not found')
+    if (row.status !== 'pending') throw new ApprovalError(409, `A proposal that is ${row.status.replace('_', ' ')} cannot be cancelled`)
+    await cancelRequest({ workspaceId, requestId: row.approvalRequestId, actorUserId: ctx.userId, reason: typeof req.body?.reason === 'string' ? req.body.reason : null, allowAnyone: ctx.permissions.includes('governance.manage') }, { userId: ctx.userId, role: ctx.role.code, req })
+    return res.json({ cancelled: true })
+  } catch (error) { return fail(res, error, 'Could not cancel the proposal') }
 })

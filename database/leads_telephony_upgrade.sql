@@ -666,6 +666,25 @@ CREATE TABLE IF NOT EXISTS "app_distribution_lines" (
 	CONSTRAINT "app_distribution_lines_status_check" CHECK ("app_distribution_lines"."status" in ('pending', 'paid')),
 	CONSTRAINT "app_distribution_lines_amount_check" CHECK ("app_distribution_lines"."amount" >= 0)
 );
+CREATE TABLE IF NOT EXISTS "app_manual_journal_proposals" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"requester_user_id" text NOT NULL,
+	"entry_date" date NOT NULL,
+	"memo" text NOT NULL,
+	"reason" text NOT NULL,
+	"currency" text NOT NULL,
+	"total_amount" numeric(16, 2) NOT NULL,
+	"lines" jsonb NOT NULL,
+	"status" text DEFAULT 'pending' NOT NULL,
+	"approval_request_id" uuid,
+	"journal_entry_id" uuid,
+	"applied_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_manual_journal_proposals_status_check" CHECK ("app_manual_journal_proposals"."status" in ('pending', 'applied', 'rejected', 'cancelled', 'needs_revision')),
+	CONSTRAINT "app_manual_journal_proposals_amount_check" CHECK ("app_manual_journal_proposals"."total_amount" > 0)
+);
 CREATE TABLE IF NOT EXISTS "app_support_access_grants" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"workspace_id" uuid NOT NULL,
@@ -682,6 +701,17 @@ CREATE TABLE IF NOT EXISTS "app_support_access_grants" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "app_support_access_grants_status_check" CHECK ("app_support_access_grants"."status" in ('requested', 'active', 'rejected', 'revoked', 'expired', 'cancelled')),
 	CONSTRAINT "app_support_access_grants_hours_check" CHECK ("app_support_access_grants"."requested_hours" between 1 and 24)
+);
+CREATE TABLE IF NOT EXISTS "app_security_events" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"user_id" text NOT NULL,
+	"workspace_attempted" text,
+	"event_type" text NOT NULL,
+	"method" text NOT NULL,
+	"route" text NOT NULL,
+	"status" integer NOT NULL,
+	"ip" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 ALTER TABLE "app_project_deliverables" ADD COLUMN IF NOT EXISTS "approved_at" timestamp with time zone;
 ALTER TABLE "app_project_deliverables" ADD COLUMN IF NOT EXISTS "approved_by_user_id" text;
@@ -721,6 +751,9 @@ CREATE INDEX IF NOT EXISTS "app_payment_requests_workspace_idx" ON "app_payment_
 CREATE INDEX IF NOT EXISTS "app_payment_requests_budget_idx" ON "app_payment_requests" USING btree ("budget_id","status");
 CREATE INDEX IF NOT EXISTS "app_project_events_project_idx" ON "app_project_events" USING btree ("workspace_id","project_id","created_at");
 CREATE INDEX IF NOT EXISTS "app_sales_lead_ownership_events_lead_idx" ON "app_sales_lead_ownership_events" USING btree ("workspace_id","lead_id","created_at");
+CREATE INDEX IF NOT EXISTS "app_security_events_user_idx" ON "app_security_events" USING btree ("user_id","created_at");
+CREATE INDEX IF NOT EXISTS "app_security_events_workspace_idx" ON "app_security_events" USING btree ("workspace_attempted","created_at");
+CREATE INDEX IF NOT EXISTS "app_manual_journal_proposals_workspace_idx" ON "app_manual_journal_proposals" USING btree ("workspace_id","status");
 CREATE INDEX IF NOT EXISTS "app_support_access_grants_workspace_idx" ON "app_support_access_grants" USING btree ("workspace_id","status");
 CREATE INDEX IF NOT EXISTS "app_telephony_calls_lead_idx" ON "app_telephony_calls" USING btree ("workspace_id","lead_id","created_at");
 CREATE INDEX IF NOT EXISTS "app_telephony_calls_owner_idx" ON "app_telephony_calls" USING btree ("workspace_id","owner_user_id","created_at");

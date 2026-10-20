@@ -103,12 +103,16 @@ describe('sensitive actions are recorded', () => {
     }
   })
 
-  it('does not record refused or failed attempts', async () => {
+  it('records a refused attempt only as an access denial, never as the action that was refused', async () => {
     const before = await actions(acme, bearer(acme.users.owner), '&limit=100')
     await request(app).post('/api/workspace/roles').set(bearer(acme.users.worker)).send({ workspaceId: acme.id, name: 'Nope', code: 'NOPE_X' })
     await request(app).patch('/api/workspace/hr/payroll-runs/00000000-0000-0000-0000-000000000000').set(bearer(acme.users.finance)).send({ workspaceId: acme.id, status: 'paid' })
+    await new Promise((resolve) => setTimeout(resolve, 500))
     const after = await actions(acme, bearer(acme.users.owner), '&limit=100')
-    expect(after.length).toBe(before.length)
+    const added = after.slice(0, after.length - before.length > 0 ? after.length - before.length : 0)
+    // Anything new is a denial; no role was created and no payroll run was changed.
+    expect(added.every((a) => a === 'security.access_denied')).toBe(true)
+    expect(after.filter((a) => a === 'role.created' || a === 'payroll.run_updated').length).toBe(before.filter((a) => a === 'role.created' || a === 'payroll.run_updated').length)
   })
 })
 

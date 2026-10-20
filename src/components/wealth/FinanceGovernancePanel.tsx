@@ -8,6 +8,9 @@ interface Budget { id: string; name: string; category: string | null; currency: 
 interface Distribution { id: string; totalAmount: string; currency: string; reason: string; status: string; approvalRequestId: string | null; lines: Array<{ id: string; partnerName: string | null; amount: string; profitSharePercent: string; status: string }> }
 interface CurrencyReport { currency: string; assets: string; liabilities: string; equity: string; income: string; expenses: string; netIncome: string; balanced: boolean }
 interface Recon { financeAccountId: string; name: string; currency: string; financeBalance: string; ledgerBalance: string | null; difference: string | null; inLedger: boolean }
+interface LedgerAccount { id: string; code: string; name: string; currency: string; accountType: string; status: string }
+interface Proposal { id: string; memo: string; reason: string; currency: string; totalAmount: string; entryDate: string; status: string; approvalRequestId: string | null }
+interface JLine { accountId: string; side: 'debit' | 'credit'; amount: string }
 interface Grant { id: string; supportUserId: string; reason: string; status: string; expiresAt: string | null; uses: number; lastUsedAt: string | null }
 
 async function call<T>(url: string, method = 'GET', body?: object): Promise<T> {
@@ -21,7 +24,7 @@ const card = 'rounded-2xl border border-[#222a3d] bg-[#0d1728] p-4 md:p-5'
 const input = 'w-full rounded-lg border border-[#2b3851] bg-[#0b1220] px-3 py-2 text-sm text-white'
 const btn = 'inline-flex items-center gap-2 rounded-lg border border-[#2b3851] px-3 py-1.5 text-xs text-white disabled:opacity-50'
 const primary = 'inline-flex items-center gap-2 rounded-lg bg-[#4edea3] px-3 py-1.5 text-xs font-semibold text-[#06231a] disabled:opacity-50'
-const TONE: Record<string, string> = { pending: 'bg-[#f0b44d]/20 text-[#f0b44d]', approved: 'bg-[#8ab4ff]/20 text-[#8ab4ff]', paid: 'bg-[#4edea3]/20 text-[#4edea3]', active: 'bg-[#4edea3]/20 text-[#4edea3]', rejected: 'bg-red-900/40 text-red-200', revoked: 'bg-red-900/40 text-red-200' }
+const TONE: Record<string, string> = { applied: 'bg-[#4edea3]/20 text-[#4edea3]', pending: 'bg-[#f0b44d]/20 text-[#f0b44d]', approved: 'bg-[#8ab4ff]/20 text-[#8ab4ff]', paid: 'bg-[#4edea3]/20 text-[#4edea3]', active: 'bg-[#4edea3]/20 text-[#4edea3]', rejected: 'bg-red-900/40 text-red-200', revoked: 'bg-red-900/40 text-red-200' }
 const money = (a: string, c: string) => `${c} ${Number(a).toLocaleString(undefined, { minimumFractionDigits: 2 })}`
 const label = (v: string) => v.replace(/_/g, ' ')
 
@@ -37,6 +40,10 @@ export function FinanceGovernancePanel({ workspaceId }: { workspaceId: string })
   const [report, setReport] = useState<CurrencyReport[]>([])
   const [recon, setRecon] = useState<Recon[]>([])
   const [grants, setGrants] = useState<Grant[]>([])
+  const [ledgerAccounts, setLedgerAccounts] = useState<LedgerAccount[]>([])
+  const [proposals, setProposals] = useState<Proposal[]>([])
+  const [jForm, setJForm] = useState({ entryDate: new Date().toISOString().slice(0, 10), memo: '', reason: '', currency: 'USD' })
+  const [jLines, setJLines] = useState<JLine[]>([{ accountId: '', side: 'debit', amount: '' }, { accountId: '', side: 'credit', amount: '' }])
   const [recordUrl, setRecordUrl] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -58,6 +65,8 @@ export function FinanceGovernancePanel({ workspaceId }: { workspaceId: string })
       if (section === 'ledger' && m.canSeeAll) {
         const [r, c] = await Promise.all([call<{ byCurrency: CurrencyReport[] }>(`/api/ledger/report?${q}`), call<{ accounts: Recon[] }>(`/api/ledger/reconciliation?${q}`)])
         setReport(r.byCurrency); setRecon(c.accounts)
+        const [a, pr] = await Promise.all([call<{ accounts: LedgerAccount[] }>(`/api/ledger/accounts?${q}`), call<{ proposals: Proposal[] }>(`/api/ledger/proposals?${q}`)])
+        setLedgerAccounts(a.accounts); setProposals(pr.proposals)
       }
       if (section === 'support') setGrants((await call<{ grants: Grant[] }>(`/api/support-access/grants?${q}`)).grants)
       setError('')
@@ -149,6 +158,36 @@ export function FinanceGovernancePanel({ workspaceId }: { workspaceId: string })
                   <p>Assets {money(r.assets, r.currency)} · Liabilities {money(r.liabilities, r.currency)} · Equity {money(r.equity, r.currency)}</p><p>Income {money(r.income, r.currency)} · Expenses {money(r.expenses, r.currency)} · Net {money(r.netIncome, r.currency)}</p></div>))}</div>)}
             <h4 className="mt-4 mb-1 text-xs font-semibold text-white">Do the books agree with the bank accounts?</h4>
             <ul className="space-y-0.5 text-xs">{recon.map((a) => <li key={a.financeAccountId}>{a.name} ({a.currency}): account {money(a.financeBalance, a.currency)} · ledger {a.ledgerBalance === null ? 'not started' : money(a.ledgerBalance, a.currency)}{a.inLedger && a.difference !== '0.00' ? <span className="text-[#f0b44d]"> · difference {money(a.difference ?? '0', a.currency)} (money moved through a flow that is not journaled yet)</span> : ''}</li>)}</ul>
+            <h4 className="mt-4 mb-1 text-xs font-semibold text-white">Propose a manual journal entry</h4>
+            <p className="mb-2 text-xs text-[#bbcabf]">Nothing is posted until the entry is approved in Approvals. Debits must equal credits, in one currency.</p>
+            {meta?.canManageBudgets ? (
+              <div className="space-y-2 text-xs">
+                <div className="grid gap-2 md:grid-cols-4">
+                  <input aria-label="Entry date" type="date" className={input} value={jForm.entryDate} onChange={(e) => setJForm({ ...jForm, entryDate: e.target.value })} />
+                  <input aria-label="Currency" className={input} maxLength={3} value={jForm.currency} onChange={(e) => setJForm({ ...jForm, currency: e.target.value.toUpperCase() })} />
+                  <input aria-label="Memo" className={`${input} md:col-span-2`} placeholder="What is this entry?" value={jForm.memo} onChange={(e) => setJForm({ ...jForm, memo: e.target.value })} />
+                </div>
+                <input aria-label="Reason" className={input} placeholder="Why is a manual entry needed?" value={jForm.reason} onChange={(e) => setJForm({ ...jForm, reason: e.target.value })} />
+                {jLines.map((l, i) => (
+                  <div key={i} className="grid gap-2 md:grid-cols-[1fr_8rem_8rem_auto]">
+                    <select aria-label={`Line ${i + 1} account`} className={input} value={l.accountId} onChange={(e) => setJLines(jLines.map((x, j) => (j === i ? { ...x, accountId: e.target.value } : x)))}>
+                      <option value="">Choose account</option>{ledgerAccounts.filter((a) => a.status === 'active' && a.currency === jForm.currency).map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}</select>
+                    <select aria-label={`Line ${i + 1} side`} className={input} value={l.side} onChange={(e) => setJLines(jLines.map((x, j) => (j === i ? { ...x, side: e.target.value as JLine['side'] } : x)))}><option value="debit">Debit</option><option value="credit">Credit</option></select>
+                    <input aria-label={`Line ${i + 1} amount`} inputMode="decimal" className={input} placeholder="0.00" value={l.amount} onChange={(e) => setJLines(jLines.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))} />
+                    <button type="button" className={btn} disabled={jLines.length <= 2} onClick={() => setJLines(jLines.filter((_, j) => j !== i))}>Remove</button>
+                  </div>))}
+                <div className="flex flex-wrap items-center gap-2">
+                  <button type="button" className={btn} onClick={() => setJLines([...jLines, { accountId: '', side: 'debit', amount: '' }])}>Add line</button>
+                  <button type="button" disabled={busy} className={primary} onClick={() => void act(async () => {
+                    await call('/api/ledger/proposals', 'POST', { workspaceId, ...jForm, lines: jLines.map((l) => ({ accountId: l.accountId, [l.side]: l.amount })) })
+                    setJForm({ ...jForm, memo: '', reason: '' }); setJLines([{ accountId: '', side: 'debit', amount: '' }, { accountId: '', side: 'credit', amount: '' }])
+                    return 'Submitted for approval. It is posted to the ledger only once approved.'
+                  })}>Submit for approval</button>
+                </div>
+              </div>) : <p className="text-xs text-[#86948a]">Only people with finance management rights can propose entries.</p>}
+            {proposals.length > 0 && <ul className="mt-3 divide-y divide-[#222a3d] text-xs">{proposals.map((p) => (
+              <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2"><span>{p.entryDate} · {p.memo} · {money(p.totalAmount, p.currency)} · <span className={`rounded px-1.5 py-0.5 ${TONE[p.status] ?? 'bg-[#2b3851]'}`}>{label(p.status)}</span></span>
+                {p.status === 'pending' && meta?.canManageBudgets && <button type="button" disabled={busy} className={btn} onClick={() => void act(async () => { await call(`/api/ledger/proposals/${p.id}/cancel`, 'POST', { workspaceId }); return 'Proposal cancelled.' })}>Cancel</button>}</li>))}</ul>}
           </>)}
         </section>)}
 

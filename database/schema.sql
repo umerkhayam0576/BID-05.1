@@ -1760,6 +1760,38 @@ CREATE TABLE "app_security_alerts" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
+CREATE TABLE "app_security_events" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"user_id" text NOT NULL,
+	"workspace_attempted" text,
+	"event_type" text NOT NULL,
+	"method" text NOT NULL,
+	"route" text NOT NULL,
+	"status" integer NOT NULL,
+	"ip" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "app_manual_journal_proposals" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"requester_user_id" text NOT NULL,
+	"entry_date" date NOT NULL,
+	"memo" text NOT NULL,
+	"reason" text NOT NULL,
+	"currency" text NOT NULL,
+	"total_amount" numeric(16, 2) NOT NULL,
+	"lines" jsonb NOT NULL,
+	"status" text DEFAULT 'pending' NOT NULL,
+	"approval_request_id" uuid,
+	"journal_entry_id" uuid,
+	"applied_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_manual_journal_proposals_status_check" CHECK ("app_manual_journal_proposals"."status" in ('pending', 'applied', 'rejected', 'cancelled', 'needs_revision')),
+	CONSTRAINT "app_manual_journal_proposals_amount_check" CHECK ("app_manual_journal_proposals"."total_amount" > 0)
+);
+
 CREATE TABLE "app_support_access_grants" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"workspace_id" uuid NOT NULL,
@@ -2029,6 +2061,9 @@ CREATE INDEX "app_sales_leads_email_idx" ON "app_sales_leads" USING btree ("work
 CREATE INDEX "app_sales_leads_phone_idx" ON "app_sales_leads" USING btree ("workspace_id","phone");
 CREATE INDEX "app_sales_quote_items_quote_idx" ON "app_sales_quote_items" USING btree ("workspace_id","quote_id","sort_order");
 CREATE INDEX "app_security_alerts_workspace_status_idx" ON "app_security_alerts" USING btree ("workspace_id","status");
+CREATE INDEX "app_security_events_user_idx" ON "app_security_events" USING btree ("user_id","created_at");
+CREATE INDEX "app_security_events_workspace_idx" ON "app_security_events" USING btree ("workspace_attempted","created_at");
+CREATE INDEX "app_manual_journal_proposals_workspace_idx" ON "app_manual_journal_proposals" USING btree ("workspace_id","status");
 CREATE INDEX "app_support_access_grants_workspace_idx" ON "app_support_access_grants" USING btree ("workspace_id","status");
 CREATE INDEX "app_telephony_calls_lead_idx" ON "app_telephony_calls" USING btree ("workspace_id","lead_id","created_at");
 CREATE INDEX "app_telephony_calls_owner_idx" ON "app_telephony_calls" USING btree ("workspace_id","owner_user_id","created_at");
