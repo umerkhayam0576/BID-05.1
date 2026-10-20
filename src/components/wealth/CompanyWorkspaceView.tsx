@@ -14,6 +14,7 @@ import { PartnersPanel } from './PartnersPanel';
 import { CharityPanel } from './CharityPanel';
 import { ExpenseClaimsPanel } from './ExpenseClaimsPanel';
 import { AdvancesPanel } from './AdvancesPanel';
+import { ServicesCatalogPanel } from './ServicesCatalogPanel';
 import { PayrollHistoryPanel } from './PayrollHistoryPanel';
 import { OffboardingPanel } from './OffboardingPanel';
 import { LoansPanel } from './LoansPanel';
@@ -45,6 +46,7 @@ type CompanyTabId =
   | 'ownership-legal'
   | 'sales'
   | 'project-ops'
+  | 'services'
   | 'system-health'
   | 'approvals'
   | 'partners'
@@ -439,6 +441,7 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
               { id: 'documents', label: 'Corporate Documents & Vault', icon: 'description' },
               { id: 'sales', label: 'Sales & Clients', icon: 'call' },
               { id: 'project-ops', label: 'Project Operations', icon: 'assignment_ind' },
+              { id: 'services', label: 'Services & Templates', icon: 'category' },
               { id: 'partners', label: 'Partners & Ownership', icon: 'handshake' },
               { id: 'finance-governance', label: 'Payments, Budgets & Ledger', icon: 'balance' },
               { id: 'loans', label: 'Loans & Repayments', icon: 'request_quote' },
@@ -474,6 +477,9 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
         {/* TAB: PROJECT OPERATIONS (start rules, assignment, workload, timesheets) */}
         {activeTab === 'project-ops' && (company.workspaceId
           ? <OwnerProjectOps workspaceId={company.workspaceId} />
+          : <p className="text-sm text-[#bbcabf]">This company is not linked to a workspace yet.</p>)}
+        {activeTab === 'services' && (company.workspaceId
+          ? <ServicesCatalogPanel workspaceId={company.workspaceId} />
           : <p className="text-sm text-[#bbcabf]">This company is not linked to a workspace yet.</p>)}
         {activeTab === 'finance-governance' && (company.workspaceId
           ? <FinanceGovernancePanel workspaceId={company.workspaceId} />

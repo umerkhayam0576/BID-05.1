@@ -402,6 +402,25 @@ async function main() {
     check('offboarding: the employee is now terminated', patRow[0].status === 'terminated')
     await h.shot(ownerPage, '11f-leave-policies')
 
+    // Services, categories and project templates
+    await clickByText(ownerPage, 'Services & Templates')
+    check('services: the screen says prices are internal and templates are copied', await waitForText(ownerPage, 'Services & project templates') && await waitForText(ownerPage, 'never see') && await waitForText(ownerPage, 'does not change projects'))
+    await ownerPage.type('input[aria-label="New category name"]', 'Surveying')
+    check('services: owner adds a category', await clickByText(ownerPage, 'Add category', 'button') && await waitForText(ownerPage, 'Category added'))
+    await ownerPage.type('input[aria-label="Service name"]', 'Site survey')
+    await ownerPage.type('input[aria-label="Default price"]', '450')
+    check('services: owner adds a priced service', await clickByText(ownerPage, 'Add service', 'button') && await waitForText(ownerPage, 'Service added') && await waitForText(ownerPage, 'USD 450.00'))
+    await ownerPage.type('input[aria-label="Template name"]', 'Smoke survey template')
+    await ownerPage.type('input[aria-label="Tasks 1 title"]', 'Visit the site')
+    await ownerPage.type('input[aria-label="Tasks 1 hours"]', '4')
+    await clickByText(ownerPage, 'Add deliverable', 'button')
+    await ownerPage.type('input[aria-label="Deliverables 1 title"]', 'Survey report')
+    check('services: owner saves a template with a task and a deliverable', await clickByText(ownerPage, 'Save template', 'button') && await waitForText(ownerPage, 'Template saved') && await waitForText(ownerPage, 'Task: Visit the site'))
+    await ownerPage.select('select[aria-label="Apply Smoke survey template to project"]', projectId)
+    check('services: owner applies the template to a project', await clickByText(ownerPage, 'Apply template', 'button') && await waitForText(ownerPage, 'Added 1 task and 1 deliverable'))
+    check('services: applying it a second time is refused', await clickByText(ownerPage, 'Apply template', 'button') && await waitForText(ownerPage, 'already applied'))
+    await h.shot(ownerPage, '11h-services')
+
     // Security headers and the Content-Security-Policy
     const homePage = await fetch(`${h.baseUrl}/`)
     const csp = homePage.headers.get('content-security-policy') ?? ''
