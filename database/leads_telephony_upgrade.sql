@@ -1051,4 +1051,68 @@ DO $$ BEGIN
   ALTER TABLE "app_services" ADD CONSTRAINT "app_services_category_fk" FOREIGN KEY ("category_id") REFERENCES "public"."app_service_categories"("id") ON DELETE set null ON UPDATE no action;
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
+-- Payment and bank feeds (2026-10-20).
+CREATE TABLE IF NOT EXISTS "app_payment_connections" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"provider" text NOT NULL,
+	"label" text NOT NULL,
+	"status" text DEFAULT 'active' NOT NULL,
+	"webhook_token_hash" text,
+	"webhook_secret_encrypted" text,
+	"default_account_id" uuid,
+	"last_event_at" timestamp with time zone,
+	"last_error" text,
+	"created_by_user_id" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_payment_connections_provider_check" CHECK ("app_payment_connections"."provider" in ('stripe', 'airwallex', 'generic_webhook', 'paypal', 'wise', 'mercury', 'payoneer', 'bank', 'manual')),
+	CONSTRAINT "app_payment_connections_status_check" CHECK ("app_payment_connections"."status" in ('active', 'disabled'))
+);
+
+CREATE TABLE IF NOT EXISTS "app_payment_movements" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"connection_id" uuid NOT NULL,
+	"provider" text NOT NULL,
+	"external_id" text NOT NULL,
+	"direction" text NOT NULL,
+	"kind" text DEFAULT 'payment' NOT NULL,
+	"amount" numeric(16, 2) NOT NULL,
+	"fee_amount" numeric(16, 2) DEFAULT '0' NOT NULL,
+	"currency" text NOT NULL,
+	"status" text DEFAULT 'succeeded' NOT NULL,
+	"method" text,
+	"counterparty_name" text,
+	"reference" text,
+	"description" text,
+	"occurred_at" timestamp with time zone NOT NULL,
+	"source" text NOT NULL,
+	"import_batch_id" text,
+	"raw_hash" text,
+	"details" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"match_state" text DEFAULT 'unmatched' NOT NULL,
+	"invoice_id" uuid,
+	"payment_request_id" uuid,
+	"account_id" uuid,
+	"journal_entry_id" uuid,
+	"handled_by_user_id" text,
+	"handled_at" timestamp with time zone,
+	"handling_note" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_payment_movements_external_unique" UNIQUE("connection_id","external_id"),
+	CONSTRAINT "app_payment_movements_direction_check" CHECK ("app_payment_movements"."direction" in ('in', 'out')),
+	CONSTRAINT "app_payment_movements_kind_check" CHECK ("app_payment_movements"."kind" in ('payment', 'refund', 'payout', 'transfer', 'fee', 'adjustment')),
+	CONSTRAINT "app_payment_movements_status_check" CHECK ("app_payment_movements"."status" in ('pending', 'succeeded', 'failed', 'refunded')),
+	CONSTRAINT "app_payment_movements_match_check" CHECK ("app_payment_movements"."match_state" in ('unmatched', 'matched', 'ignored')),
+	CONSTRAINT "app_payment_movements_source_check" CHECK ("app_payment_movements"."source" in ('webhook', 'import', 'manual')),
+	CONSTRAINT "app_payment_movements_amount_check" CHECK ("app_payment_movements"."amount" > 0 and "app_payment_movements"."fee_amount" >= 0),
+	CONSTRAINT "app_payment_movements_currency_check" CHECK ("app_payment_movements"."currency" ~ '^[A-Z]{3}$')
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS "app_payment_connections_token_unique" ON "app_payment_connections" USING btree ("webhook_token_hash") WHERE "app_payment_connections"."webhook_token_hash" is not null;
+CREATE INDEX IF NOT EXISTS "app_payment_connections_workspace_idx" ON "app_payment_connections" USING btree ("workspace_id");
+CREATE INDEX IF NOT EXISTS "app_payment_movements_workspace_idx" ON "app_payment_movements" USING btree ("workspace_id","match_state","occurred_at");
+
 COMMIT;

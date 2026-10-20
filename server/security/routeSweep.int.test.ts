@@ -19,6 +19,7 @@ const PUBLIC: Array<RegExp> = [
   /^POST \/api\/stripe\/webhook$/,
   /^GET \/api\/health(\/ready)?$/,
   /^[A-Z]+ \/api\/telephony-webhooks\/:token$/,
+  /^POST \/api\/payment-webhooks\/:token$/,
 ]
 
 // Signed-in routes that work on the caller's own data and so correctly succeed for any signed-in person.

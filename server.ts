@@ -32,6 +32,7 @@ import { approvalRoutes } from './server/approvals/routes'
 import { charityRoutes } from './server/charity/routes'
 import { expenseRoutes } from './server/expenses/routes'
 import { serviceRoutes } from './server/services/routes'
+import { paymentFeedRoutes, paymentWebhookRoutes } from './server/payments/feeds/routes'
 import { loanRoutes } from './server/loans/routes'
 import { ledgerRoutes } from './server/ledger/routes'
 import { paymentRoutes } from './server/payments/routes'
@@ -113,6 +114,9 @@ export function createApp() {
   app.use('/api/charity', requireAuthentication, charityRoutes)
   app.use('/api/expenses', requireAuthentication, expenseRoutes)
   app.use('/api/services', requireAuthentication, serviceRoutes)
+  app.use('/api/payment-feeds', requireAuthentication, paymentFeedRoutes)
+  // Providers cannot sign in; each delivery proves itself with an unguessable address and a signature (see server/payments/feeds).
+  app.use('/api/payment-webhooks', paymentWebhookRoutes)
   app.use('/api/loans', requireAuthentication, loanRoutes)
   app.use('/api/ledger', requireAuthentication, ledgerRoutes)
   app.use('/api/payments', requireAuthentication, paymentRoutes)

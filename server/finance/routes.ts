@@ -2289,6 +2289,174 @@ router.get('/company/payments', async (req, res) => {
     handleRouteError(res, error)
   }
 })
+export interface InvoicePaymentInput {
+  workspaceId: string
+  userId: string
+  invoiceNumber: string
+  amount: string
+  paymentMethod: 'credit_card' | 'ach_debit' | 'wire_transfer'
+  requestedAccountId: string
+  paymentDate: string
+  /** The fee the payment provider actually charged. When omitted the Stripe-rate estimate is used, as before. */
+  feeOverride?: number
+}
+
+/** Records the full payment of one invoice, posts it to the ledger and accrues commission. Runs inside the caller's transaction. */
+export async function recordInvoicePaymentTx(tx: any, p: InvoicePaymentInput) {
+  const { workspaceId, userId, invoiceNumber, amount, paymentMethod, requestedAccountId, paymentDate } = p
+  const [invoice] = await tx
+    .select()
+    .from(financeInvoices)
+    .where(
+      and(
+        eq(financeInvoices.workspaceId, workspaceId),
+        eq(financeInvoices.invoiceNumber, invoiceNumber),
+      ),
+    )
+    .limit(1)
+    .for('update')
+
+  if (!invoice) throw new Error('Invoice not found')
+  if (Number(invoice.paidAmount) > 0 || invoice.status === 'paid') {
+    throw new Error('This invoice already has a recorded payment')
+  }
+  if (Number(amount) !== Number(invoice.totalAmount)) {
+    throw new Error('Payment amount must match the full outstanding invoice balance')
+  }
+
+  const fees = calculateStripeFees({
+    invoiceAmount: Number(amount),
+    paymentMethod,
+  })
+  // A real fee reported by the payment provider wins over the Stripe-rate estimate.
+  const feeValue = p.feeOverride === undefined ? Number(fees.stripeFeeDeduction) : p.feeOverride
+  const [payment] = await tx
+    .insert(financePayments)
+    .values({
+      workspaceId,
+      invoiceId: invoice.id,
+      amount,
+      currency: invoice.currency,
+      paymentDate,
+      paymentMethod,
+      reference: invoice.invoiceNumber,
+      status: 'recorded',
+      recordedByUserId: userId,
+      notes: JSON.stringify({
+        stripeFee: p.feeOverride === undefined ? fees.stripeFeeDeduction : feeValue.toFixed(2),
+        feeSource: p.feeOverride === undefined ? 'estimate' : 'provider',
+        netSettlement: fees.netCashDeposited,
+      }),
+    })
+    .returning()
+
+  const [updatedInvoice] = await tx
+    .update(financeInvoices)
+    .set({
+      paidAmount: invoice.totalAmount,
+      status: 'paid',
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(financeInvoices.id, invoice.id),
+        eq(financeInvoices.workspaceId, workspaceId),
+      ),
+    )
+    .returning()
+
+  // Post the money received to the company ledger so the bank/cash balance reflects it.
+  // Explicit accountId wins; otherwise a company with exactly one account in the invoice currency uses it.
+  let targetAccount: any = null
+  if (requestedAccountId) {
+    const [account] = await tx
+      .select()
+      .from(companyFinanceAccounts)
+      .where(and(eq(companyFinanceAccounts.id, requestedAccountId), eq(companyFinanceAccounts.workspaceId, workspaceId)))
+      .limit(1)
+      .for('update')
+    if (!account) throw new Error('Company finance account not found')
+    if (account.currency !== invoice.currency) throw new Error(`Account currency ${account.currency} does not match the invoice currency ${invoice.currency}`)
+    targetAccount = account
+  } else {
+    const candidates = await tx
+      .select()
+      .from(companyFinanceAccounts)
+      .where(and(eq(companyFinanceAccounts.workspaceId, workspaceId), eq(companyFinanceAccounts.currency, invoice.currency)))
+      .limit(2)
+      .for('update')
+    if (candidates.length === 1) targetAccount = candidates[0]
+  }
+
+  let ledger: Record<string, unknown> = {
+    posted: false,
+    reason: 'No single company account in the invoice currency; pass accountId to post this payment to the ledger',
+  }
+  if (targetAccount) {
+    const fee = feeValue || 0
+    await tx.insert(companyFinanceTransactions).values({
+      workspaceId,
+      accountId: targetAccount.id,
+      transactionType: 'income',
+      category: 'invoice_payment',
+      description: `Invoice payment - ${invoice.invoiceNumber}`,
+      amount,
+      transactionDate: paymentDate,
+      reference: invoice.invoiceNumber,
+      createdByUserId: userId,
+      status: 'posted',
+      metadata: { invoiceId: invoice.id, paymentId: payment.id, paymentMethod },
+    })
+    {
+      // Double entry: revenue is credited; the bank receives the amount less the processing fee, which is an expense.
+      const bank = await ensureBankAccount(tx, workspaceId, targetAccount, userId)
+      const revenue = await ensureSystemAccount(tx, workspaceId, 'revenue', targetAccount.currency)
+      const gross = Math.round(Number(amount) * 100)
+      const feeCents = Math.min(gross, Math.round(fee * 100))
+      const f2 = (c: number) => (c / 100).toFixed(2)
+      const lines: Array<{ accountId: string; debit?: string; credit?: string; dimension?: Record<string, unknown> }> = [{ accountId: bank, debit: f2(gross - feeCents) }, { accountId: revenue, credit: f2(gross), dimension: { invoiceId: invoice.id, invoiceNumber: invoice.invoiceNumber, clientId: invoice.clientId, projectId: invoice.projectId } }]
+      if (feeCents > 0) lines.push({ accountId: await ensureSystemAccount(tx, workspaceId, 'processing_fees', targetAccount.currency), debit: f2(feeCents), dimension: { invoiceId: invoice.id } })
+      if (gross - feeCents === 0) lines.shift()
+      await postJournal(tx, { workspaceId, entryDate: paymentDate, memo: `Invoice payment ${invoice.invoiceNumber}`, currency: targetAccount.currency, sourceType: 'invoice_payment', sourceId: payment.id, idempotencyKey: `invoice-payment:${payment.id}`, createdByUserId: userId, lines })
+    }
+    let balanceAfter = addMoney(targetAccount.currentBalance, amount)
+    if (fee > 0) {
+      await tx.insert(companyFinanceTransactions).values({
+        workspaceId,
+        accountId: targetAccount.id,
+        transactionType: 'adjustment',
+        category: 'payment_processing_fee',
+        description: `Processing fee - ${invoice.invoiceNumber}`,
+        amount: (-fee).toFixed(2),
+        transactionDate: paymentDate,
+        reference: invoice.invoiceNumber,
+        createdByUserId: userId,
+        status: 'posted',
+        metadata: { invoiceId: invoice.id, paymentId: payment.id, paymentMethod },
+      })
+      balanceAfter = addMoney(balanceAfter, (-fee).toFixed(2))
+    }
+    await tx
+      .update(companyFinanceAccounts)
+      .set({ currentBalance: balanceAfter })
+      .where(and(eq(companyFinanceAccounts.id, targetAccount.id), eq(companyFinanceAccounts.workspaceId, workspaceId)))
+    ledger = { posted: true, accountId: targetAccount.id, fee: fee.toFixed(2), netDeposited: addMoney(amount, (-fee).toFixed(2)), balanceAfter }
+  }
+
+  // Accrue the commission owed on this collected payment. It runs in a savepoint: if the commission side
+  // fails, the payment and ledger posting above still commit, and the payment appears in
+  // GET /api/commissions/unaccrued so a manager can accrue it later (accrual is idempotent).
+  let commission: { created: number; skipped: string | null } = { created: 0, skipped: null }
+  try {
+    const accrual = await tx.transaction(async (savepoint: any) => accrueCommissionForPayment(savepoint, workspaceId, payment.id))
+    commission = { created: accrual.created.length, skipped: accrual.skipped ?? null }
+  } catch (accrualError) {
+    console.error('[commissions] accrual failed for payment', payment.id, accrualError instanceof Error ? accrualError.message : accrualError)
+    commission = { created: 0, skipped: 'accrual_failed' }
+  }
+  return { invoice: updatedInvoice, payment, ledger, commission }
+}
+
 router.post('/company/invoices/:invoiceNumber/payments', async (req, res) => {
   try {
     const workspaceId = workspaceIdFromRequest(req)
@@ -2318,156 +2486,9 @@ router.post('/company/invoices/:invoiceNumber/payments', async (req, res) => {
       throw new Error('paymentDate must be a valid YYYY-MM-DD date')
     }
 
-    const result = await db.transaction(async (tx: any) => {
-      const [invoice] = await tx
-        .select()
-        .from(financeInvoices)
-        .where(
-          and(
-            eq(financeInvoices.workspaceId, workspaceId),
-            eq(financeInvoices.invoiceNumber, req.params.invoiceNumber),
-          ),
-        )
-        .limit(1)
-        .for('update')
-
-      if (!invoice) throw new Error('Invoice not found')
-      if (Number(invoice.paidAmount) > 0 || invoice.status === 'paid') {
-        throw new Error('This invoice already has a recorded payment')
-      }
-      if (Number(amount) !== Number(invoice.totalAmount)) {
-        throw new Error('Payment amount must match the full outstanding invoice balance')
-      }
-
-      const fees = calculateStripeFees({
-        invoiceAmount: Number(amount),
-        paymentMethod,
-      })
-      const [payment] = await tx
-        .insert(financePayments)
-        .values({
-          workspaceId,
-          invoiceId: invoice.id,
-          amount,
-          currency: invoice.currency,
-          paymentDate,
-          paymentMethod,
-          reference: invoice.invoiceNumber,
-          status: 'recorded',
-          recordedByUserId: userId,
-          notes: JSON.stringify({
-            stripeFee: fees.stripeFeeDeduction,
-            netSettlement: fees.netCashDeposited,
-          }),
-        })
-        .returning()
-
-      const [updatedInvoice] = await tx
-        .update(financeInvoices)
-        .set({
-          paidAmount: invoice.totalAmount,
-          status: 'paid',
-          updatedAt: new Date(),
-        })
-        .where(
-          and(
-            eq(financeInvoices.id, invoice.id),
-            eq(financeInvoices.workspaceId, workspaceId),
-          ),
-        )
-        .returning()
-
-      // Post the money received to the company ledger so the bank/cash balance reflects it.
-      // Explicit accountId wins; otherwise a company with exactly one account in the invoice currency uses it.
-      let targetAccount: any = null
-      if (requestedAccountId) {
-        const [account] = await tx
-          .select()
-          .from(companyFinanceAccounts)
-          .where(and(eq(companyFinanceAccounts.id, requestedAccountId), eq(companyFinanceAccounts.workspaceId, workspaceId)))
-          .limit(1)
-          .for('update')
-        if (!account) throw new Error('Company finance account not found')
-        if (account.currency !== invoice.currency) throw new Error(`Account currency ${account.currency} does not match the invoice currency ${invoice.currency}`)
-        targetAccount = account
-      } else {
-        const candidates = await tx
-          .select()
-          .from(companyFinanceAccounts)
-          .where(and(eq(companyFinanceAccounts.workspaceId, workspaceId), eq(companyFinanceAccounts.currency, invoice.currency)))
-          .limit(2)
-          .for('update')
-        if (candidates.length === 1) targetAccount = candidates[0]
-      }
-
-      let ledger: Record<string, unknown> = {
-        posted: false,
-        reason: 'No single company account in the invoice currency; pass accountId to post this payment to the ledger',
-      }
-      if (targetAccount) {
-        const fee = Number(fees.stripeFeeDeduction) || 0
-        await tx.insert(companyFinanceTransactions).values({
-          workspaceId,
-          accountId: targetAccount.id,
-          transactionType: 'income',
-          category: 'invoice_payment',
-          description: `Invoice payment - ${invoice.invoiceNumber}`,
-          amount,
-          transactionDate: paymentDate,
-          reference: invoice.invoiceNumber,
-          createdByUserId: userId,
-          status: 'posted',
-          metadata: { invoiceId: invoice.id, paymentId: payment.id, paymentMethod },
-        })
-        {
-          // Double entry: revenue is credited; the bank receives the amount less the processing fee, which is an expense.
-          const bank = await ensureBankAccount(tx, workspaceId, targetAccount, userId)
-          const revenue = await ensureSystemAccount(tx, workspaceId, 'revenue', targetAccount.currency)
-          const gross = Math.round(Number(amount) * 100)
-          const feeCents = Math.min(gross, Math.round(fee * 100))
-          const f2 = (c: number) => (c / 100).toFixed(2)
-          const lines: Array<{ accountId: string; debit?: string; credit?: string; dimension?: Record<string, unknown> }> = [{ accountId: bank, debit: f2(gross - feeCents) }, { accountId: revenue, credit: f2(gross), dimension: { invoiceId: invoice.id, invoiceNumber: invoice.invoiceNumber, clientId: invoice.clientId, projectId: invoice.projectId } }]
-          if (feeCents > 0) lines.push({ accountId: await ensureSystemAccount(tx, workspaceId, 'processing_fees', targetAccount.currency), debit: f2(feeCents), dimension: { invoiceId: invoice.id } })
-          if (gross - feeCents === 0) lines.shift()
-          await postJournal(tx, { workspaceId, entryDate: paymentDate, memo: `Invoice payment ${invoice.invoiceNumber}`, currency: targetAccount.currency, sourceType: 'invoice_payment', sourceId: payment.id, idempotencyKey: `invoice-payment:${payment.id}`, createdByUserId: userId, lines })
-        }
-        let balanceAfter = addMoney(targetAccount.currentBalance, amount)
-        if (fee > 0) {
-          await tx.insert(companyFinanceTransactions).values({
-            workspaceId,
-            accountId: targetAccount.id,
-            transactionType: 'adjustment',
-            category: 'payment_processing_fee',
-            description: `Processing fee - ${invoice.invoiceNumber}`,
-            amount: (-fee).toFixed(2),
-            transactionDate: paymentDate,
-            reference: invoice.invoiceNumber,
-            createdByUserId: userId,
-            status: 'posted',
-            metadata: { invoiceId: invoice.id, paymentId: payment.id, paymentMethod },
-          })
-          balanceAfter = addMoney(balanceAfter, (-fee).toFixed(2))
-        }
-        await tx
-          .update(companyFinanceAccounts)
-          .set({ currentBalance: balanceAfter })
-          .where(and(eq(companyFinanceAccounts.id, targetAccount.id), eq(companyFinanceAccounts.workspaceId, workspaceId)))
-        ledger = { posted: true, accountId: targetAccount.id, fee: fee.toFixed(2), netDeposited: addMoney(amount, (-fee).toFixed(2)), balanceAfter }
-      }
-
-      // Accrue the commission owed on this collected payment. It runs in a savepoint: if the commission side
-      // fails, the payment and ledger posting above still commit, and the payment appears in
-      // GET /api/commissions/unaccrued so a manager can accrue it later (accrual is idempotent).
-      let commission: { created: number; skipped: string | null } = { created: 0, skipped: null }
-      try {
-        const accrual = await tx.transaction(async (savepoint: any) => accrueCommissionForPayment(savepoint, workspaceId, payment.id))
-        commission = { created: accrual.created.length, skipped: accrual.skipped ?? null }
-      } catch (accrualError) {
-        console.error('[commissions] accrual failed for payment', payment.id, accrualError instanceof Error ? accrualError.message : accrualError)
-        commission = { created: 0, skipped: 'accrual_failed' }
-      }
-      return { invoice: updatedInvoice, payment, ledger, commission }
-    })
+    const result = await db.transaction(async (tx: any) => recordInvoicePaymentTx(tx, {
+      workspaceId, userId, invoiceNumber: req.params.invoiceNumber, amount, paymentMethod, requestedAccountId, paymentDate,
+    }))
 
     await recordAudit(req, { workspaceId, action: 'invoice.payment_recorded', entityType: 'invoice_payment', entityId: result.payment.id, after: { invoiceNumber: req.params.invoiceNumber, amount, paymentMethod, ledger: result.ledger } })
     res.status(201).json(result)

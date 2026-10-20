@@ -403,6 +403,76 @@ export const projectTemplates = pgTable('app_project_templates', {
   statusCheck: check('app_project_templates_status_check', sql`${table.status} in ('active', 'archived')`),
 }))
 
+// Payment and bank feeds. A connection is one account at a payment provider or bank whose activity flows into the company's books. Every
+// event or statement line becomes ONE movement (unique per connection and external id, so a repeated delivery changes nothing). A movement
+// is evidence of what happened at the provider; it reaches the ledger only when someone with finance rights matches or posts it, and that
+// step is audited. Secrets are encrypted (AES-256-GCM) and never returned by any API.
+export const paymentConnections = pgTable('app_payment_connections', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  provider: text('provider').notNull(),
+  label: text('label').notNull(),
+  status: text('status').default('active').notNull(),
+  // Only the SHA-256 of the unguessable webhook token is stored; the token is shown once. Null for connections that only import statements.
+  webhookTokenHash: text('webhook_token_hash'),
+  webhookSecretEncrypted: text('webhook_secret_encrypted'),
+  // The company bank account this connection's money lands in; used when a movement is posted without choosing another.
+  defaultAccountId: uuid('default_account_id'),
+  lastEventAt: timestamp('last_event_at', { withTimezone: true }),
+  lastError: text('last_error'),
+  createdByUserId: text('created_by_user_id').notNull(),
+  ...timestamps,
+}, (table) => ({
+  tokenUnique: uniqueIndex('app_payment_connections_token_unique').on(table.webhookTokenHash).where(sql`${table.webhookTokenHash} is not null`),
+  workspaceIndex: index('app_payment_connections_workspace_idx').on(table.workspaceId),
+  providerCheck: check('app_payment_connections_provider_check', sql`${table.provider} in ('stripe', 'airwallex', 'generic_webhook', 'paypal', 'wise', 'mercury', 'payoneer', 'bank', 'manual')`),
+  statusCheck: check('app_payment_connections_status_check', sql`${table.status} in ('active', 'disabled')`),
+}))
+
+export const paymentMovements = pgTable('app_payment_movements', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  connectionId: uuid('connection_id').notNull(),
+  provider: text('provider').notNull(),
+  externalId: text('external_id').notNull(),
+  direction: text('direction').notNull(),
+  kind: text('kind').default('payment').notNull(),
+  amount: numeric('amount', { precision: 16, scale: 2 }).notNull(),
+  // What the provider kept. Zero when the provider did not report a fee (see details.feeReported).
+  feeAmount: numeric('fee_amount', { precision: 16, scale: 2 }).default('0').notNull(),
+  currency: text('currency').notNull(),
+  status: text('status').default('succeeded').notNull(),
+  method: text('method'),
+  counterpartyName: text('counterparty_name'),
+  reference: text('reference'),
+  description: text('description'),
+  occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
+  source: text('source').notNull(),
+  importBatchId: text('import_batch_id'),
+  // SHA-256 of the original payload or line, so the evidence can be matched to what the provider sent without storing sensitive extras.
+  rawHash: text('raw_hash'),
+  details: jsonb('details').default({}).notNull(),
+  matchState: text('match_state').default('unmatched').notNull(),
+  invoiceId: uuid('invoice_id'),
+  paymentRequestId: uuid('payment_request_id'),
+  accountId: uuid('account_id'),
+  journalEntryId: uuid('journal_entry_id'),
+  handledByUserId: text('handled_by_user_id'),
+  handledAt: timestamp('handled_at', { withTimezone: true }),
+  handlingNote: text('handling_note'),
+  ...timestamps,
+}, (table) => ({
+  externalUnique: unique('app_payment_movements_external_unique').on(table.connectionId, table.externalId),
+  workspaceIndex: index('app_payment_movements_workspace_idx').on(table.workspaceId, table.matchState, table.occurredAt),
+  directionCheck: check('app_payment_movements_direction_check', sql`${table.direction} in ('in', 'out')`),
+  kindCheck: check('app_payment_movements_kind_check', sql`${table.kind} in ('payment', 'refund', 'payout', 'transfer', 'fee', 'adjustment')`),
+  statusCheck: check('app_payment_movements_status_check', sql`${table.status} in ('pending', 'succeeded', 'failed', 'refunded')`),
+  matchCheck: check('app_payment_movements_match_check', sql`${table.matchState} in ('unmatched', 'matched', 'ignored')`),
+  sourceCheck: check('app_payment_movements_source_check', sql`${table.source} in ('webhook', 'import', 'manual')`),
+  amountCheck: check('app_payment_movements_amount_check', sql`${table.amount} > 0 and ${table.feeAmount} >= 0`),
+  currencyCheck: check('app_payment_movements_currency_check', sql`${table.currency} ~ '^[A-Z]{3}$'`),
+}))
+
 export const projects = pgTable('app_projects', {
   id: uuid('id').defaultRandom().primaryKey(),
   workspaceId: uuid('workspace_id').notNull(),
@@ -2368,6 +2438,8 @@ export const appSchema = {
   serviceCategories,
   services,
   projectTemplates,
+  paymentConnections,
+  paymentMovements,
   auditLogs,
   financeAccounts,
   financeTransactions,
