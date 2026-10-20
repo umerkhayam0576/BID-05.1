@@ -249,6 +249,8 @@ export const hrPayrollItems = pgTable('app_hr_payroll_items', {
   grossAmount: numeric('gross_amount', { precision: 14, scale: 2 }).notNull(),
   currency: text('currency').notNull(),
   payFrequency: text('pay_frequency').notNull(),
+  // Advance repayments taken from this person's pay. Never more than the gross amount, so net pay is never negative.
+  deductionAmount: numeric('deduction_amount', { precision: 14, scale: 2 }).default('0').notNull(),
   createdAt: timestamps.createdAt,
 }, (table) => ({
   runEmployeeUnique: unique('app_hr_payroll_items_run_employee_unique').on(table.payrollRunId, table.employeeId),
@@ -264,6 +266,55 @@ export const hrPayrollItems = pgTable('app_hr_payroll_items', {
   }).onDelete('cascade'),
   rpayrollitemsamountcheckCheck: check('app_hr_payroll_items_amount_check', sql`${table.grossAmount} > 0`),
   ayrollitemscurrencycheckCheck: check('app_hr_payroll_items_currency_check', sql`${table.currency} ~ '^[A-Z]{3}$'`),
+  payrollitemsdeductioncheckCheck: check('app_hr_payroll_items_deduction_check', sql`${table.deductionAmount} >= 0 AND ${table.deductionAmount} <= ${table.grossAmount}`),
+}))
+
+export const hrAdvances = pgTable('app_hr_advances', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  employeeId: uuid('employee_id').notNull(),
+  requestedByUserId: text('requested_by_user_id').notNull(),
+  amount: numeric('amount', { precision: 14, scale: 2 }).notNull(),
+  currency: text('currency').notNull(),
+  installments: integer('installments').notNull(),
+  // Equal share, rounded up to the cent; the last deduction is whatever remains.
+  installmentAmount: numeric('installment_amount', { precision: 14, scale: 2 }).notNull(),
+  reason: text('reason').notNull(),
+  status: text('status').default('pending_approval').notNull(),
+  approvalRequestId: uuid('approval_request_id'),
+  disbursedAccountId: uuid('disbursed_account_id'),
+  disbursedAt: timestamp('disbursed_at', { withTimezone: true }),
+  // Counted only when the payroll run that deducted it is PAID.
+  repaidAmount: numeric('repaid_amount', { precision: 14, scale: 2 }).default('0').notNull(),
+  ...timestamps,
+}, (table) => ({
+  employeeForeignKey: foreignKey({
+    name: 'app_hr_advances_workspace_employee_fk',
+    columns: [table.employeeId, table.workspaceId],
+    foreignColumns: [employees.id, employees.workspaceId],
+  }).onDelete('cascade'),
+  workspaceIndex: index('app_hr_advances_workspace_idx').on(table.workspaceId, table.status),
+  // One open advance per employee: a second request is refused until the first is repaid, rejected or cancelled.
+  openUnique: uniqueIndex('app_hr_advances_one_open_unique').on(table.employeeId).where(sql`${table.status} in ('pending_approval', 'approved', 'disbursed')`),
+  statusCheck: check('app_hr_advances_status_check', sql`${table.status} in ('pending_approval', 'approved', 'disbursed', 'repaid', 'rejected', 'cancelled', 'needs_revision')`),
+  amountCheck: check('app_hr_advances_amount_check', sql`${table.amount} > 0 AND ${table.installmentAmount} > 0`),
+  installmentsCheck: check('app_hr_advances_installments_check', sql`${table.installments} between 1 and 36`),
+  repaidCheck: check('app_hr_advances_repaid_check', sql`${table.repaidAmount} >= 0 AND ${table.repaidAmount} <= ${table.amount}`),
+}))
+
+export const hrPayrollDeductions = pgTable('app_hr_payroll_deductions', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  payrollRunId: uuid('payroll_run_id').notNull(),
+  payrollItemId: uuid('payroll_item_id').notNull(),
+  advanceId: uuid('advance_id').notNull(),
+  amount: numeric('amount', { precision: 14, scale: 2 }).notNull(),
+  createdAt: timestamps.createdAt,
+}, (table) => ({
+  // An advance is deducted at most once per payroll run.
+  runAdvanceUnique: unique('app_hr_payroll_deductions_run_advance_unique').on(table.payrollRunId, table.advanceId),
+  advanceIndex: index('app_hr_payroll_deductions_advance_idx').on(table.advanceId),
+  amountCheck: check('app_hr_payroll_deductions_amount_check', sql`${table.amount} > 0`),
 }))
 
 export const projects = pgTable('app_projects', {
@@ -2225,6 +2276,8 @@ export const appSchema = {
   hrLeaveRequests,
   hrLeavePolicies,
   expenseReceipts,
+  hrAdvances,
+  hrPayrollDeductions,
   auditLogs,
   financeAccounts,
   financeTransactions,

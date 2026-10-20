@@ -13,6 +13,7 @@ import { leaveRoutes } from './server/hr/leaveRoutes'
 import { rejectCrossSiteWrites } from './server/middleware/sameOrigin'
 import { baseSecurityHeaders, serveFrontend } from './server/middleware/securityHeaders'
 import { payslipRoutes } from './server/hr/payslipRoutes'
+import { advanceRoutes } from './server/hr/advanceRoutes'
 import { communicationRoutes } from './server/communications/routes'
 import { groupRoutes } from './server/groups/routes'
 import { projectRoutes } from './server/projects/routes'
@@ -84,6 +85,7 @@ export function createApp() {
   // The x-user-id header remains supported only in non-production development when explicitly enabled.
   app.use('/api/portal', requireAuthentication, portalRoutes)
   app.use('/api/workspace/hr/leave', requireAuthentication, leaveRoutes)
+  app.use('/api/workspace/hr/advances', requireAuthentication, advanceRoutes)
   app.use('/api/workspace/hr', requireAuthentication, payslipRoutes)
   app.use('/api/workspace', requireAuthentication, workspaceRoutes)
   app.use('/api/comms', requireAuthentication, communicationRoutes)

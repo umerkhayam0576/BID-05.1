@@ -9,7 +9,7 @@ import { ApprovalError } from '../approvals/engine'
  */
 
 export type AccountType = 'asset' | 'liability' | 'equity' | 'income' | 'expense'
-export type SystemKind = 'opening_balance' | 'owner_distributions' | 'loans_receivable' | 'interest_income' | 'operating_expenses' | 'donations' | 'payroll_expense' | 'unallocated_receipts' | 'revenue' | 'processing_fees' | 'other_income' | 'other_adjustments'
+export type SystemKind = 'opening_balance' | 'owner_distributions' | 'loans_receivable' | 'interest_income' | 'operating_expenses' | 'donations' | 'payroll_expense' | 'employee_advances' | 'unallocated_receipts' | 'revenue' | 'processing_fees' | 'other_income' | 'other_adjustments'
 const SYSTEM: Record<SystemKind, { code: string; name: string; type: AccountType }> = {
   opening_balance: { code: '3000', name: 'Opening balances', type: 'equity' },
   owner_distributions: { code: '3200', name: 'Owner distributions', type: 'equity' },
@@ -18,6 +18,7 @@ const SYSTEM: Record<SystemKind, { code: string; name: string; type: AccountType
   operating_expenses: { code: '5000', name: 'Operating expenses', type: 'expense' },
   donations: { code: '5900', name: 'Charitable donations', type: 'expense' },
   payroll_expense: { code: '5200', name: 'Salaries and wages', type: 'expense' },
+  employee_advances: { code: '1300', name: 'Employee advances receivable', type: 'asset' },
   unallocated_receipts: { code: '2900', name: 'Unallocated receipts', type: 'liability' },
   revenue: { code: '4000', name: 'Revenue from invoices', type: 'income' },
   processing_fees: { code: '5100', name: 'Payment processing fees', type: 'expense' },

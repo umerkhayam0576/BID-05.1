@@ -10,7 +10,8 @@ import { resolveAuthorizationContext, assertPermission } from '../auth/authoriza
 import { recordAudit, verifyAuditChain } from '../audit/auditLog'
 import { assertLeaveAvailable, LeaveBalanceError } from '../hr/leaveBalances'
 import { payPayrollRun, PayrollPostingError } from '../hr/payrollPosting'
-import { attendanceRecords, auditLogs, clients, departments, employeeCompensation, employees, hrAttendance, hrLeaveRequests, hrPayrollItems, hrPayrollRuns, memberships, notifications, projects, projectAccess, reminders, salesActivities, salesLeads, workspaceInvitations, users, roles, permissions, rolePermissions, userRoles } from '../db/app-schema'
+import { remainingToSchedule } from '../hr/advances'
+import { attendanceRecords, auditLogs, clients, departments, employeeCompensation, employees, hrAdvances, hrAttendance, hrLeaveRequests, hrPayrollDeductions, hrPayrollItems, hrPayrollRuns, memberships, notifications, projects, projectAccess, reminders, salesActivities, salesLeads, workspaceInvitations, users, roles, permissions, rolePermissions, userRoles } from '../db/app-schema'
 
 export const workspaceRoutes = Router()
 
@@ -805,6 +806,7 @@ workspaceRoutes.get('/hr/payroll-runs', async (req, res) => {
           grossAmount: hrPayrollItems.grossAmount,
           currency: hrPayrollItems.currency,
           payFrequency: hrPayrollItems.payFrequency,
+          deductionAmount: hrPayrollItems.deductionAmount,
         }).from(hrPayrollItems)
           .where(and(eq(hrPayrollItems.workspaceId, workspaceId), inArray(hrPayrollItems.payrollRunId, runIds)))
           .orderBy(hrPayrollItems.employeeName)
@@ -892,7 +894,7 @@ workspaceRoutes.post('/hr/payroll-runs', async (req, res) => {
       }).returning({ id: hrPayrollRuns.id })
       if (!run) throw new Error('Payroll draft could not be created')
 
-      await tx.insert(hrPayrollItems).values(compensationRows.map((row: {
+      const createdItems = await tx.insert(hrPayrollItems).values(compensationRows.map((row: {
         employeeId: string;
         employeeName: string;
         employeeNumber: string | null;
@@ -908,7 +910,27 @@ workspaceRoutes.post('/hr/payroll-runs', async (req, res) => {
         grossAmount: row.grossAmount,
         currency: row.currency,
         payFrequency: row.payFrequency,
-      })))
+      }))).returning({ id: hrPayrollItems.id, employeeId: hrPayrollItems.employeeId, grossAmount: hrPayrollItems.grossAmount })
+
+      // Take this month's installment of any salary advance that has been disbursed to the person, never more than their gross pay.
+      // Advance rows are locked so two drafts made at once cannot both schedule the same installment.
+      for (const item of createdItems as Array<{ id: string; employeeId: string; grossAmount: string }>) {
+        const advances = await tx.select().from(hrAdvances)
+          .where(and(eq(hrAdvances.workspaceId, workspaceId), eq(hrAdvances.employeeId, item.employeeId), eq(hrAdvances.currency, currency), eq(hrAdvances.status, 'disbursed')))
+          .orderBy(hrAdvances.disbursedAt).for('update')
+        let room = BigInt(Math.round(Number(item.grossAmount) * 100))
+        let deducted = 0n
+        for (const advance of advances) {
+          const remaining = await remainingToSchedule(tx, advance)
+          const installment = BigInt(Math.round(Number(advance.installmentAmount) * 100))
+          const take = [installment, remaining, room].reduce((least, value) => (value < least ? value : least))
+          if (take <= 0n) continue
+          await tx.insert(hrPayrollDeductions).values({ workspaceId, payrollRunId: run.id, payrollItemId: item.id, advanceId: advance.id, amount: (Number(take) / 100).toFixed(2) })
+          room -= take
+          deducted += take
+        }
+        if (deducted > 0n) await tx.update(hrPayrollItems).set({ deductionAmount: (Number(deducted) / 100).toFixed(2) }).where(eq(hrPayrollItems.id, item.id))
+      }
       return run
     })
 

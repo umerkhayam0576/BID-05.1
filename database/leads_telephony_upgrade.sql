@@ -916,4 +916,51 @@ CREATE TABLE IF NOT EXISTS "app_hr_leave_policies" (
 );
 
 
+-- Salary advances and payroll deductions (2026-10-20).
+CREATE TABLE IF NOT EXISTS "app_hr_advances" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"employee_id" uuid NOT NULL,
+	"requested_by_user_id" text NOT NULL,
+	"amount" numeric(14, 2) NOT NULL,
+	"currency" text NOT NULL,
+	"installments" integer NOT NULL,
+	"installment_amount" numeric(14, 2) NOT NULL,
+	"reason" text NOT NULL,
+	"status" text DEFAULT 'pending_approval' NOT NULL,
+	"approval_request_id" uuid,
+	"disbursed_account_id" uuid,
+	"disbursed_at" timestamp with time zone,
+	"repaid_amount" numeric(14, 2) DEFAULT '0' NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_hr_advances_status_check" CHECK ("app_hr_advances"."status" in ('pending_approval', 'approved', 'disbursed', 'repaid', 'rejected', 'cancelled', 'needs_revision')),
+	CONSTRAINT "app_hr_advances_amount_check" CHECK ("app_hr_advances"."amount" > 0 AND "app_hr_advances"."installment_amount" > 0),
+	CONSTRAINT "app_hr_advances_installments_check" CHECK ("app_hr_advances"."installments" between 1 and 36),
+	CONSTRAINT "app_hr_advances_repaid_check" CHECK ("app_hr_advances"."repaid_amount" >= 0 AND "app_hr_advances"."repaid_amount" <= "app_hr_advances"."amount")
+);
+
+CREATE TABLE IF NOT EXISTS "app_hr_payroll_deductions" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"payroll_run_id" uuid NOT NULL,
+	"payroll_item_id" uuid NOT NULL,
+	"advance_id" uuid NOT NULL,
+	"amount" numeric(14, 2) NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_hr_payroll_deductions_run_advance_unique" UNIQUE("payroll_run_id","advance_id"),
+	CONSTRAINT "app_hr_payroll_deductions_amount_check" CHECK ("app_hr_payroll_deductions"."amount" > 0)
+);
+
+CREATE INDEX IF NOT EXISTS "app_hr_advances_workspace_idx" ON "app_hr_advances" USING btree ("workspace_id","status");
+CREATE UNIQUE INDEX IF NOT EXISTS "app_hr_advances_one_open_unique" ON "app_hr_advances" USING btree ("employee_id") WHERE "app_hr_advances"."status" in ('pending_approval', 'approved', 'disbursed');
+CREATE INDEX IF NOT EXISTS "app_hr_payroll_deductions_advance_idx" ON "app_hr_payroll_deductions" USING btree ("advance_id");
+DO $$ BEGIN
+  ALTER TABLE "app_hr_advances" ADD CONSTRAINT "app_hr_advances_workspace_employee_fk" FOREIGN KEY ("employee_id","workspace_id") REFERENCES "public"."app_employees"("id","workspace_id") ON DELETE cascade ON UPDATE no action;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+ALTER TABLE "app_hr_payroll_items" ADD COLUMN IF NOT EXISTS "deduction_amount" numeric(14, 2) DEFAULT '0' NOT NULL;
+DO $$ BEGIN
+  ALTER TABLE "app_hr_payroll_items" ADD CONSTRAINT "app_hr_payroll_items_deduction_check" CHECK ("app_hr_payroll_items"."deduction_amount" >= 0 AND "app_hr_payroll_items"."deduction_amount" <= "app_hr_payroll_items"."gross_amount");
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
 COMMIT;

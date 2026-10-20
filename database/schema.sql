@@ -307,6 +307,18 @@ CREATE TABLE "app_audit_logs" (
 	CONSTRAINT "app_audit_logs_source_check" CHECK ("app_audit_logs"."source" in ('human', 'automation', 'admin'))
 );
 
+CREATE TABLE "app_automation_settings" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"key" text NOT NULL,
+	"enabled" boolean DEFAULT true NOT NULL,
+	"params" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"updated_by_user_id" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_automation_settings_workspace_key_unique" UNIQUE("workspace_id","key")
+);
+
 CREATE TABLE "app_budget_changes" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"workspace_id" uuid NOT NULL,
@@ -866,6 +878,21 @@ CREATE TABLE "app_entity_ownerships" (
 	CONSTRAINT "app_entity_ownership_workspace_user_unique" UNIQUE("workspace_id","user_id")
 );
 
+CREATE TABLE "app_expense_receipts" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"expense_id" uuid NOT NULL,
+	"file_name" text NOT NULL,
+	"media_type" text NOT NULL,
+	"file_size_bytes" integer NOT NULL,
+	"sha256" text NOT NULL,
+	"storage_ref" text NOT NULL,
+	"uploaded_by_user_id" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_expense_receipts_file_unique" UNIQUE("expense_id","sha256"),
+	CONSTRAINT "app_expense_receipts_size_check" CHECK ("app_expense_receipts"."file_size_bytes" > 0)
+);
+
 CREATE TABLE "app_finance_accounts" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"workspace_id" uuid NOT NULL,
@@ -1028,6 +1055,29 @@ CREATE TABLE "app_groups" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
+CREATE TABLE "app_hr_advances" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"employee_id" uuid NOT NULL,
+	"requested_by_user_id" text NOT NULL,
+	"amount" numeric(14, 2) NOT NULL,
+	"currency" text NOT NULL,
+	"installments" integer NOT NULL,
+	"installment_amount" numeric(14, 2) NOT NULL,
+	"reason" text NOT NULL,
+	"status" text DEFAULT 'pending_approval' NOT NULL,
+	"approval_request_id" uuid,
+	"disbursed_account_id" uuid,
+	"disbursed_at" timestamp with time zone,
+	"repaid_amount" numeric(14, 2) DEFAULT '0' NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_hr_advances_status_check" CHECK ("app_hr_advances"."status" in ('pending_approval', 'approved', 'disbursed', 'repaid', 'rejected', 'cancelled', 'needs_revision')),
+	CONSTRAINT "app_hr_advances_amount_check" CHECK ("app_hr_advances"."amount" > 0 AND "app_hr_advances"."installment_amount" > 0),
+	CONSTRAINT "app_hr_advances_installments_check" CHECK ("app_hr_advances"."installments" between 1 and 36),
+	CONSTRAINT "app_hr_advances_repaid_check" CHECK ("app_hr_advances"."repaid_amount" >= 0 AND "app_hr_advances"."repaid_amount" <= "app_hr_advances"."amount")
+);
+
 CREATE TABLE "app_hr_attendance" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"workspace_id" uuid NOT NULL,
@@ -1042,6 +1092,21 @@ CREATE TABLE "app_hr_attendance" (
 	CONSTRAINT "app_hr_attendance_employee_date_unique" UNIQUE("employee_id","attendance_date"),
 	CONSTRAINT "app_hr_attendance_status_check" CHECK ("app_hr_attendance"."status" IN ('present', 'absent', 'late', 'half_day', 'remote')),
 	CONSTRAINT "app_hr_attendance_clock_order_check" CHECK ("app_hr_attendance"."clock_out" IS NULL OR "app_hr_attendance"."clock_in" IS NULL OR "app_hr_attendance"."clock_out" >= "app_hr_attendance"."clock_in")
+);
+
+CREATE TABLE "app_hr_leave_policies" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"leave_type" text NOT NULL,
+	"annual_allowance_days" numeric(6, 2),
+	"carry_over_max_days" numeric(6, 2) DEFAULT '0' NOT NULL,
+	"updated_by_user_id" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_hr_leave_policies_type_unique" UNIQUE("workspace_id","leave_type"),
+	CONSTRAINT "app_hr_leave_policies_type_check" CHECK ("app_hr_leave_policies"."leave_type" IN ('annual', 'sick', 'unpaid', 'other')),
+	CONSTRAINT "app_hr_leave_policies_allowance_check" CHECK ("app_hr_leave_policies"."annual_allowance_days" IS NULL OR ("app_hr_leave_policies"."annual_allowance_days" >= 0 AND "app_hr_leave_policies"."annual_allowance_days" <= 366)),
+	CONSTRAINT "app_hr_leave_policies_carry_check" CHECK ("app_hr_leave_policies"."carry_over_max_days" >= 0 AND "app_hr_leave_policies"."carry_over_max_days" <= 366)
 );
 
 CREATE TABLE "app_hr_leave_requests" (
@@ -1063,6 +1128,18 @@ CREATE TABLE "app_hr_leave_requests" (
 	CONSTRAINT "app_hr_leave_requests_status_check" CHECK ("app_hr_leave_requests"."status" IN ('pending', 'approved', 'declined', 'cancelled'))
 );
 
+CREATE TABLE "app_hr_payroll_deductions" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"payroll_run_id" uuid NOT NULL,
+	"payroll_item_id" uuid NOT NULL,
+	"advance_id" uuid NOT NULL,
+	"amount" numeric(14, 2) NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_hr_payroll_deductions_run_advance_unique" UNIQUE("payroll_run_id","advance_id"),
+	CONSTRAINT "app_hr_payroll_deductions_amount_check" CHECK ("app_hr_payroll_deductions"."amount" > 0)
+);
+
 CREATE TABLE "app_hr_payroll_items" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"workspace_id" uuid NOT NULL,
@@ -1073,10 +1150,12 @@ CREATE TABLE "app_hr_payroll_items" (
 	"gross_amount" numeric(14, 2) NOT NULL,
 	"currency" text NOT NULL,
 	"pay_frequency" text NOT NULL,
+	"deduction_amount" numeric(14, 2) DEFAULT '0' NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "app_hr_payroll_items_run_employee_unique" UNIQUE("payroll_run_id","employee_id"),
 	CONSTRAINT "app_hr_payroll_items_amount_check" CHECK ("app_hr_payroll_items"."gross_amount" > 0),
-	CONSTRAINT "app_hr_payroll_items_currency_check" CHECK ("app_hr_payroll_items"."currency" ~ '^[A-Z]{3}$')
+	CONSTRAINT "app_hr_payroll_items_currency_check" CHECK ("app_hr_payroll_items"."currency" ~ '^[A-Z]{3}$'),
+	CONSTRAINT "app_hr_payroll_items_deduction_check" CHECK ("app_hr_payroll_items"."deduction_amount" >= 0 AND "app_hr_payroll_items"."deduction_amount" <= "app_hr_payroll_items"."gross_amount")
 );
 
 CREATE TABLE "app_hr_payroll_runs" (
@@ -1205,6 +1284,26 @@ CREATE TABLE "app_legal_documents" (
 	"created_by_user_id" text NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "app_manual_journal_proposals" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"requester_user_id" text NOT NULL,
+	"entry_date" date NOT NULL,
+	"memo" text NOT NULL,
+	"reason" text NOT NULL,
+	"currency" text NOT NULL,
+	"total_amount" numeric(16, 2) NOT NULL,
+	"lines" jsonb NOT NULL,
+	"status" text DEFAULT 'pending' NOT NULL,
+	"approval_request_id" uuid,
+	"journal_entry_id" uuid,
+	"applied_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_manual_journal_proposals_status_check" CHECK ("app_manual_journal_proposals"."status" in ('pending', 'applied', 'rejected', 'cancelled', 'needs_revision')),
+	CONSTRAINT "app_manual_journal_proposals_amount_check" CHECK ("app_manual_journal_proposals"."total_amount" > 0)
 );
 
 CREATE TABLE "app_memberships" (
@@ -1772,38 +1871,6 @@ CREATE TABLE "app_security_events" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
-CREATE TABLE "app_manual_journal_proposals" (
-	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"workspace_id" uuid NOT NULL,
-	"requester_user_id" text NOT NULL,
-	"entry_date" date NOT NULL,
-	"memo" text NOT NULL,
-	"reason" text NOT NULL,
-	"currency" text NOT NULL,
-	"total_amount" numeric(16, 2) NOT NULL,
-	"lines" jsonb NOT NULL,
-	"status" text DEFAULT 'pending' NOT NULL,
-	"approval_request_id" uuid,
-	"journal_entry_id" uuid,
-	"applied_at" timestamp with time zone,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "app_manual_journal_proposals_status_check" CHECK ("app_manual_journal_proposals"."status" in ('pending', 'applied', 'rejected', 'cancelled', 'needs_revision')),
-	CONSTRAINT "app_manual_journal_proposals_amount_check" CHECK ("app_manual_journal_proposals"."total_amount" > 0)
-);
-
-CREATE TABLE "app_automation_settings" (
-	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"workspace_id" uuid NOT NULL,
-	"key" text NOT NULL,
-	"enabled" boolean DEFAULT true NOT NULL,
-	"params" jsonb DEFAULT '{}'::jsonb NOT NULL,
-	"updated_by_user_id" text,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "app_automation_settings_workspace_key_unique" UNIQUE("workspace_id","key")
-);
-
 CREATE TABLE "app_support_access_grants" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"workspace_id" uuid NOT NULL,
@@ -2018,6 +2085,7 @@ ALTER TABLE "app_deliverable_versions" ADD CONSTRAINT "app_deliverable_versions_
 ALTER TABLE "app_employee_compensation" ADD CONSTRAINT "app_employee_compensation_workspace_employee_fk" FOREIGN KEY ("employee_id","workspace_id") REFERENCES "public"."app_employees"("id","workspace_id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "app_group_companies" ADD CONSTRAINT "app_group_companies_group_fk" FOREIGN KEY ("group_id") REFERENCES "public"."app_groups"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "app_group_members" ADD CONSTRAINT "app_group_members_group_fk" FOREIGN KEY ("group_id") REFERENCES "public"."app_groups"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "app_hr_advances" ADD CONSTRAINT "app_hr_advances_workspace_employee_fk" FOREIGN KEY ("employee_id","workspace_id") REFERENCES "public"."app_employees"("id","workspace_id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "app_hr_attendance" ADD CONSTRAINT "app_hr_attendance_workspace_employee_fk" FOREIGN KEY ("employee_id","workspace_id") REFERENCES "public"."app_employees"("id","workspace_id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "app_hr_leave_requests" ADD CONSTRAINT "app_hr_leave_requests_workspace_employee_fk" FOREIGN KEY ("employee_id","workspace_id") REFERENCES "public"."app_employees"("id","workspace_id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "app_hr_payroll_items" ADD CONSTRAINT "app_hr_payroll_items_workspace_run_fk" FOREIGN KEY ("payroll_run_id","workspace_id") REFERENCES "public"."app_hr_payroll_runs"("id","workspace_id") ON DELETE cascade ON UPDATE no action;
@@ -2053,13 +2121,18 @@ CREATE INDEX "app_deliveries_deliverable_idx" ON "app_deliveries" USING btree ("
 CREATE INDEX "app_delivery_events_delivery_idx" ON "app_delivery_events" USING btree ("workspace_id","delivery_id","created_at");
 CREATE INDEX "app_distributions_workspace_idx" ON "app_distributions" USING btree ("workspace_id","status","currency");
 CREATE UNIQUE INDEX "app_entity_invitations_pending_unique" ON "app_entity_invitations" USING btree ("workspace_id",lower("email")) WHERE "app_entity_invitations"."status" = 'pending';
+CREATE INDEX "app_expense_receipts_expense_idx" ON "app_expense_receipts" USING btree ("workspace_id","expense_id");
 CREATE INDEX "app_group_companies_workspace_idx" ON "app_group_companies" USING btree ("workspace_id");
 CREATE INDEX "app_group_members_user_idx" ON "app_group_members" USING btree ("user_id");
+CREATE INDEX "app_hr_advances_workspace_idx" ON "app_hr_advances" USING btree ("workspace_id","status");
+CREATE UNIQUE INDEX "app_hr_advances_one_open_unique" ON "app_hr_advances" USING btree ("employee_id") WHERE "app_hr_advances"."status" in ('pending_approval', 'approved', 'disbursed');
+CREATE INDEX "app_hr_payroll_deductions_advance_idx" ON "app_hr_payroll_deductions" USING btree ("advance_id");
 CREATE INDEX "app_jobs_due_idx" ON "app_jobs" USING btree ("status","run_at");
 CREATE INDEX "app_jobs_workspace_idx" ON "app_jobs" USING btree ("workspace_id","status");
 CREATE INDEX "app_journal_entries_source_idx" ON "app_journal_entries" USING btree ("workspace_id","source_type","source_id");
 CREATE INDEX "app_journal_lines_entry_idx" ON "app_journal_lines" USING btree ("entry_id");
 CREATE INDEX "app_journal_lines_account_idx" ON "app_journal_lines" USING btree ("workspace_id","account_id");
+CREATE INDEX "app_manual_journal_proposals_workspace_idx" ON "app_manual_journal_proposals" USING btree ("workspace_id","status");
 CREATE INDEX "app_payment_requests_workspace_idx" ON "app_payment_requests" USING btree ("workspace_id","status","currency");
 CREATE INDEX "app_payment_requests_budget_idx" ON "app_payment_requests" USING btree ("budget_id","status");
 CREATE INDEX "app_project_deliverables_project_idx" ON "app_project_deliverables" USING btree ("workspace_id","project_id");
@@ -2075,7 +2148,6 @@ CREATE INDEX "app_sales_quote_items_quote_idx" ON "app_sales_quote_items" USING 
 CREATE INDEX "app_security_alerts_workspace_status_idx" ON "app_security_alerts" USING btree ("workspace_id","status");
 CREATE INDEX "app_security_events_user_idx" ON "app_security_events" USING btree ("user_id","created_at");
 CREATE INDEX "app_security_events_workspace_idx" ON "app_security_events" USING btree ("workspace_attempted","created_at");
-CREATE INDEX "app_manual_journal_proposals_workspace_idx" ON "app_manual_journal_proposals" USING btree ("workspace_id","status");
 CREATE INDEX "app_support_access_grants_workspace_idx" ON "app_support_access_grants" USING btree ("workspace_id","status");
 CREATE INDEX "app_telephony_calls_lead_idx" ON "app_telephony_calls" USING btree ("workspace_id","lead_id","created_at");
 CREATE INDEX "app_telephony_calls_owner_idx" ON "app_telephony_calls" USING btree ("workspace_id","owner_user_id","created_at");
@@ -2084,35 +2156,3 @@ CREATE UNIQUE INDEX "app_time_entries_one_active_idx" ON "app_time_entries" USIN
 CREATE INDEX "app_time_entries_user_idx" ON "app_time_entries" USING btree ("workspace_id","user_id","started_at");
 CREATE INDEX "app_time_entries_project_idx" ON "app_time_entries" USING btree ("workspace_id","project_id");
 CREATE INDEX "app_workspace_invitations_client_idx" ON "app_workspace_invitations" USING btree ("workspace_id","client_id");
-
-CREATE TABLE "app_expense_receipts" (
-	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"workspace_id" uuid NOT NULL,
-	"expense_id" uuid NOT NULL,
-	"file_name" text NOT NULL,
-	"media_type" text NOT NULL,
-	"file_size_bytes" integer NOT NULL,
-	"sha256" text NOT NULL,
-	"storage_ref" text NOT NULL,
-	"uploaded_by_user_id" text NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "app_expense_receipts_file_unique" UNIQUE("expense_id","sha256"),
-	CONSTRAINT "app_expense_receipts_size_check" CHECK ("app_expense_receipts"."file_size_bytes" > 0)
-);
-
-CREATE TABLE "app_hr_leave_policies" (
-	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"workspace_id" uuid NOT NULL,
-	"leave_type" text NOT NULL,
-	"annual_allowance_days" numeric(6, 2),
-	"carry_over_max_days" numeric(6, 2) DEFAULT '0' NOT NULL,
-	"updated_by_user_id" text,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "app_hr_leave_policies_type_unique" UNIQUE("workspace_id","leave_type"),
-	CONSTRAINT "app_hr_leave_policies_type_check" CHECK ("app_hr_leave_policies"."leave_type" IN ('annual', 'sick', 'unpaid', 'other')),
-	CONSTRAINT "app_hr_leave_policies_allowance_check" CHECK ("app_hr_leave_policies"."annual_allowance_days" IS NULL OR ("app_hr_leave_policies"."annual_allowance_days" >= 0 AND "app_hr_leave_policies"."annual_allowance_days" <= 366)),
-	CONSTRAINT "app_hr_leave_policies_carry_check" CHECK ("app_hr_leave_policies"."carry_over_max_days" >= 0 AND "app_hr_leave_policies"."carry_over_max_days" <= 366)
-);
-
-CREATE INDEX "app_expense_receipts_expense_idx" ON "app_expense_receipts" USING btree ("workspace_id","expense_id");

@@ -361,7 +361,7 @@ async function main() {
     check('payroll: owner marks the run paid from that account', await clickByText(ownerPage, 'Mark as paid', 'button') && await waitForText(ownerPage, 'Payroll marked as paid'))
     const payrollEntries = await db.select().from(schema.journalEntries).where(eq(schema.journalEntries.workspaceId, co.id))
     check('payroll: exactly one ledger entry was posted for the run', payrollEntries.filter((e: { sourceType: string }) => e.sourceType === 'payroll_run').length === 1)
-    check('payroll: the history shows the paid run and the total paid per currency', await waitForText(ownerPage, 'Payroll history') && await waitForText(ownerPage, 'Paid in') && await waitForText(ownerPage, 'No tax, deductions or net pay'))
+    check('payroll: the history shows the paid run and the total paid per currency', await waitForText(ownerPage, 'Payroll history') && await waitForText(ownerPage, 'Paid in') && await waitForText(ownerPage, 'no tax or other deductions'))
     await h.shot(ownerPage, '11f-leave-policies')
 
     // Security headers and the Content-Security-Policy

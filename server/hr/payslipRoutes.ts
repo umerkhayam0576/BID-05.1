@@ -9,12 +9,12 @@ import { employees, hrPayrollItems, hrPayrollRuns } from '../db/app-schema'
 /**
  * Payslips (an employee's own paid pay statements) and payroll history (HR and finance, per year). Mounted under /api/workspace/hr.
  * A payslip exists only once its run is paid, and a person can only ever see the payslips of their own linked employee record.
- * Pay is GROSS: no tax, deduction or net-pay calculation exists yet, and every statement says so.
+ * Pay is GROSS. The only deduction is repayment of a salary advance (net = gross - deduction); no tax or other deduction exists yet, and every statement says so.
  */
 export const payslipRoutes = Router()
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const GROSS_NOTE = 'Gross pay as recorded. No tax, deductions or net pay are calculated by this system.'
+const GROSS_NOTE = 'Gross pay as recorded. The only deduction this system applies is repayment of a salary advance; no tax or other deductions are calculated.'
 
 class PayslipError extends Error {
   constructor(public status: number, message: string) { super(message) }
@@ -50,13 +50,13 @@ async function ownEmployeeId(workspaceId: string, userId: string, membershipRole
   return own[0].id
 }
 
-const slip = (row: { itemId: string; runId: string; periodMonth: string; currency: string; grossAmount: string; payFrequency: string; paidAt: Date | null; employeeName: string; employeeNumber: string | null }) => ({
-  id: row.itemId, runId: row.runId, period: String(row.periodMonth).slice(0, 7), currency: row.currency, grossAmount: row.grossAmount, payFrequency: row.payFrequency,
+const slip = (row: { itemId: string; runId: string; periodMonth: string; currency: string; grossAmount: string; deductionAmount: string; payFrequency: string; paidAt: Date | null; employeeName: string; employeeNumber: string | null }) => ({
+  id: row.itemId, runId: row.runId, period: String(row.periodMonth).slice(0, 7), currency: row.currency, grossAmount: row.grossAmount, deductionAmount: row.deductionAmount, netAmount: ((Math.round(Number(row.grossAmount) * 100) - Math.round(Number(row.deductionAmount) * 100)) / 100).toFixed(2), payFrequency: row.payFrequency,
   paidAt: row.paidAt, employeeName: row.employeeName, employeeNumber: row.employeeNumber, note: GROSS_NOTE,
 })
 
 const slipColumns = {
-  itemId: hrPayrollItems.id, runId: hrPayrollRuns.id, periodMonth: hrPayrollRuns.periodMonth, currency: hrPayrollItems.currency, grossAmount: hrPayrollItems.grossAmount,
+  itemId: hrPayrollItems.id, runId: hrPayrollRuns.id, periodMonth: hrPayrollRuns.periodMonth, currency: hrPayrollItems.currency, grossAmount: hrPayrollItems.grossAmount, deductionAmount: hrPayrollItems.deductionAmount,
   payFrequency: hrPayrollItems.payFrequency, paidAt: hrPayrollRuns.paidAt, employeeName: hrPayrollItems.employeeName, employeeNumber: hrPayrollItems.employeeNumber,
 }
 

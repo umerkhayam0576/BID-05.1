@@ -57,7 +57,7 @@ describe('payslips', () => {
     expect(ann.status).toBe(200)
     expect(ann.body.payslips).toHaveLength(1)
     expect(ann.body.payslips[0]).toMatchObject({ period: month, currency: 'USD', grossAmount: '2000.00', employeeName: 'Ann Payee' })
-    expect(ann.body.payslips[0].note).toMatch(/No tax, deductions or net pay/)
+    expect(ann.body.payslips[0].note).toMatch(/no tax or other deductions/)
     const bob = await getJson('bob', `/me/payslips?year=${year}`)
     expect(bob.body.payslips).toHaveLength(1)
     expect(bob.body.payslips[0].grossAmount).toBe('3000.00')
