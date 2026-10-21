@@ -313,3 +313,47 @@ describe('8. loan to a team member', () => {
     expect(JSON.stringify((await request(app).get('/api/personal-finance/summary').set(as('cat'))).body)).not.toContain('J-L1')
   })
 })
+
+describe('9. notices reach only the people they are for', () => {
+  it('finance receives nothing from the project, quotation, RFI and client-portal side; a client receives nothing internal', async () => {
+    const finance = (await titles('fin')).join(' | ')
+    expect(finance).not.toMatch(/project|RFI|deliverable|quotation|task|assigned|message/i)
+    const allowedForClient = [
+      /^You have a new quotation$/, /^You were given access to a project$/, /^RFI \d+/, /^A deliverable is ready for your review$/, /^New message from the project team$/,
+    ]
+    const client = await titles('client1')
+    expect(client.length).toBeGreaterThan(0)
+    const stray = client.filter((t) => !allowedForClient.some((re) => re.test(t)))
+    expect(stray, `a client was sent internal notices: ${stray.join(' | ')}`).toEqual([])
+    // Staff who are not on the project were not told about its work either.
+    expect((await titles('cat')).join(' | ')).not.toMatch(/RFI|deliverable|quotation|assigned to a project/i)
+  })
+
+  it('an internal notice is never delivered to a client, a client notice never to staff, and non-members get nothing', async () => {
+    const { notifyUsers } = await import('../communications/routes')
+    const before = async (who: string) => (await notes(who)).length
+    const [c0, f0] = [await before('client1'), await before('fin')]
+    await notifyUsers(co.id, [co.users.client1.id, co.users.fin.id], { type: 'job', title: 'Internal only', body: 'x' })
+    expect(await before('client1')).toBe(c0)
+    expect(await before('fin')).toBe(f0 + 1)
+    await notifyUsers(co.id, [co.users.client1.id, co.users.fin.id], { type: 'job', title: 'For clients only', body: 'x', audience: 'client' })
+    expect(await before('client1')).toBe(c0 + 1)
+    expect(await before('fin')).toBe(f0 + 1)
+    const outsider = (await createTenant('JourneyOutsider', { boss: 'OWNER' })).users.boss.id
+    await notifyUsers(co.id, [outsider], { type: 'job', title: 'Not a member', body: 'x', audience: 'any' })
+    const stray = await db.select().from(schema.notifications).where(eq(schema.notifications.recipientUserId, outsider))
+    expect(stray).toHaveLength(0)
+  })
+
+  it('one kind of notice can be marked read without touching the rest', async () => {
+    const unreadOf = async (types: string[]) => (await notes('owner')).filter((n: { type?: string; readAt?: string | null }) => !n.readAt && types.includes(n.type ?? '')).length
+    const all = (await notes('owner')) as Array<{ type?: string; readAt?: string | null }>
+    const approvals = all.filter((n) => !n.readAt && n.type === 'approval').length
+    const others = all.filter((n) => !n.readAt && n.type !== 'approval').length
+    expect(approvals + others).toBeGreaterThan(0)
+    expect((await post('owner', '/api/comms/notifications/read-all', { types: ['approval'] })).status).toBe(200)
+    expect(await unreadOf(['approval'])).toBe(0)
+    const after = (await notes('owner')) as Array<{ type?: string; readAt?: string | null }>
+    expect(after.filter((n) => !n.readAt && n.type !== 'approval').length).toBe(others)
+  })
+})

@@ -67,10 +67,22 @@ async function nameMap(workspaceId: string): Promise<Map<string, string>> {
   return new Map(rows.map((row: { userId: string; name: string }) => [row.userId, row.name]))
 }
 
-export async function notifyUsers(workspaceId: string, userIds: string[], notification: { type: string; title: string; body: string; entityType?: string; entityId?: string }) {
-  const unique = Array.from(new Set(userIds))
+/**
+ * Who a notice is meant for. 'staff' (the default) goes only to people inside the company, never to a client, so an internal notice can never
+ * reach a client portal by mistake. 'client' goes only to client contacts. 'any' is for a notice that may go either way (for example the answer
+ * to an RFI goes to whoever asked it). Whatever the audience, only ACTIVE members of this company receive anything.
+ */
+export type NoticeAudience = 'staff' | 'client' | 'any'
+
+export async function notifyUsers(workspaceId: string, userIds: string[], notification: { type: string; title: string; body: string; entityType?: string; entityId?: string; audience?: NoticeAudience }) {
+  const wanted = Array.from(new Set(userIds.filter((id) => typeof id === 'string' && id)))
+  if (wanted.length === 0) return
+  const audience = notification.audience ?? 'staff'
+  const members = await db.select({ userId: memberships.userId, role: memberships.role }).from(memberships)
+    .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.status, 'active'), inArray(memberships.userId, wanted)))
+  const unique = members.filter((m: { role: string }) => audience === 'any' || (audience === 'client' ? m.role === 'client' : m.role !== 'client')).map((m: { userId: string }) => m.userId)
   if (unique.length === 0) return
-  await db.insert(notifications).values(unique.map((recipientUserId) => ({
+  await db.insert(notifications).values(unique.map((recipientUserId: string) => ({
     workspaceId,
     recipientUserId,
     type: notification.type,
@@ -130,7 +142,7 @@ communicationRoutes.get('/notifications', async (req, res) => {
   try {
     const workspaceId = workspaceOf(req)
     const context = await resolveAuthorizationContext(req, workspaceId)
-    const limit = Math.min(100, Math.max(1, Number.parseInt(String(req.query.limit ?? '50'), 10) || 50))
+    const limit = Math.min(200, Math.max(1, Number.parseInt(String(req.query.limit ?? '50'), 10) || 50))
     const conditions = [eq(notifications.workspaceId, workspaceId), eq(notifications.recipientUserId, context.userId)]
     if (req.query.unread === '1') conditions.push(sql`${notifications.readAt} is null`)
     const rows = await db.select().from(notifications).where(and(...conditions)).orderBy(desc(notifications.createdAt)).limit(limit)
@@ -144,8 +156,10 @@ communicationRoutes.post('/notifications/read-all', async (req, res) => {
   try {
     const workspaceId = workspaceOf(req)
     const context = await resolveAuthorizationContext(req, workspaceId)
+    // Optionally only some kinds (for example just "Money"), so a person can clear one heading without losing sight of the rest.
+    const types: string[] = Array.isArray(req.body?.types) ? req.body.types.filter((t: unknown): t is string => typeof t === 'string').slice(0, 30) : []
     await db.update(notifications).set({ readAt: new Date() })
-      .where(and(eq(notifications.workspaceId, workspaceId), eq(notifications.recipientUserId, context.userId), sql`${notifications.readAt} is null`))
+      .where(and(eq(notifications.workspaceId, workspaceId), eq(notifications.recipientUserId, context.userId), sql`${notifications.readAt} is null`, types.length ? inArray(notifications.type, types) : undefined))
     return res.json({ ok: true })
   } catch (error) { return fail(res, error, 'Failed to update notifications') }
 })

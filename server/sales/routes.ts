@@ -913,7 +913,7 @@ salesRoutes.post('/quotes/:quoteId/send', async (req, res) => {
     // If the client already has an account for this company, they are told in the app as well. (Sending the quotation itself stays manual.)
     const [clientUser] = await db.select({ userId: users.id }).from(users).innerJoin(memberships, sql`${memberships.userId} = ${users.id}::text`)
       .where(and(sql`lower(${users.email}) = ${quote.clientEmail.toLowerCase()}`, eq(memberships.workspaceId, workspaceId), eq(memberships.status, 'active'), eq(memberships.role, 'client'))).limit(1)
-    if (clientUser) await notifyUsers(workspaceId, [clientUser.userId], { type: 'sales', title: 'You have a new quotation', body: `${quote.quoteNumber}: ${quote.title}`, entityType: 'sales_quote', entityId: quote.id })
+    if (clientUser) await notifyUsers(workspaceId, [clientUser.userId], { audience: 'client', type: 'sales', title: 'You have a new quotation', body: `${quote.quoteNumber}: ${quote.title}`, entityType: 'sales_quote', entityId: quote.id })
     return res.json({ ...quote, delivery: 'manual' })
   } catch (error) {
     return errorResponse(res, error, 'Failed to mark quotation as sent')

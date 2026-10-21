@@ -351,7 +351,7 @@ projectRoutes.post('/:projectId/access', async (req, res) => {
     await db.insert(projectAccess).values({ workspaceId, projectId: project.id, userId, accessRole })
       .onConflictDoUpdate({ target: [projectAccess.projectId, projectAccess.userId], set: { accessRole } })
     await recordAudit(req, { workspaceId, action: 'project.access_granted', entityType: 'project', entityId: project.id, after: { userId, accessRole } })
-    await notifyUsers(workspaceId, [userId], { type: 'job', title: accessRole === 'client' ? 'You were given access to a project' : 'You were added to a project', body: project.name, entityType: 'project', entityId: project.id })
+    await notifyUsers(workspaceId, [userId], { audience: 'any', type: 'job', title: accessRole === 'client' ? 'You were given access to a project' : 'You were added to a project', body: project.name, entityType: 'project', entityId: project.id })
     return res.status(201).json({ ok: true })
   } catch (error) { return fail(res, error, 'Failed to grant access') }
 })
@@ -686,7 +686,7 @@ projectRoutes.post('/deliverables/:deliverableId/transition', async (req, res) =
     else if (action === 'submit_client') { recipients = clientUsers; title = 'A deliverable is ready for your review' }
     else if (action === 'accept') { recipients = [deliverable.responsibleUserId ?? '', ...managers]; title = 'The client accepted a deliverable' }
     else if (action === 'request_revision') { recipients = [deliverable.responsibleUserId ?? '', ...managers]; title = 'The client asked for a revision' }
-    await notifyUsers(workspaceId, recipients.filter((id) => id && id !== ctx.userId), { type: 'approval', title, body: `${view.project.name}: ${deliverable.title}${note ? ` — ${note}` : ''}`, entityType: 'project', entityId: view.project.id })
+    await notifyUsers(workspaceId, recipients.filter((id) => id && id !== ctx.userId), { audience: action === 'submit_client' ? 'client' : 'staff', type: 'approval', title, body: `${view.project.name}: ${deliverable.title}${note ? ` — ${note}` : ''}`, entityType: 'project', entityId: view.project.id })
 
     if (action === 'request_revision') {
       await db.insert(projectMessages).values({ workspaceId, projectId: view.project.id, deliverableId: deliverable.id, authorUserId: ctx.userId, audience: 'client', kind: 'change_request', body: note })
@@ -743,7 +743,7 @@ projectRoutes.post('/:projectId/messages', async (req, res) => {
       const assignees = deliverableId ? (await db.select({ r: projectDeliverables.responsibleUserId }).from(projectDeliverables).where(eq(projectDeliverables.id, deliverableId))).map((r: { r: string | null }) => r.r ?? '') : []
       await notifyUsers(workspaceId, [...team, ...assignees].filter(Boolean), { type: 'message', title: kind === 'change_request' ? 'The client requested a change' : kind === 'addendum' ? 'The client sent an addendum' : 'New client message', body: `${view.project.name}: ${body.slice(0, 120)}`, entityType: 'project', entityId: view.project.id })
     } else if (audience === 'client') {
-      await notifyUsers(workspaceId, await accessUserIds(view.project.id, ['client']), { type: 'message', title: 'New message from the project team', body: `${view.project.name}: ${body.slice(0, 120)}`, entityType: 'project', entityId: view.project.id })
+      await notifyUsers(workspaceId, await accessUserIds(view.project.id, ['client']), { audience: 'client', type: 'message', title: 'New message from the project team', body: `${view.project.name}: ${body.slice(0, 120)}`, entityType: 'project', entityId: view.project.id })
     }
     return res.status(201).json({ id: message.id, flagged: flagged.length > 0 })
   } catch (error) { return fail(res, error, 'Failed to send the message') }

@@ -101,7 +101,7 @@ rfiRoutes.post('/', async (req, res) => {
     })
     await recordAudit(req, { workspaceId, action: 'rfi.raised', entityType: 'rfi', entityId: created.id, after: { projectId, number: created.number, direction, subject, dueDate, assigneeUserId } })
     const who = direction === 'from_client' ? (assigneeUserId ? [assigneeUserId] : await accessUserIds(projectId, ['manager'])) : await accessUserIds(projectId, ['client'])
-    await notifyUsers(workspaceId, who.filter((u) => u !== ctx.userId), { type: 'job', title: `RFI ${created.number}: a response is needed`, body: `${view.project.name}: ${subject}`, entityType: 'project', entityId: projectId })
+    await notifyUsers(workspaceId, who.filter((u) => u !== ctx.userId), { audience: 'any', type: 'job', title: `RFI ${created.number}: a response is needed`, body: `${view.project.name}: ${subject}`, entityType: 'project', entityId: projectId })
     res.status(201).json({ rfi: { id: created.id, number: created.number, direction, status: created.status } })
   } catch (error) { fail(res, error, 'Unable to raise the RFI') }
 })
@@ -128,7 +128,7 @@ rfiRoutes.post('/:rfiId/respond', async (req, res) => {
       .where(and(eq(projectRfis.id, rfi.id), eq(projectRfis.status, 'open'))).returning()
     if (!updated) throw new HttpError(409, 'This RFI has already been answered')
     await recordAudit(req, { workspaceId, action: 'rfi.answered', entityType: 'rfi', entityId: rfi.id, after: { projectId: rfi.projectId, number: rfi.number } })
-    await notifyUsers(workspaceId, [rfi.raisedByUserId].filter((u) => u !== ctx.userId), { type: 'job', title: `RFI ${rfi.number} was answered`, body: `${view.project.name}: ${rfi.subject}`, entityType: 'project', entityId: rfi.projectId })
+    await notifyUsers(workspaceId, [rfi.raisedByUserId].filter((u) => u !== ctx.userId), { audience: 'any', type: 'job', title: `RFI ${rfi.number} was answered`, body: `${view.project.name}: ${rfi.subject}`, entityType: 'project', entityId: rfi.projectId })
     res.json({ rfi: { id: rfi.id, status: 'answered' } })
   } catch (error) { fail(res, error, 'Unable to answer the RFI') }
 })

@@ -2,6 +2,8 @@ import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { useLive } from '../employee/live/liveApi'
 import { projectsApi } from '../projects/projectsApi'
+import { LiveNotifications } from '../employee/live/LiveNotifications'
+import { comms } from '../employee/live/liveApi'
 import { WordingPanel, useTerms } from './terminology'
 import type { Terms } from './terminology'
 import { RfisPanel, rfiApi } from '../projects/RfisPanel'
@@ -28,10 +30,11 @@ interface ProjectRow {
 }
 interface Deadline { projectId: string; state: string; text?: string }
 
-type StudioTab = 'overview' | 'projects' | 'rfis' | 'contracts' | 'sales' | 'expenses' | 'loans' | 'money' | 'ledger' | 'people' | 'payroll' | 'partners' | 'approvals' | 'services' | 'wording'
+type StudioTab = 'overview' | 'inbox' | 'projects' | 'rfis' | 'contracts' | 'sales' | 'expenses' | 'loans' | 'money' | 'ledger' | 'people' | 'payroll' | 'partners' | 'approvals' | 'services' | 'wording'
 // `any`: the person needs at least one of these permissions to see the area (none listed means everyone in the company).
 const MENU: Array<{ id: StudioTab; label: string; group: string; any?: string[] }> = [
   { id: 'overview', label: 'Needs attention', group: 'Today' },
+  { id: 'inbox', label: 'Inbox', group: 'Today' },
   { id: 'projects', label: 'Projects & deliverables', group: 'Delivery', any: ['projects.manage'] },
   { id: 'rfis', label: 'RFIs & client questions', group: 'Delivery' },
   { id: 'services', label: 'Services & templates', group: 'Delivery', any: ['services.view', 'services.manage'] },
@@ -132,6 +135,7 @@ function Overview({ workspaceId, go, visible, terms }: { workspaceId: string; go
 export function LiveStudio({ workspaceId, companyName, industryLabel, onExit }: { workspaceId: string; companyName: string; industryLabel?: string | null; onExit: () => void }) {
   const [tab, setTab] = useState<StudioTab>('overview')
   const words = useTerms(workspaceId)
+  const unreadCount = useLive(async () => (await comms<{ unreadCount: number }>(workspaceId, '/notifications?limit=1&unread=1')).unreadCount, [workspaceId], 20_000)
   const t = words.terms
   const labelOf: Partial<Record<StudioTab, string>> = {
     projects: `${t.project.many} & ${t.deliverable.many.toLowerCase()}`, rfis: `${t.rfi.many} & client questions`, sales: `${t.client.many} & sales`, contracts: t.contract.many,
@@ -144,6 +148,12 @@ export function LiveStudio({ workspaceId, companyName, industryLabel, onExit }: 
   const allowed = (m: { any?: string[] }) => !m.any || (access.data ?? []).some((p) => m.any!.includes(p))
   const menu = MENU.filter(allowed).map((m) => ({ ...m, label: labelOf[m.id] ?? m.label }))
   const body: Record<StudioTab, ReactNode> = {
+    // Opening a notice takes you to the part of the Studio it is about.
+    inbox: <LiveNotifications workspaceId={workspaceId} onChanged={() => void unreadCount.reload()} onOpen={(n) => {
+      const target: Partial<Record<string, StudioTab>> = { project: 'projects', sales_quote: 'sales', sales_lead: 'sales', approval_request: 'approvals', expense_claim: 'expenses', loan: 'loans', rfi: 'rfis' }
+      const next = n.entityType ? target[n.entityType] : undefined
+      if (next && menu.some((m) => m.id === next)) setTab(next)
+    }} />,
     overview: <Overview workspaceId={workspaceId} go={setTab} visible={menu.map((m) => m.id)} terms={t} />,
     projects: <OwnerProjectOps workspaceId={workspaceId} />,
     rfis: <RfisPanel workspaceId={workspaceId} />,
@@ -177,7 +187,7 @@ export function LiveStudio({ workspaceId, companyName, industryLabel, onExit }: 
               <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[#667085]">{group}</div>
               {menu.filter((m) => m.group === group).map((m) => (
                 <button key={m.id} type="button" onClick={() => setTab(m.id)} aria-current={tab === m.id ? 'page' : undefined}
-                  className={`block w-full rounded-md px-2 py-1.5 text-left text-xs ${tab === m.id ? 'bg-[#4edea3]/15 font-semibold text-[#4edea3]' : 'text-[#bbcabf] hover:bg-[#131b2e]'}`}>{m.label}</button>
+                  className={`block w-full rounded-md px-2 py-1.5 text-left text-xs ${tab === m.id ? 'bg-[#4edea3]/15 font-semibold text-[#4edea3]' : 'text-[#bbcabf] hover:bg-[#131b2e]'}`}>{m.label}{m.id === 'inbox' && (unreadCount.data ?? 0) > 0 && <span className="ml-2 rounded-full bg-[#4edea3] px-1.5 text-[9px] font-bold text-[#07101f]">{unreadCount.data}</span>}</button>
               ))}
             </div>
           ))}
