@@ -12,6 +12,7 @@ import { runDueMandates } from '../charity/service'
 import { expireSupportGrants } from '../support/service'
 import { companyLoanInstallments, companyLoans, reminders, reminderTargets, reserveFunds } from '../db/app-schema'
 import { reserveStatus } from '../reserve/service'
+import { linksDueForSync, syncLink } from '../bankLinks/service'
 import type { NotifyPayload } from './handlers'
 import { resolver } from '../security/automations'
 import { scanLedgerDrift, scanProbing, scanRepeatedDenials } from '../security/watch'
@@ -117,6 +118,29 @@ export async function scanReserve(now: Date): Promise<number> {
     })
   }
   return queued
+}
+
+/**
+ * Live bank connections: new transactions are fetched every few hours. A bank that needs the person to sign in again tells the people who manage finance
+ * (once a day), so a quietly broken connection is never mistaken for a quiet bank.
+ */
+export async function scanBankLinks(now: Date): Promise<number> {
+  let added = 0
+  for (const link of await linksDueForSync(now)) {
+    try {
+      added += (await syncLink(link)).added
+    } catch (error) {
+      const code = (error as { code?: string }).code
+      if (code === 'ITEM_LOGIN_REQUIRED') {
+        const finance = await usersWithPermission(link.workspaceId, 'finance.manage')
+        await notify(link.workspaceId, `bank-reconnect:${link.id}:${now.toISOString().slice(0, 10)}`, {
+          recipientUserIds: finance, type: 'ledger', title: 'A bank connection needs you to sign in again',
+          body: `${link.institutionName ?? 'A bank'} stopped sending payments until the connection is renewed.`, entityType: 'bank_link', entityId: link.id,
+        })
+      }
+    }
+  }
+  return added
 }
 
 export async function scanQuotes(now: Date): Promise<number> {
@@ -266,7 +290,7 @@ export async function scanLoanInstallments(now: Date): Promise<number> {
 }
 
 const SCANS: Array<[string, (now: Date) => Promise<number>]> = [
-  ['follow-ups', scanFollowUps], ['reminders', scanReminders], ['reserve-fund', scanReserve], ['quotes', scanQuotes], ['deadlines', scanDeadlines], ['forgotten-timers', scanForgottenTimers], ['acceptance', scanAcceptancePending],
+  ['follow-ups', scanFollowUps], ['reminders', scanReminders], ['reserve-fund', scanReserve], ['bank-links', scanBankLinks], ['quotes', scanQuotes], ['deadlines', scanDeadlines], ['forgotten-timers', scanForgottenTimers], ['acceptance', scanAcceptancePending],
   ['support-access', async (now) => expireSupportGrants(now)],
   ['loan-installments', async (now) => scanLoanInstallments(now)],
   ['charity-mandates', async (now) => runDueMandates(now)],

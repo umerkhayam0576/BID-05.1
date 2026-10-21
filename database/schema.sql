@@ -319,6 +319,27 @@ CREATE TABLE "app_automation_settings" (
 	CONSTRAINT "app_automation_settings_workspace_key_unique" UNIQUE("workspace_id","key")
 );
 
+CREATE TABLE "app_bank_links" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"provider" text DEFAULT 'plaid' NOT NULL,
+	"connection_id" uuid,
+	"institution_name" text,
+	"link_token_enc" text,
+	"access_token_enc" text,
+	"item_id" text,
+	"cursor" text,
+	"status" text DEFAULT 'pending' NOT NULL,
+	"last_sync_at" timestamp with time zone,
+	"last_error" text,
+	"last_added" integer,
+	"created_by_user_id" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_bank_links_provider_check" CHECK ("app_bank_links"."provider" IN ('plaid')),
+	CONSTRAINT "app_bank_links_status_check" CHECK ("app_bank_links"."status" IN ('pending', 'active', 'needs_reconnect', 'disconnected'))
+);
+
 CREATE TABLE "app_budget_changes" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"workspace_id" uuid NOT NULL,
@@ -2390,6 +2411,7 @@ CREATE INDEX "app_approval_policies_lookup_idx" ON "app_approval_policies" USING
 CREATE INDEX "app_approval_requests_state_idx" ON "app_approval_requests" USING btree ("workspace_id","state","deadline_at");
 CREATE INDEX "app_approval_requests_requester_idx" ON "app_approval_requests" USING btree ("workspace_id","requester_user_id");
 CREATE INDEX "app_approval_requests_linked_idx" ON "app_approval_requests" USING btree ("workspace_id","linked_entity_type","linked_entity_id");
+CREATE INDEX "app_bank_links_workspace_idx" ON "app_bank_links" USING btree ("workspace_id","status");
 CREATE INDEX "app_budget_changes_budget_idx" ON "app_budget_changes" USING btree ("workspace_id","budget_id","status");
 CREATE INDEX "app_budgets_workspace_idx" ON "app_budgets" USING btree ("workspace_id","status","currency");
 CREATE INDEX "app_charity_mandates_workspace_idx" ON "app_charity_mandates" USING btree ("workspace_id","status");

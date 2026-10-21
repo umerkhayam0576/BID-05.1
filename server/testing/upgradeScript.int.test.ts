@@ -18,7 +18,7 @@ describe('existing-database upgrade script', () => {
     const client = new Client({ connectionString: process.env.DATABASE_URL })
     await client.connect()
     const NEW_TABLES = [
-      'app_project_rfis', 'app_connected_accounts', 'app_oauth_states', 'app_mobile_sessions', 'app_mobile_devices', 'app_contracts', 'app_reserve_funds', 'app_reserve_drawdowns',
+      'app_project_rfis', 'app_bank_links', 'app_connected_accounts', 'app_oauth_states', 'app_mobile_sessions', 'app_mobile_devices', 'app_contracts', 'app_reserve_funds', 'app_reserve_drawdowns',
       'app_sales_lead_ownership_events', 'app_commission_policies', 'app_client_acquisitions', 'app_commissions', 'app_commission_events',
       'app_telephony_calls', 'app_telephony_connections', 'app_telephony_do_not_call', 'app_telephony_webhook_events',
       'app_project_settings', 'app_project_events', 'app_time_entries', 'app_jobs', 'app_scheduler_runs',

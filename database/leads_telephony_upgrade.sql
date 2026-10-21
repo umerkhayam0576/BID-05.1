@@ -1290,4 +1290,27 @@ CREATE TABLE IF NOT EXISTS "app_oauth_states" (
 	CONSTRAINT "app_oauth_states_state_unique" UNIQUE("state_hash")
 );
 
+-- Live bank links through an open-banking provider (2026-10-21).
+CREATE TABLE IF NOT EXISTS "app_bank_links" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"provider" text DEFAULT 'plaid' NOT NULL,
+	"connection_id" uuid,
+	"institution_name" text,
+	"link_token_enc" text,
+	"access_token_enc" text,
+	"item_id" text,
+	"cursor" text,
+	"status" text DEFAULT 'pending' NOT NULL,
+	"last_sync_at" timestamp with time zone,
+	"last_error" text,
+	"last_added" integer,
+	"created_by_user_id" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_bank_links_provider_check" CHECK ("provider" IN ('plaid')),
+	CONSTRAINT "app_bank_links_status_check" CHECK ("status" IN ('pending', 'active', 'needs_reconnect', 'disconnected'))
+);
+CREATE INDEX IF NOT EXISTS "app_bank_links_workspace_idx" ON "app_bank_links" USING btree ("workspace_id","status");
+
 COMMIT;

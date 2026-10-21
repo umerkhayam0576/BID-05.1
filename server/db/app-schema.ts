@@ -1690,6 +1690,30 @@ export const oauthStates = pgTable('app_oauth_states', {
   stateUnique: unique('app_oauth_states_state_unique').on(table.stateHash),
 }))
 
+// A live link to a company bank through an open-banking provider (Plaid). New transactions are pulled in on a schedule and land in the payment history
+// as evidence (never posted to the books until someone with finance rights matches them). The provider's access token is encrypted at rest.
+export const bankLinks = pgTable('app_bank_links', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  provider: text('provider').default('plaid').notNull(),
+  connectionId: uuid('connection_id'),
+  institutionName: text('institution_name'),
+  linkTokenEnc: text('link_token_enc'),
+  accessTokenEnc: text('access_token_enc'),
+  itemId: text('item_id'),
+  cursor: text('cursor'),
+  status: text('status').default('pending').notNull(),
+  lastSyncAt: timestamp('last_sync_at', { withTimezone: true }),
+  lastError: text('last_error'),
+  lastAdded: integer('last_added'),
+  createdByUserId: text('created_by_user_id').notNull(),
+  ...timestamps,
+}, (table) => ({
+  workspaceIndex: index('app_bank_links_workspace_idx').on(table.workspaceId, table.status),
+  providerCheck: check('app_bank_links_provider_check', sql`${table.provider} IN ('plaid')`),
+  statusCheck: check('app_bank_links_status_check', sql`${table.status} IN ('pending', 'active', 'needs_reconnect', 'disconnected')`),
+}))
+
 export const telephonyConnections = pgTable('app_telephony_connections', {
   id: uuid('id').defaultRandom().primaryKey(),
   workspaceId: uuid('workspace_id').notNull(),
@@ -2600,6 +2624,7 @@ export const appSchema = {
   deliverableVersions,
   projectMessages,
   projectRfis,
+  bankLinks,
   connectedAccounts,
   oauthStates,
   mobileDevices,
