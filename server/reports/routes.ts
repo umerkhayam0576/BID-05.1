@@ -22,12 +22,12 @@ const MAX_ROWS = 20_000
 
 type Cell = string | number | null
 interface Column { key: string; label: string; money?: boolean }
-interface Report { title: string; columns: Column[]; rows: Array<Record<string, Cell>>; totals: Array<{ label: string; value: string }>; truncated: boolean }
+export interface Report { title: string; columns: Column[]; rows: Array<Record<string, Cell>>; totals: Array<{ label: string; value: string }>; truncated: boolean }
 
 class ReportError extends Error { constructor(public status: number, message: string) { super(message) } }
 
-const anyOf = (ctx: AuthorizationContext, codes: string[]) => codes.some((c) => ctx.permissions.includes(c))
-const KINDS: Record<string, { label: string; needs: string[]; ranged: boolean }> = {
+export const anyOf = (ctx: AuthorizationContext, codes: string[]) => codes.some((c) => ctx.permissions.includes(c))
+export const KINDS: Record<string, { label: string; needs: string[]; ranged: boolean }> = {
   'cash-flow': { label: 'Cash movements', needs: ['finance.view', 'finance.manage'], ranged: true },
   receivables: { label: 'What clients owe (ageing)', needs: ['finance.view', 'finance.manage'], ranged: false },
   expenses: { label: 'Expense claims', needs: ['finance.view', 'finance.manage'], ranged: true },
@@ -66,7 +66,7 @@ const byCurrency = (rows: Array<{ currency: string }>, pick: (r: any) => string,
   return [...sums.entries()].sort().map(([currency, total]) => ({ label: `${label} (${currency})`, value: fromCents(total) }))
 }
 
-async function build(kind: string, workspaceId: string, ctx: AuthorizationContext, r: { from: string; to: string; today: string }): Promise<Report> {
+export async function buildReport(kind: string, workspaceId: string, ctx: AuthorizationContext, r: { from: string; to: string; today: string }): Promise<Report> {
   const cap = (rows: any[]) => ({ rows: rows.slice(0, MAX_ROWS), truncated: rows.length > MAX_ROWS })
   if (kind === 'cash-flow') {
     const rows = await db.select({ date: financeTransactions.transactionDate, account: financeAccounts.name, currency: financeAccounts.currency, type: financeTransactions.transactionType, category: financeTransactions.category, description: financeTransactions.description, amount: financeTransactions.amount, reference: financeTransactions.reference })
@@ -216,7 +216,7 @@ reportRoutes.get('/:kind', async (req, res) => {
     if (!spec) throw new ReportError(404, 'Unknown report')
     if (!anyOf(ctx, spec.needs)) throw new ReportError(403, `Permission denied: ${spec.needs[0]}`)
     const period = range(req)
-    const report = await build(kind, workspaceId, ctx, period)
+    const report = await buildReport(kind, workspaceId, ctx, period)
     if (req.query.format === 'csv') {
       await recordAudit(req, { workspaceId, action: 'report.exported', entityType: 'report', entityId: undefined, after: { report: kind, from: spec.ranged ? period.from : null, to: spec.ranged ? period.to : null, rows: report.rows.length, truncated: report.truncated } })
       res.setHeader('Content-Type', 'text/csv; charset=utf-8')

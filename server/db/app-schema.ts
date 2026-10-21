@@ -1648,6 +1648,48 @@ export const mobileSessions = pgTable('app_mobile_sessions', {
   deviceForeignKey: foreignKey({ name: 'app_mobile_sessions_device_fk', columns: [table.deviceId], foreignColumns: [mobileDevices.id] }).onDelete('cascade'),
 }))
 
+// A person's own Google or Microsoft account, connected so the app can send email as them and save reports to their Drive or OneDrive.
+// Tokens are encrypted at rest; only the smallest permissions are asked for. Disconnecting removes the tokens and revokes them at the provider.
+export const connectedAccounts = pgTable('app_connected_accounts', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  provider: text('provider').notNull(),
+  accountEmail: text('account_email').notNull(),
+  features: jsonb('features').default([]).notNull(),
+  scopes: text('scopes').notNull(),
+  accessTokenEnc: text('access_token_enc'),
+  refreshTokenEnc: text('refresh_token_enc'),
+  accessExpiresAt: timestamp('access_expires_at', { withTimezone: true }),
+  status: text('status').default('active').notNull(),
+  lastError: text('last_error'),
+  lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+  disconnectedAt: timestamp('disconnected_at', { withTimezone: true }),
+  ...timestamps,
+}, (table) => ({
+  accountUnique: unique('app_connected_accounts_unique').on(table.workspaceId, table.userId, table.provider, table.accountEmail),
+  userIndex: index('app_connected_accounts_user_idx').on(table.workspaceId, table.userId),
+  providerCheck: check('app_connected_accounts_provider_check', sql`${table.provider} IN ('google', 'microsoft')`),
+  statusCheck: check('app_connected_accounts_status_check', sql`${table.status} IN ('active', 'needs_reconnect', 'disconnected')`),
+}))
+
+// One row per "Connect" tap, kept for ten minutes, used once. The state is stored hashed; the PKCE secret is encrypted.
+export const oauthStates = pgTable('app_oauth_states', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  stateHash: text('state_hash').notNull(),
+  workspaceId: uuid('workspace_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  provider: text('provider').notNull(),
+  features: jsonb('features').default([]).notNull(),
+  codeVerifierEnc: text('code_verifier_enc').notNull(),
+  appRedirect: text('app_redirect'),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  usedAt: timestamp('used_at', { withTimezone: true }),
+  createdAt: timestamps.createdAt,
+}, (table) => ({
+  stateUnique: unique('app_oauth_states_state_unique').on(table.stateHash),
+}))
+
 export const telephonyConnections = pgTable('app_telephony_connections', {
   id: uuid('id').defaultRandom().primaryKey(),
   workspaceId: uuid('workspace_id').notNull(),
@@ -2558,6 +2600,8 @@ export const appSchema = {
   deliverableVersions,
   projectMessages,
   projectRfis,
+  connectedAccounts,
+  oauthStates,
   mobileDevices,
   mobileSessions,
   reserveFunds,

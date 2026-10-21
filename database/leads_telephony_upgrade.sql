@@ -1252,4 +1252,42 @@ CREATE TABLE IF NOT EXISTS "app_mobile_sessions" (
 );
 CREATE INDEX IF NOT EXISTS "app_mobile_sessions_device_idx" ON "app_mobile_sessions" USING btree ("device_id");
 
+-- Connected Google and Microsoft accounts (email and files) and the one-time sign-in states used to connect them (2026-10-21).
+CREATE TABLE IF NOT EXISTS "app_connected_accounts" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"user_id" uuid NOT NULL,
+	"provider" text NOT NULL,
+	"account_email" text NOT NULL,
+	"features" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"scopes" text NOT NULL,
+	"access_token_enc" text,
+	"refresh_token_enc" text,
+	"access_expires_at" timestamp with time zone,
+	"status" text DEFAULT 'active' NOT NULL,
+	"last_error" text,
+	"last_used_at" timestamp with time zone,
+	"disconnected_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_connected_accounts_unique" UNIQUE("workspace_id","user_id","provider","account_email"),
+	CONSTRAINT "app_connected_accounts_provider_check" CHECK ("provider" IN ('google', 'microsoft')),
+	CONSTRAINT "app_connected_accounts_status_check" CHECK ("status" IN ('active', 'needs_reconnect', 'disconnected'))
+);
+CREATE INDEX IF NOT EXISTS "app_connected_accounts_user_idx" ON "app_connected_accounts" USING btree ("workspace_id","user_id");
+CREATE TABLE IF NOT EXISTS "app_oauth_states" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"state_hash" text NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"user_id" uuid NOT NULL,
+	"provider" text NOT NULL,
+	"features" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"code_verifier_enc" text NOT NULL,
+	"app_redirect" text,
+	"expires_at" timestamp with time zone NOT NULL,
+	"used_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_oauth_states_state_unique" UNIQUE("state_hash")
+);
+
 COMMIT;

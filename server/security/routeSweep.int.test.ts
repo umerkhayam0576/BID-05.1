@@ -23,6 +23,8 @@ const PUBLIC: Array<RegExp> = [
   // The phone app's own sign-in: policy, login and refresh prove themselves with the password or a single-use refresh token.
   /^GET \/api\/mobile\/policy$/,
   /^POST \/api\/mobile\/auth\/(login|refresh)$/,
+  // Where Google or Microsoft sends the person back; it proves itself with a one-time state it issued.
+  /^GET \/api\/connected-apps\/oauth\/callback$/,
 ]
 
 // Signed-in routes that work on the caller's own data and so correctly succeed for any signed-in person.
@@ -31,6 +33,7 @@ const OWN_DATA: Array<RegExp> = [
   /^[A-Z]+ \/api\/personal-finance\//,
   /^[A-Z]+ \/api\/portal\//,
   // A person's own phone sign-ins and devices.
+  /^(GET|POST) \/api\/connected-apps(\/providers|\/connect|\/:id\/(disconnect|send-email|export-report))?$/,
   /^[A-Z]+ \/api\/mobile\/(auth\/(logout|step-up)|devices.*)$/,
   /^(GET|POST) \/api\/entities\/$/,
   /^(GET|POST) \/api\/stripe\/(status|checkout)$/,

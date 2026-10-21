@@ -680,6 +680,28 @@ CREATE TABLE "app_company_loans" (
 	CONSTRAINT "app_company_loans_workspace_number_unique" UNIQUE("workspace_id","loan_number")
 );
 
+CREATE TABLE "app_connected_accounts" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"user_id" uuid NOT NULL,
+	"provider" text NOT NULL,
+	"account_email" text NOT NULL,
+	"features" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"scopes" text NOT NULL,
+	"access_token_enc" text,
+	"refresh_token_enc" text,
+	"access_expires_at" timestamp with time zone,
+	"status" text DEFAULT 'active' NOT NULL,
+	"last_error" text,
+	"last_used_at" timestamp with time zone,
+	"disconnected_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_connected_accounts_unique" UNIQUE("workspace_id","user_id","provider","account_email"),
+	CONSTRAINT "app_connected_accounts_provider_check" CHECK ("app_connected_accounts"."provider" IN ('google', 'microsoft')),
+	CONSTRAINT "app_connected_accounts_status_check" CHECK ("app_connected_accounts"."status" IN ('active', 'needs_reconnect', 'disconnected'))
+);
+
 CREATE TABLE "app_contracts" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"workspace_id" uuid NOT NULL,
@@ -1419,6 +1441,21 @@ CREATE TABLE "app_notifications" (
 	"read_at" timestamp with time zone,
 	"desktop_requested" boolean DEFAULT false NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "app_oauth_states" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"state_hash" text NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"user_id" uuid NOT NULL,
+	"provider" text NOT NULL,
+	"features" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"code_verifier_enc" text NOT NULL,
+	"app_redirect" text,
+	"expires_at" timestamp with time zone NOT NULL,
+	"used_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_oauth_states_state_unique" UNIQUE("state_hash")
 );
 
 CREATE TABLE "app_ownership_change_requests" (
@@ -2367,6 +2404,7 @@ CREATE INDEX "app_commissions_recipient_idx" ON "app_commissions" USING btree ("
 CREATE INDEX "app_commissions_status_idx" ON "app_commissions" USING btree ("workspace_id","status","created_at");
 CREATE INDEX "app_company_loan_installments_loan_idx" ON "app_company_loan_installments" USING btree ("workspace_id","loan_id","status","due_date");
 CREATE INDEX "app_company_loan_restructures_loan_idx" ON "app_company_loan_restructures" USING btree ("workspace_id","loan_id","status");
+CREATE INDEX "app_connected_accounts_user_idx" ON "app_connected_accounts" USING btree ("workspace_id","user_id");
 CREATE INDEX "app_contracts_workspace_idx" ON "app_contracts" USING btree ("workspace_id","status");
 CREATE INDEX "app_deliverable_defects_deliverable_idx" ON "app_deliverable_defects" USING btree ("workspace_id","deliverable_id","status");
 CREATE INDEX "app_deliveries_deliverable_idx" ON "app_deliveries" USING btree ("workspace_id","deliverable_id","published_at");

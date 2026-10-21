@@ -27,6 +27,7 @@ import { reserveRoutes } from './server/reserve/routes'
 import { financeOverviewRoutes } from './server/finance/overview'
 import { reportRoutes } from './server/reports/routes'
 import { mobileRoutes } from './server/mobile/routes'
+import { connectedAppRoutes } from './server/connectedApps/routes'
 import './server/reserve/service'
 import { qualityRoutes } from './server/quality/routes'
 import { salesRoutes } from './server/sales/routes'
@@ -114,6 +115,7 @@ export function createApp() {
   app.use('/api/finance-overview', requireAuthentication, financeOverviewRoutes)
   app.use('/api/reports', requireAuthentication, reportRoutes)
   app.use('/api/mobile', mobileRoutes)
+  app.use('/api/connected-apps', connectedAppRoutes)
   app.use('/api/projects', requireAuthentication, projectOpsRoutes)
   app.use('/api/projects', requireAuthentication, qualityRoutes)
   app.use('/api/projects', requireAuthentication, projectRoutes)
