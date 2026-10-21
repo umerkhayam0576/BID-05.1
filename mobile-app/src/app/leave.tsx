@@ -16,7 +16,7 @@ export default function LeaveScreen() {
   const { api } = useAuth()
   const id = useWorkspace().current?.id
   const today = new Date().toISOString().slice(0, 10)
-  const hr = useLoad(async () => (id ? api.get<Hr>('/api/workspace/hr/me', { workspaceId: id, month: today.slice(0, 7) }) : null), [id])
+  const hr = useLoad(async () => (id ? api.get<Hr>('/api/workspace/hr/me', { workspaceId: id, month: today.slice(0, 7) }) : null), [id], ['people', 'approvals'])
   const [type, setType] = useState<string>('annual')
   const [start, setStart] = useState(today)
   const [end, setEnd] = useState(today)

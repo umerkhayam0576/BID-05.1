@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { ApiError, StepUpRequired, createApi, signIn } from './api'
 import { LockController, compareVersions } from './lock'
 import { parsePins } from './pins'
+import { announceAreas, changedAreas, onAreasChanged } from './pulse'
+import type { Pulse } from './pulse'
 import { Session, SessionEndedError } from './session'
 import type { StoredSession, TokenStore } from './session'
 
@@ -203,5 +205,29 @@ describe('certificate pins', () => {
     expect(parsePins(` ${good}, nonsense ,${good} `)).toEqual([good, good])
     expect(parsePins(undefined)).toEqual([])
     expect(parsePins('short=')).toEqual([])
+  })
+})
+
+describe('live updates', () => {
+  const pulse = (over: Partial<Pulse> = {}): Pulse => ({ serverTime: 'x', notifications: { unread: 0, latestAt: null }, chats: { latestAt: null }, domains: {}, ...over })
+  it('reports nothing on the first look', () => {
+    expect(changedAreas(null, pulse({ domains: { finance: '2026-10-21T10:00:00Z' } }))).toEqual([])
+  })
+  it('names the areas that moved, a new notice and a new message', () => {
+    const before = pulse({ domains: { finance: '2026-10-21T10:00:00Z', projects: '2026-10-21T09:00:00Z' }, notifications: { unread: 1, latestAt: '2026-10-21T09:30:00Z' } })
+    const after = pulse({ domains: { finance: '2026-10-21T10:05:00Z', projects: '2026-10-21T09:00:00Z', people: '2026-10-21T10:01:00Z' }, notifications: { unread: 2, latestAt: '2026-10-21T10:06:00Z' }, chats: { latestAt: '2026-10-21T10:07:00Z' } })
+    expect(changedAreas(before, after).sort()).toEqual(['chats', 'finance', 'notifications', 'people'])
+  })
+  it('notices notices being read elsewhere, and stays quiet when nothing moved', () => {
+    const a = pulse({ notifications: { unread: 3, latestAt: '2026-10-21T10:00:00Z' } })
+    expect(changedAreas(a, pulse({ notifications: { unread: 2, latestAt: '2026-10-21T10:00:00Z' } }))).toEqual(['notifications'])
+    expect(changedAreas(a, { ...a })).toEqual([])
+  })
+  it('tells listeners until they stop listening, and says nothing for no change', () => {
+    const heard: string[][] = []
+    const stop = onAreasChanged((areas) => heard.push(areas))
+    announceAreas(['finance']); announceAreas([])
+    stop(); announceAreas(['projects'])
+    expect(heard).toEqual([['finance']])
   })
 })

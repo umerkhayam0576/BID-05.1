@@ -38,7 +38,7 @@ function Approvals() {
   const { api } = useAuth()
   const id = useWorkspace().current?.id
   const { guard, prompt } = useGuarded()
-  const list = useLoad(async () => (id ? api.get<{ requests: Approval[] }>('/api/approvals/requests', { workspaceId: id, scope: 'inbox' }) : null), [id])
+  const list = useLoad(async () => (id ? api.get<{ requests: Approval[] }>('/api/approvals/requests', { workspaceId: id, scope: 'inbox' }) : null), [id], ['approvals'])
   const [rejecting, setRejecting] = useState<string | null>(null)
   const [comment, setComment] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -92,7 +92,7 @@ interface Quote { id: string; quoteNumber: string; title: string; status: string
 function Quotes() {
   const { api } = useAuth()
   const id = useWorkspace().current?.id
-  const list = useLoad(async () => (id ? api.get<{ quotes: Quote[] }>('/api/sales/client/quotes', { workspaceId: id }) : null), [id])
+  const list = useLoad(async () => (id ? api.get<{ quotes: Quote[] }>('/api/sales/client/quotes', { workspaceId: id }) : null), [id], ['sales', 'projects'])
   const [declining, setDeclining] = useState<string | null>(null)
   const [note, setNote] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -142,7 +142,7 @@ interface Rfi { id: string; number: number; projectName: string; subject: string
 function Rfis() {
   const { api } = useAuth()
   const id = useWorkspace().current?.id
-  const list = useLoad(async () => (id ? api.get<{ rfis: Rfi[] }>('/api/rfis', { workspaceId: id }) : null), [id])
+  const list = useLoad(async () => (id ? api.get<{ rfis: Rfi[] }>('/api/rfis', { workspaceId: id }) : null), [id], ['projects'])
   const [answering, setAnswering] = useState<string | null>(null)
   const [text, setText] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -192,7 +192,7 @@ interface Project { id: string; name: string; projectNumber: string | null; stat
 function Projects() {
   const { api } = useAuth()
   const id = useWorkspace().current?.id
-  const list = useLoad(async () => (id ? api.get<{ projects: Project[] }>('/api/projects', { workspaceId: id }) : null), [id])
+  const list = useLoad(async () => (id ? api.get<{ projects: Project[] }>('/api/projects', { workspaceId: id }) : null), [id], ['projects'])
   const items = list.data?.projects ?? []
   return (
     <>

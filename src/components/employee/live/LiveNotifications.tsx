@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Bell, BellRing, CheckCheck, MessageSquare, ShieldAlert } from 'lucide-react'
 import { comms, timeAgo, useLive } from './liveApi'
 import { NOTICE_CATEGORIES, categoryOf, dayHeading } from './notificationCategories'
+import { NotificationSettings } from '../../notifications/NotificationSettings'
 
 export interface LiveNotification { id: string; type: string; title: string; body: string; entityType: string | null; entityId: string | null; readAt: string | null; createdAt: string }
 
@@ -16,6 +17,7 @@ export function LiveNotifications({ workspaceId, onOpen, onChanged }: { workspac
   const list = useLive(() => comms<{ notifications: LiveNotification[]; unreadCount: number }>(workspaceId, '/notifications?limit=200'), [workspaceId], 15_000)
   const [category, setCategory] = useState<string>('all')
   const [unreadOnly, setUnreadOnly] = useState(false)
+  const [showSettings, setShowSettings] = useState(false)
   const all = list.data?.notifications ?? []
   const unread = list.data?.unreadCount ?? 0
 
@@ -49,8 +51,11 @@ export function LiveNotifications({ workspaceId, onOpen, onChanged }: { workspac
             </button>
           )}
           <label className="inline-flex items-center gap-1 text-[10px] text-[#86948a]"><input type="checkbox" checked={unreadOnly} onChange={(e) => setUnreadOnly(e.target.checked)} />Unread only</label>
+          <button type="button" aria-expanded={showSettings} onClick={() => setShowSettings((v) => !v)} className="text-[10px] font-semibold text-[#7db2ff]">{showSettings ? 'Hide settings' : 'Notification settings'}</button>
         </div>
       </div>
+
+      {showSettings && <div className="mt-4 rounded-xl border border-[#222a3d] bg-[#0a1220] p-4"><NotificationSettings workspaceId={workspaceId} /></div>}
 
       {present.length > 1 && (
         <div className="mt-3 flex flex-wrap gap-1.5" role="tablist" aria-label="Kinds of notice">

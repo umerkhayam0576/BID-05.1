@@ -16,7 +16,7 @@ const tone = (s: string) => (s === 'reimbursed' ? 'ok' : s === 'approved' ? 'inf
 export default function ExpensesScreen() {
   const { api } = useAuth()
   const id = useWorkspace().current?.id
-  const claims = useLoad(async () => (id ? api.get<{ claims: Claim[] }>('/api/expenses/claims', { workspaceId: id }) : null), [id])
+  const claims = useLoad(async () => (id ? api.get<{ claims: Claim[] }>('/api/expenses/claims', { workspaceId: id }) : null), [id], ['finance', 'approvals'])
   const [category, setCategory] = useState('travel')
   const [description, setDescription] = useState('')
   const [amount, setAmount] = useState('')

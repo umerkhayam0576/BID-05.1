@@ -19,6 +19,7 @@ import { PaymentFeedsPanel } from './PaymentFeedsPanel';
 import { PayrollHistoryPanel } from './PayrollHistoryPanel';
 import { OffboardingPanel } from './OffboardingPanel';
 import { LoansPanel } from './LoansPanel';
+import { NotificationBell } from '../notifications/NotificationBell';
 import { FinanceGovernancePanel } from './FinanceGovernancePanel';
 
 interface CompanyWorkspaceViewProps {
@@ -307,6 +308,7 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
 
           {/* Right: Actions, Switcher, and Privacy Controls */}
           <div className="flex flex-wrap items-center gap-2.5">
+            {company.workspaceId && <NotificationBell workspaceId={company.workspaceId} onOpenInbox={onOpenStudio} />}
             {/* Company-scoped Studio */}
             {onOpenStudio && (
               <button

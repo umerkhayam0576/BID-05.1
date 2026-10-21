@@ -35,7 +35,7 @@ export default function InboxScreen() {
   const [category, setCategory] = useState('all')
   const [unreadOnly, setUnreadOnly] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const list = useLoad(async () => (id ? api.get<{ notifications: Notice_[]; unreadCount: number }>('/api/comms/notifications', { workspaceId: id, limit: 100 }) : null), [id])
+  const list = useLoad(async () => (id ? api.get<{ notifications: Notice_[]; unreadCount: number }>('/api/comms/notifications', { workspaceId: id, limit: 100 }) : null), [id], ['notifications'])
 
   const all = list.data?.notifications ?? []
   const present = useMemo(() => CATEGORIES.filter((c) => all.some((n) => categoryOf(n.type) === c.id)), [all])

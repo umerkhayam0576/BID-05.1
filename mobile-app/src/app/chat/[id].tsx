@@ -14,7 +14,7 @@ export default function ChatRoom() {
   const { id, title } = useLocalSearchParams<{ id: string; title?: string }>()
   const { api } = useAuth()
   const ws = useWorkspace().current?.id
-  const list = useLoad(async () => (ws && id ? api.get<{ messages: Message[] }>(`/api/comms/chats/${id}/messages`, { workspaceId: ws, limit: 60 }) : null), [ws, id])
+  const list = useLoad(async () => (ws && id ? api.get<{ messages: Message[] }>(`/api/comms/chats/${id}/messages`, { workspaceId: ws, limit: 60 }) : null), [ws, id], ['chats'])
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)

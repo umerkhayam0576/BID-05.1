@@ -20,6 +20,7 @@ export default function MoreScreen() {
     { title: 'Reports', text: 'Cash, receivables, projects, RFIs and contracts.', path: '/reports', show: staff && ws.can('reports.view', 'finance.view', 'finance.manage', 'projects.manage') },
     { title: 'Bank connections', text: 'Connect a bank so its transactions arrive as payment history.', path: '/bank-links', show: staff && ws.can('finance.manage') },
     { title: 'Connected accounts', text: 'Gmail, Outlook, Google Drive and OneDrive, to send email and save reports from your own accounts.', path: '/connected-apps', show: staff },
+    { title: 'Notification settings', text: 'Choose which notices you get in the app, on this phone and by email.', path: '/notification-settings', show: true },
     { title: 'Security and devices', text: 'App lock, the phones signed in to your account, and signing out everywhere.', path: '/security', show: true },
   ]
   return (

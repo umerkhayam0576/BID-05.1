@@ -9,7 +9,7 @@ interface Chat { id: string; title: string; kind: string; unread: number; lastMe
 export default function ChatList() {
   const { api } = useAuth()
   const id = useWorkspace().current?.id
-  const list = useLoad(async () => (id ? api.get<{ chats: Chat[] }>('/api/comms/chats', { workspaceId: id }) : null), [id])
+  const list = useLoad(async () => (id ? api.get<{ chats: Chat[] }>('/api/comms/chats', { workspaceId: id }) : null), [id], ['chats'])
   const chats = list.data?.chats ?? []
   return (
     <Screen onRefresh={list.reload}>

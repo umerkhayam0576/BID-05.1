@@ -43,7 +43,11 @@ export function useLive<T>(load: () => Promise<T>, deps: unknown[], intervalMs =
     setLoading(true)
     void reload()
     const timer = window.setInterval(() => { if (!document.hidden) void reload() }, intervalMs)
-    return () => window.clearInterval(timer)
+    // When the change pulse says something changed (on the website or the phone), load again straight away instead of waiting for the next tick.
+    let pending: number | undefined
+    const changed = () => { window.clearTimeout(pending); pending = window.setTimeout(() => void reload(), 300) }
+    window.addEventListener('bidexact:data-changed', changed)
+    return () => { window.clearInterval(timer); window.clearTimeout(pending); window.removeEventListener('bidexact:data-changed', changed) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps)
 

@@ -25,7 +25,7 @@ export default function ProjectScreen() {
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const data = useLoad(async () => (ws && id ? api.get<Detail>(`/api/projects/${id}`, { workspaceId: ws }) : null), [ws, id])
+  const data = useLoad(async () => (ws && id ? api.get<Detail>(`/api/projects/${id}`, { workspaceId: ws }) : null), [ws, id], ['projects'])
   const d = data.data
 
   const act = async (deliverableId: string, action: string, withNote?: string) => {

@@ -7,6 +7,7 @@ import { View } from 'react-native'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { LockScreen, PrivacyCover } from '../components/LockScreen'
 import { AuthProvider, useAuth } from '../state/auth'
+import { LivePulse } from '../state/live'
 import { LockProvider, useLock } from '../state/lock'
 import { WorkspaceProvider } from '../state/workspace'
 import { colors } from '../theme'
@@ -36,6 +37,7 @@ function Shell() {
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <StatusBar style="light" />
       {status === 'signedIn' ? <ProtectScreen /> : null}
+      <LivePulse />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
         <Stack.Protected guard={status === 'signedOut'}>
           <Stack.Screen name="login" />
@@ -43,6 +45,7 @@ function Shell() {
         <Stack.Protected guard={status === 'signedIn'}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="security" />
+          <Stack.Screen name="notification-settings" />
           <Stack.Screen name="connected-apps" />
           <Stack.Screen name="project/[id]" />
           <Stack.Screen name="time" />

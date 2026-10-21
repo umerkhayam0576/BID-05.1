@@ -32,7 +32,7 @@ describe('sign-in screen', () => {
     await waitFor(() => expect(mockMarkUnlocked).toHaveBeenCalled())
   })
 
-  it('does not let you press Sign in with nothing typed, and shows the server\'s reason when it refuses', async () => {
+  it('does not let you press Sign in with nothing typed, and shows the reason when it refuses', async () => {
     mockSignIn.mockRejectedValue(new ApiError(401, 'Invalid email or password'))
     await render(<Login />)
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeDisabled()
@@ -191,6 +191,7 @@ describe('more', () => {
     expect(screen.queryByRole('button', { name: 'Expenses' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Bank connections' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Security and devices' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Notification settings' })).toBeTruthy()
   })
 })
 
@@ -206,5 +207,33 @@ describe('money', () => {
     expect(screen.getByText('25,000.00 USD')).toBeTruthy()
     expect(screen.getByText('Below the minimum')).toBeTruthy()
     expect(await screen.findByText('+500.00 USD', {}, { timeout: 4000 })).toBeTruthy()
+  })
+})
+
+describe('notification settings', () => {
+  const Settings = require('../app/notification-settings').default
+  const cats = () => [
+    { id: 'money', label: 'Money & finance', description: 'Payments and invoices', locked: false, inApp: true, push: true, email: false },
+    { id: 'security', label: 'Security', description: 'Sign-ins', locked: true, inApp: true, push: true, email: true },
+  ]
+  it('shows a switch per kind and way, saves a flick at once, and puts it back if the server refuses', async () => {
+    const put = jest.fn((body?: Record<string, unknown>) => ({ categories: cats().map((c) => (c.id === 'money' ? { ...c, ...(body?.categories as Record<string, object>).money } : c)) }))
+    mockApi = fakeApi({ 'GET /api/comms/notification-preferences': () => ({ categories: cats() }), 'PUT /api/comms/notification-preferences': put })
+    await render(<Settings />)
+    const phone = await screen.findByLabelText('Money & finance: On this phone')
+    expect(phone.props.value).toBe(true)
+    // Security is always on in the app.
+    expect(screen.getByLabelText('Security: In the app').props.disabled || screen.getByLabelText('Security: In the app').props.accessibilityState?.disabled).toBeTruthy()
+    await fireEvent(phone, 'valueChange', false)
+    await waitFor(() => expect(put).toHaveBeenCalledWith({ workspaceId: 'w1', categories: { money: { push: false } } }, undefined))
+    await waitFor(() => expect(screen.getByLabelText('Money & finance: On this phone').props.value).toBe(false))
+    expect(await screen.findByText('Saved.')).toBeTruthy()
+  })
+  it('shows the reason and restores the switch when saving fails', async () => {
+    mockApi = fakeApi({ 'GET /api/comms/notification-preferences': () => ({ categories: cats() }), 'PUT /api/comms/notification-preferences': () => { throw new ApiError(400, 'Not allowed') } })
+    await render(<Settings />)
+    await fireEvent(await screen.findByLabelText('Money & finance: By email'), 'valueChange', true)
+    expect(await screen.findByText('Not allowed')).toBeTruthy()
+    expect(screen.getByLabelText('Money & finance: By email').props.value).toBe(false)
   })
 })

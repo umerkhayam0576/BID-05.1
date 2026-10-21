@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { useLive } from '../employee/live/liveApi'
 import { projectsApi } from '../projects/projectsApi'
 import { LiveNotifications } from '../employee/live/LiveNotifications'
+import { NotificationBell } from '../notifications/NotificationBell'
 import { comms } from '../employee/live/liveApi'
 import { WordingPanel, useTerms } from './terminology'
 import { FinanceOverviewPanel, ReservePanel } from './FinancePanels'
@@ -163,13 +164,14 @@ export function LiveStudio({ workspaceId, companyName, industryLabel, onExit }: 
   // Until the permissions arrive only the overview is shown, so nobody sees a screen that answers "permission denied".
   const allowed = (m: { any?: string[] }) => !m.any || (access.data ?? []).some((p) => m.any!.includes(p))
   const menu = MENU.filter(allowed).map((m) => ({ ...m, label: labelOf[m.id] ?? m.label }))
+  // Opening a notice (from the bell, a toast or the inbox) takes you to the part of the Studio it is about.
+  const openNotice = (n: { entityType: string | null }) => {
+    const target: Partial<Record<string, StudioTab>> = { project: 'projects', sales_quote: 'sales', sales_lead: 'sales', approval_request: 'approvals', expense_claim: 'expenses', loan: 'loans', rfi: 'rfis', payment_connection: 'money', bank_link: 'money', reserve_fund: 'reserve' }
+    const next = n.entityType ? target[n.entityType] : undefined
+    if (next && menu.some((m) => m.id === next)) setTab(next)
+  }
   const body: Record<StudioTab, ReactNode> = {
-    // Opening a notice takes you to the part of the Studio it is about.
-    inbox: <LiveNotifications workspaceId={workspaceId} onChanged={() => void unreadCount.reload()} onOpen={(n) => {
-      const target: Partial<Record<string, StudioTab>> = { project: 'projects', sales_quote: 'sales', sales_lead: 'sales', approval_request: 'approvals', expense_claim: 'expenses', loan: 'loans', rfi: 'rfis' }
-      const next = n.entityType ? target[n.entityType] : undefined
-      if (next && menu.some((m) => m.id === next)) setTab(next)
-    }} />,
+    inbox: <LiveNotifications workspaceId={workspaceId} onChanged={() => void unreadCount.reload()} onOpen={openNotice} />,
     overview: <Overview workspaceId={workspaceId} go={setTab} visible={menu.map((m) => m.id)} terms={t} />,
     projects: <OwnerProjectOps workspaceId={workspaceId} />,
     rfis: <RfisPanel workspaceId={workspaceId} />,
@@ -197,7 +199,10 @@ export function LiveStudio({ workspaceId, companyName, industryLabel, onExit }: 
           <div className="text-sm font-bold text-white">{companyName} · Studio</div>
           <div className="text-[11px] text-[#9aa7c0]">{industryLabel ? `${industryLabel} · ` : ''}<span className="font-semibold text-[#4edea3]">Live company records</span></div>
         </div>
-        <button type="button" onClick={onExit} className="rounded-lg border border-[#2b3851] px-3 py-1.5 text-xs text-[#dae2fd] hover:border-[#4edea3]/60">Back to the company</button>
+        <div className="flex items-center gap-2">
+          <NotificationBell workspaceId={workspaceId} onOpenInbox={() => setTab('inbox')} onOpen={(n) => openNotice(n)} />
+          <button type="button" onClick={onExit} className="rounded-lg border border-[#2b3851] px-3 py-1.5 text-xs text-[#dae2fd] hover:border-[#4edea3]/60">Back to the company</button>
+        </div>
       </header>
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <nav aria-label="Studio menu" className="shrink-0 space-y-4 border-b border-[#2b3851] p-3 md:w-60 md:border-b-0 md:border-r">

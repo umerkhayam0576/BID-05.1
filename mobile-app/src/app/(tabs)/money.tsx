@@ -19,8 +19,8 @@ export default function MoneyScreen() {
   const { api } = useAuth()
   const ws = useWorkspace()
   const id = ws.current?.id
-  const overview = useLoad(async () => (id ? api.get<Overview>('/api/finance-overview', { workspaceId: id }) : null), [id])
-  const movements = useLoad(async () => (id ? api.get<{ movements: Movement[] }>('/api/payment-feeds/movements', { workspaceId: id, limit: 30 }).catch(() => ({ movements: [] })) : null), [id])
+  const overview = useLoad(async () => (id ? api.get<Overview>('/api/finance-overview', { workspaceId: id }) : null), [id], ['finance'])
+  const movements = useLoad(async () => (id ? api.get<{ movements: Movement[] }>('/api/payment-feeds/movements', { workspaceId: id, limit: 30 }).catch(() => ({ movements: [] })) : null), [id], ['finance'])
 
   return (
     <Screen onRefresh={async () => { await overview.reload(); await movements.reload() }}>
