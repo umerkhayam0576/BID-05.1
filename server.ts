@@ -30,6 +30,7 @@ import { mobileRoutes } from './server/mobile/routes'
 import { bankLinkRoutes } from './server/bankLinks/routes'
 import { connectedAppRoutes } from './server/connectedApps/routes'
 import { clientAreaRoutes } from './server/clientPortal/routes'
+import { entityDashboardRoutes } from './server/entity/dashboard'
 import './server/reserve/service'
 import { qualityRoutes } from './server/quality/routes'
 import { salesRoutes } from './server/sales/routes'
@@ -96,6 +97,7 @@ export function createApp() {
 
   app.use('/api/auth', authRoutes)
   app.use('/api/stripe', stripeRoutes)
+  app.use('/api/entities', requireAuthentication, entityDashboardRoutes)
   app.use('/api/entities', requireAuthentication, entityRoutes)
   app.use('/api/personal-finance', requireAuthentication, personalFinanceRoutes)
   app.use('/api/ownership-legal', requireAuthentication, ownershipLegalRoutes)

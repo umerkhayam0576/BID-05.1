@@ -2508,6 +2508,24 @@ export const paymentRequests = pgTable('app_payment_requests', {
   currencyCheck: check('app_payment_requests_currency_check', sql`${table.currency} ~ '^[A-Z]{3}$'`),
 }))
 
+// What the company is worth, as recorded by its owners at a point in time. A valuation is never edited: a new one is added, so the history stays.
+export const entityValuations = pgTable('app_entity_valuations', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  amount: numeric('amount', { precision: 18, scale: 2 }).notNull(),
+  currency: text('currency').notNull(),
+  asOf: date('as_of').notNull(),
+  method: text('method').default('owner_estimate').notNull(),
+  note: text('note'),
+  recordedByUserId: text('recorded_by_user_id').notNull(),
+  createdAt: timestamps.createdAt,
+}, (table) => ({
+  workspaceIndex: index('app_entity_valuations_workspace_idx').on(table.workspaceId, table.asOf),
+  amountCheck: check('app_entity_valuations_amount_check', sql`${table.amount} >= 0`),
+  currencyCheck: check('app_entity_valuations_currency_check', sql`${table.currency} ~ '^[A-Z]{3}$'`),
+  methodCheck: check('app_entity_valuations_method_check', sql`${table.method} in ('owner_estimate', 'independent_appraisal', 'investment_round', 'formula', 'book_value')`),
+}))
+
 export const distributions = pgTable('app_distributions', {
   id: uuid('id').defaultRandom().primaryKey(),
   workspaceId: uuid('workspace_id').notNull(),
@@ -2721,6 +2739,7 @@ export const appSchema = {
   budgetChanges,
   paymentRequests,
   distributions,
+  entityValuations,
   distributionLines,
   supportAccessGrants,
   ledgerAccounts,

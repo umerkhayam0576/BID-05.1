@@ -944,6 +944,21 @@ CREATE TABLE "app_entity_ownerships" (
 	CONSTRAINT "app_entity_ownership_workspace_user_unique" UNIQUE("workspace_id","user_id")
 );
 
+CREATE TABLE "app_entity_valuations" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"amount" numeric(18, 2) NOT NULL,
+	"currency" text NOT NULL,
+	"as_of" date NOT NULL,
+	"method" text DEFAULT 'owner_estimate' NOT NULL,
+	"note" text,
+	"recorded_by_user_id" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_entity_valuations_amount_check" CHECK ("app_entity_valuations"."amount" >= 0),
+	CONSTRAINT "app_entity_valuations_currency_check" CHECK ("app_entity_valuations"."currency" ~ '^[A-Z]{3}$'),
+	CONSTRAINT "app_entity_valuations_method_check" CHECK ("app_entity_valuations"."method" in ('owner_estimate', 'independent_appraisal', 'investment_round', 'formula', 'book_value'))
+);
+
 CREATE TABLE "app_expense_receipts" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"workspace_id" uuid NOT NULL,
@@ -2445,6 +2460,7 @@ CREATE INDEX "app_deliveries_deliverable_idx" ON "app_deliveries" USING btree ("
 CREATE INDEX "app_delivery_events_delivery_idx" ON "app_delivery_events" USING btree ("workspace_id","delivery_id","created_at");
 CREATE INDEX "app_distributions_workspace_idx" ON "app_distributions" USING btree ("workspace_id","status","currency");
 CREATE UNIQUE INDEX "app_entity_invitations_pending_unique" ON "app_entity_invitations" USING btree ("workspace_id",lower("email")) WHERE "app_entity_invitations"."status" = 'pending';
+CREATE INDEX "app_entity_valuations_workspace_idx" ON "app_entity_valuations" USING btree ("workspace_id","as_of");
 CREATE INDEX "app_expense_receipts_expense_idx" ON "app_expense_receipts" USING btree ("workspace_id","expense_id");
 CREATE INDEX "app_group_companies_workspace_idx" ON "app_group_companies" USING btree ("workspace_id");
 CREATE INDEX "app_group_members_user_idx" ON "app_group_members" USING btree ("user_id");
