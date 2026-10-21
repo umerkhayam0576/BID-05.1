@@ -24,14 +24,25 @@ async function waitForText(page: Page, text: string, timeout = 8000) {
   try { await page.waitForFunction((t) => document.body.innerText.toLowerCase().includes((t as string).toLowerCase()), { timeout }, text); return true } catch { return false }
 }
 async function clickByText(page: Page, text: string, selector = 'button, a, [role="tab"]') {
-  const handle = await page.evaluateHandle((sel, t) => {
-    const nodes = Array.from(document.querySelectorAll(sel)) as HTMLElement[]
-    return nodes.find((n) => (n.innerText || n.textContent || '').trim().replace(/\s+/g, ' ').toLowerCase().includes((t as string).toLowerCase())) ?? null
-  }, selector, text)
-  const element = handle.asElement()
-  if (!element) return false
-  await (element as unknown as { click: () => Promise<void> }).click()
-  return true
+  // Screens now refresh themselves when something changes, so a button can be replaced between finding it and pressing it: look again and retry.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const handle = await page.evaluateHandle((sel, t) => {
+      const nodes = Array.from(document.querySelectorAll(sel)) as HTMLElement[]
+      const matches = nodes.filter((n) => (n.innerText || n.textContent || '').trim().replace(/\s+/g, ' ').toLowerCase().includes((t as string).toLowerCase()))
+      return matches.find((n) => n.getBoundingClientRect().width > 0 && n.getBoundingClientRect().height > 0) ?? matches[0] ?? null
+    }, selector, text)
+    const element = handle.asElement()
+    if (!element) return false
+    try {
+      await (element as unknown as { evaluate: (fn: (n: HTMLElement) => void) => Promise<void> }).evaluate((n) => n.scrollIntoView({ block: 'center' }))
+      await (element as unknown as { click: () => Promise<void> }).click()
+      return true
+    } catch (error) {
+      if (attempt === 3) throw error
+      await sleep(400)
+    }
+  }
+  return false
 }
 
 /** Waits until a database condition holds. Background jobs may finish a moment after a test step returns, and the screens only read what is there when they load. */
@@ -852,7 +863,7 @@ async function main() {
     await deliverQueuedMail()
     const deliveryMail = inbox.find((m) => m.to.includes(clientEmail))
     const deliveryText = (deliveryMail?.raw ?? '').replace(/=\r?\n/g, '').replace(/=([0-9A-F]{2})/g, (_m, hex) => String.fromCharCode(parseInt(hex, 16)))
-    check('client is emailed about the delivery: project, deliverable, version and time, no file or password', !!deliveryMail && deliveryText.includes('Frame drawing set') && deliveryText.includes('Frame detailing') && /Delivered: 20\d\d-\d\d-\d\d/.test(deliveryText) && !/password:|attachment/i.test(deliveryText))
+    check('client is emailed about the delivery: project, deliverable, version and time, with the file attached and no password', !!deliveryMail && deliveryText.includes('Frame drawing set') && deliveryText.includes('Frame detailing') && /Delivered: 20\d\d-\d\d-\d\d/.test(deliveryText) && /Content-Disposition: attachment/i.test(deliveryText) && !/password:/i.test(deliveryText))
     await h.shot(ownerPage, '19-owner-delivery-timeline')
 
     const deliveredClient = await h.newPage(await sessionFor(co.users.client1.id), 'client-delivery')
@@ -897,6 +908,7 @@ async function main() {
     check('the team was told the client accepted it', (ownerNotes.notifications as Array<{ title: string }>).some((n) => n.title === 'A client accepted a quotation'))
     check('client portal lists the question the company asked them and lets them answer', await waitForText(clientPage, 'Site access keys') && await waitForText(clientPage, 'Waiting on you'))
     check('client portal does not leak internal data', !clientText.includes('Model the frame') && !clientText.includes('Warehouse extension') && !clientText.includes('Harbor Steel') && !clientText.includes('400.00'))
+    check('client portal has a files area and an invoices area, and offers to connect their own email', await waitForText(clientPage, 'Files delivered to you') && await waitForText(clientPage, 'Invoices and payments') && await waitForText(clientPage, 'Connect your own Gmail or Outlook'))
     await h.shot(clientPage, '17-client-portal')
   } catch (error) {
     console.error('HARNESS ERROR', error)

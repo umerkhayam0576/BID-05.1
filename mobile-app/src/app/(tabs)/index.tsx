@@ -6,7 +6,7 @@ import { useWorkspace } from '../../state/workspace'
 import { colors, radius, space } from '../../theme'
 import { Body, Card, Chip, Heading, Loading, Notice, Row, Screen, Title } from '../../ui'
 
-interface Today { unread: number; reminders: number; approvals: number | null; rfisWaiting: number | null; rfisOverdue: number; projects: number | null; quotes: number | null }
+interface Today { unread: number; reminders: number; approvals: number | null; rfisWaiting: number | null; rfisOverdue: number; projects: number | null; quotes: number | null; files: number | null; unpaid: number | null }
 
 export default function TodayScreen() {
   const { api, user } = useAuth()
@@ -15,18 +15,22 @@ export default function TodayScreen() {
   const data = useLoad<Today | null>(async () => {
     if (!id) return null
     const safe = <T,>(p: Promise<T>) => p.catch(() => null)
-    const [summary, approvals, rfis, projects, quotes] = await Promise.all([
+    const [summary, approvals, rfis, projects, quotes, files, money] = await Promise.all([
       safe(api.get<{ unreadNotifications: number; openReminders: number }>('/api/comms/summary', { workspaceId: id })),
       ws.isClient ? Promise.resolve(null) : safe(api.get<{ requests: unknown[] }>('/api/approvals/requests', { workspaceId: id, scope: 'inbox' })),
       safe(api.get<{ summary: { needsMyResponse: number; overdue: number } }>('/api/rfis', { workspaceId: id })),
       safe(api.get<{ projects: Array<{ status: string }> }>('/api/projects', { workspaceId: id })),
       ws.isClient ? safe(api.get<{ quotes: Array<{ status: string }> }>('/api/sales/client/quotes', { workspaceId: id })) : Promise.resolve(null),
+      ws.isClient ? safe(api.get<{ files: Array<{ status: string }> }>('/api/client-portal/files', { workspaceId: id })) : Promise.resolve(null),
+      ws.isClient ? safe(api.get<{ invoices: Array<{ balance: string }> }>('/api/client-portal/finance', { workspaceId: id })) : Promise.resolve(null),
     ])
     return {
       unread: summary?.unreadNotifications ?? 0, reminders: summary?.openReminders ?? 0,
       approvals: approvals ? approvals.requests.length : null, rfisWaiting: rfis?.summary.needsMyResponse ?? null, rfisOverdue: rfis?.summary.overdue ?? 0,
       projects: projects ? projects.projects.filter((p) => !['completed', 'cancelled', 'archived'].includes(p.status)).length : null,
       quotes: quotes ? quotes.quotes.filter((q) => q.status === 'sent').length : null,
+      files: files ? files.files.filter((f) => f.status === 'submitted').length : null,
+      unpaid: money ? money.invoices.filter((i) => Number(i.balance) > 0).length : null,
     }
   }, [id, ws.isClient])
 
@@ -59,6 +63,8 @@ export default function TodayScreen() {
             {tile('Approvals waiting on you', d.approvals, () => router.push('/work'), true)}
             {tile('RFIs waiting on you', d.rfisWaiting, () => router.push('/work'), true)}
             {tile('Quotations to decide', d.quotes, () => router.push('/work'), true)}
+            {tile('Deliveries to review', d.files, () => router.push('/files' as never), true)}
+            {tile('Unpaid invoices', d.unpaid, () => router.push('/my-money' as never))}
             {tile('Active projects', d.projects, () => router.push('/work'))}
             {tile('Unread notifications', d.unread, () => router.push('/inbox'))}
             {tile('Open reminders', d.reminders, () => router.push('/inbox'))}
