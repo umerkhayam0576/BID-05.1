@@ -26,6 +26,7 @@ export default function FilesScreen() {
   const ws = useWorkspace().current?.id
   const files = useLoad(async () => (ws ? api.get<{ files: FileRow[]; companyMail: boolean }>('/api/client-portal/files', { workspaceId: ws }) : null), [ws], ['projects', 'notifications'])
   const accounts = useLoad(async () => (ws ? api.get<{ accounts: Account[] }>('/api/connected-apps', { workspaceId: ws }).catch(() => ({ accounts: [] as Account[] })) : null), [ws])
+  const history = useLoad(async () => (ws ? api.get<{ sent: Array<{ id: string; sentAt: string; fileName: string; to: string[] }> }>('/api/client-portal/files/sent', { workspaceId: ws }).catch(() => ({ sent: [] })) : null), [ws])
   const [sending, setSending] = useState<string | null>(null)
   const [to, setTo] = useState('')
   const [text, setText] = useState('')
@@ -51,6 +52,7 @@ export default function FilesScreen() {
       const sent = await api.post<{ from: string; to: string[] }>('/api/client-portal/files/share', { workspaceId: ws!, deliverableId: f.deliverableId, to: recipients.good, message: text, ...(chosenVia !== 'company' ? { accountId: chosenVia } : {}) })
       setMessage(`Sent to ${sent.to.join(', ')} from ${sent.from}.`)
       setSending(null); setTo(''); setText('')
+      await history.reload()
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not send the file') } finally { setBusy(null) }
   }
 
@@ -91,6 +93,10 @@ export default function FilesScreen() {
             </View>
           ) : f.canEmail ? <Button title="Send by email" onPress={() => { setSending(f.deliverableId); setError(null); setMessage(null) }} /> : <Body muted small>This file is too large to send by email. Use “Open or save”, then share it from your phone.</Body>}
         </Card>
+      ))}
+      {(history.data?.sent ?? []).length > 0 ? <Heading>Sent by you</Heading> : null}
+      {(history.data?.sent ?? []).slice(0, 20).map((s) => (
+        <Card key={s.id}><Body>{s.fileName}</Body><Body muted small>To {s.to.join(', ')} · {s.sentAt.slice(0, 10)}</Body></Card>
       ))}
     </Screen>
   )

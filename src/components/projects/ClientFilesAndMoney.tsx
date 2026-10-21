@@ -35,6 +35,7 @@ export function ClientFiles({ workspaceId }: { workspaceId: string }) {
   const files = useLive(() => call<{ files: FileRow[]; companyMail: boolean }>('/api/client-portal/files', workspaceId), [workspaceId], 15_000)
   const accounts = useLive(() => call<{ accounts: Account[] }>('/api/connected-apps', workspaceId).catch(() => ({ accounts: [] as Account[] })), [workspaceId], 30_000)
   const providers = useLive(() => call<{ providers: Provider[] }>('/api/connected-apps/providers', workspaceId).catch(() => ({ providers: [] as Provider[] })), [workspaceId], 600_000)
+  const history = useLive(() => call<{ sent: Array<{ id: string; sentAt: string; fileName: string; to: string[] }> }>('/api/client-portal/files/sent', workspaceId).catch(() => ({ sent: [] })), [workspaceId], 60_000)
   const [openId, setOpenId] = useState<string | null>(null)
   const [to, setTo] = useState('')
   const [text, setText] = useState('')
@@ -64,7 +65,7 @@ export function ClientFiles({ workspaceId }: { workspaceId: string }) {
     setBusy(`s${f.deliverableId}`); setError(''); setMessage('')
     try {
       const sent = await call<{ from: string; to: string[] }>('/api/client-portal/files/share', workspaceId, { deliverableId: f.deliverableId, to: recipients.good, message: text, ...(chosen !== 'company' ? { accountId: chosen } : {}) })
-      setMessage(`Sent to ${sent.to.join(', ')} from ${sent.from}.`); setOpenId(null); setTo(''); setText('')
+      setMessage(`Sent to ${sent.to.join(', ')} from ${sent.from}.`); setOpenId(null); setTo(''); setText(''); void history.reload()
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not send the file') } finally { setBusy('') }
   }
 
@@ -102,6 +103,12 @@ export function ClientFiles({ workspaceId }: { workspaceId: string }) {
           )}
         </article>
       ))}
+      {(history.data?.sent ?? []).length > 0 && (
+        <div>
+          <p className="mb-1 text-xs font-semibold text-white">Sent by you</p>
+          <ul className="space-y-1 text-xs">{history.data!.sent.slice(0, 20).map((s) => <li key={s.id} className="rounded-lg border border-[#222a3d] px-3 py-1.5">{s.fileName} <span className="text-[#86948a]">to {s.to.join(', ')} · {s.sentAt.slice(0, 10)}</span></li>)}</ul>
+        </div>
+      )}
       <div className="rounded-xl border border-[#222a3d] p-3">
         <p className="text-xs font-semibold text-white">Your email</p>
         <p className="mb-2 text-[11px] text-[#86948a]">Connect your own Gmail or Outlook so the files you send on come from you. BidExact can send as you but cannot read your mail.</p>

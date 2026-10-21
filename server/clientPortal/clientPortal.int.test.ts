@@ -122,6 +122,11 @@ describe('sending a delivered file on', () => {
     expect(raw).toContain('multipart/mixed')
     expect(raw).toContain('filename="drawings.pdf"')
     expect(raw).toContain(Buffer.from('PDF-1.4 drawings').toString('base64'))
+    const sentList = (await get('client1', '/api/client-portal/files/sent')).body.sent
+    expect(sentList).toHaveLength(1)
+    expect(sentList[0]).toMatchObject({ fileName: 'drawings.pdf', to: ['boss@buyer.example'], via: 'own account' })
+    expect(JSON.stringify(sentList)).not.toContain('Please check these.')
+    expect((await get('client2', '/api/client-portal/files/sent')).body.sent).toEqual([])
     const audit = await db.select().from(schema.auditLogs).where(eq(schema.auditLogs.action, 'client.file_shared'))
     expect(JSON.stringify(audit)).toContain('boss@buyer.example')
     expect(JSON.stringify(audit)).not.toContain('Please check these.')

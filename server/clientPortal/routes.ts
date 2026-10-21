@@ -6,7 +6,7 @@ import { resolveAuthorizationContext } from '../auth/authorization'
 import { recordAudit } from '../audit/auditLog'
 import { cleanLine, GOOGLE_ATTACHMENT_LIMIT, MICROSOFT_ATTACHMENT_LIMIT, parseMessage, sendEmail as sendFromConnectedAccount } from '../connectedApps/actions'
 import { ConnectError } from '../connectedApps/service'
-import { connectedAccounts, deliverableVersions, financeInvoices, financePayments, projectAccess, projectDeliverables, projects, users, workspaces } from '../db/app-schema'
+import { auditLogs, connectedAccounts, deliverableVersions, financeInvoices, financePayments, projectAccess, projectDeliverables, projects, users, workspaces } from '../db/app-schema'
 import { emailConfigured, MAX_EMAIL_ATTACHMENT_BYTES, sendEmail as sendFromCompany } from '../jobs/email'
 import { rateLimit } from '../middleware/rateLimit'
 import { mediaTypeForFileName, openStoredFile } from '../projects/fileStorage'
@@ -130,6 +130,22 @@ clientAreaRoutes.post('/files/share', rateLimit({ name: 'client-share', windowMs
     await recordAudit(req, { workspaceId, action: 'client.file_shared', entityType: 'deliverable', entityId: deliverableId, after: { file: row.fileName, version: row.version, to: message.to, via: via === 'company' ? 'company' : 'own account' } })
     return res.json({ ok: true, from: sentFrom, to: message.to })
   } catch (error) { return fail(res, error, 'Could not send the file') }
+})
+
+/** What this person has sent on from the portal, newest first: the file, who it went to and when. Never the text of the messages. */
+clientAreaRoutes.get('/files/sent', async (req, res) => {
+  try {
+    const { workspaceId, ctx } = await scope(req)
+    const rows = await db.select({ id: auditLogs.id, at: auditLogs.createdAt, deliverableId: auditLogs.entityId, after: auditLogs.afterData }).from(auditLogs)
+      .where(and(eq(auditLogs.workspaceId, workspaceId), eq(auditLogs.actorUserId, ctx.userId), eq(auditLogs.action, 'client.file_shared')))
+      .orderBy(desc(auditLogs.createdAt)).limit(100)
+    return res.json({
+      sent: rows.map((r: (typeof rows)[number]) => {
+        const a = (r.after ?? {}) as { file?: string; version?: number; to?: string[]; via?: string }
+        return { id: r.id, sentAt: r.at, deliverableId: r.deliverableId, fileName: a.file ?? '', version: a.version ?? null, to: Array.isArray(a.to) ? a.to : [], via: a.via ?? '' }
+      }),
+    })
+  } catch (error) { return fail(res, error, 'Could not load what you sent') }
 })
 
 /** The client's own money: what they were invoiced, what they paid, what is still owed and what is late, per currency. */
