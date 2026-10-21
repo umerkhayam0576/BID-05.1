@@ -45,7 +45,7 @@ interface Quote {
   reviewNote: string | null
   leadId: string
   projectId: string | null
-  items: Array<{ description: string; quantity: string; unitPrice: string }>
+  items: Array<{ description: string; quantity: string; unitPrice: string; serviceId?: string | null }>
 }
 
 const stages = ['new', 'qualified', 'discovery', 'proposal', 'negotiation', 'won', 'lost']
@@ -87,12 +87,14 @@ export function LiveSales({ workspaceId }: { workspaceId: string }) {
   const [showForm, setShowForm] = useState(false)
   const [activityLeadId, setActivityLeadId] = useState('')
   const [quoteLeadId, setQuoteLeadId] = useState('')
+  // The company's services, so a quotation line can be priced from the catalog. Hidden if the person is not allowed to see the catalog.
+  const [catalog, setCatalog] = useState<Array<{ id: string; name: string; defaultPrice: string | null; currency: string | null; pricingUnit: string }>>([])
   const [editingQuoteId, setEditingQuoteId] = useState('')
   const [reviewingQuoteId, setReviewingQuoteId] = useState('')
   const [form, setForm] = useState({ companyName: '', clientName: '', email: '', phone: '', website: '', scopeOfWork: '', estimatedValue: '0' })
   const [activity, setActivity] = useState({ subject: '', notes: '' })
-  const [quoteForm, setQuoteForm] = useState({ title: '', clientEmail: '', currency: 'USD', description: '', quantity: '1', unitPrice: '0' })
-  const [editQuoteForm, setEditQuoteForm] = useState({ title: '', clientEmail: '', currency: 'USD', items: [] as Array<{ description: string; quantity: string; unitPrice: string }> })
+  const [quoteForm, setQuoteForm] = useState({ title: '', clientEmail: '', currency: 'USD', description: '', quantity: '1', unitPrice: '0', serviceId: '' })
+  const [editQuoteForm, setEditQuoteForm] = useState({ title: '', clientEmail: '', currency: 'USD', items: [] as Array<{ description: string; quantity: string; unitPrice: string; serviceId?: string | null }> })
   const [reviewNote, setReviewNote] = useState('')
 
   const loadLeads = useCallback(async () => {
@@ -180,6 +182,15 @@ export function LiveSales({ workspaceId }: { workspaceId: string }) {
     }
   }
 
+  useEffect(() => {
+    let cancelled = false
+    fetch(`/api/services?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : { services: [] }))
+      .then((d) => { if (!cancelled) setCatalog(((d.services ?? []) as Array<{ id: string; name: string; defaultPrice: string | null; currency: string | null; pricingUnit: string; status: string }>).filter((x) => x.status === 'active')) })
+      .catch(() => undefined)
+    return () => { cancelled = true }
+  }, [workspaceId])
+
   const submitQuote = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!quoteLeadId) return
@@ -191,9 +202,9 @@ export function LiveSales({ workspaceId }: { workspaceId: string }) {
         title: quoteForm.title,
         clientEmail: quoteForm.clientEmail,
         currency: quoteForm.currency,
-        items: [{ description: quoteForm.description, quantity: quoteForm.quantity, unitPrice: quoteForm.unitPrice }],
+        items: [{ description: quoteForm.description, quantity: quoteForm.quantity, unitPrice: quoteForm.unitPrice, ...(quoteForm.serviceId ? { serviceId: quoteForm.serviceId } : {}) }],
       })
-      setQuoteForm({ title: '', clientEmail: '', currency: 'USD', description: '', quantity: '1', unitPrice: '0' })
+      setQuoteForm({ title: '', clientEmail: '', currency: 'USD', description: '', quantity: '1', unitPrice: '0', serviceId: '' })
       setQuoteLeadId('')
       setNotice('Quotation created as a draft.')
       await loadLeads()
@@ -309,6 +320,15 @@ export function LiveSales({ workspaceId }: { workspaceId: string }) {
                   <input required maxLength={200} aria-label="Quotation title" placeholder="Quotation title" value={quoteForm.title} onChange={(event) => setQuoteForm({ ...quoteForm, title: event.target.value })} className="rounded-lg border border-[#2b3851] bg-[#080d18] px-3 py-2 text-xs text-white" />
                   <input required type="email" maxLength={254} aria-label="Client portal email" placeholder="Client contact email (portal login)" value={quoteForm.clientEmail} onChange={(event) => setQuoteForm({ ...quoteForm, clientEmail: event.target.value })} className="rounded-lg border border-[#2b3851] bg-[#080d18] px-3 py-2 text-xs text-white" />
                   <input required aria-label="Quotation currency code" maxLength={3} pattern="[A-Za-z]{3}" title="Enter a three-letter currency code, for example USD" value={quoteForm.currency} onChange={(event) => setQuoteForm({ ...quoteForm, currency: event.target.value.toUpperCase() })} className="rounded-lg border border-[#2b3851] bg-[#080d18] px-3 py-2 text-xs text-white" />
+                  {catalog.length > 0 && (
+                    <select aria-label="Price from the service catalog" value={quoteForm.serviceId} onChange={(event) => {
+                      const service = catalog.find((c) => c.id === event.target.value)
+                      setQuoteForm(service ? { ...quoteForm, serviceId: service.id, description: service.name, unitPrice: service.defaultPrice ?? quoteForm.unitPrice, currency: service.currency ?? quoteForm.currency } : { ...quoteForm, serviceId: '' })
+                    }} className="rounded-lg border border-[#2b3851] bg-[#080d18] px-3 py-2 text-xs text-white sm:col-span-2">
+                      <option value="">Type the line by hand, or price it from a service…</option>
+                      {catalog.map((c) => <option key={c.id} value={c.id}>{c.name}{c.defaultPrice ? ` · ${Number(c.defaultPrice).toLocaleString()} ${c.currency ?? ''} per ${c.pricingUnit}` : ''}</option>)}
+                    </select>
+                  )}
                   <input required maxLength={200} aria-label="Line item description" placeholder="Line item description" value={quoteForm.description} onChange={(event) => setQuoteForm({ ...quoteForm, description: event.target.value })} className="rounded-lg border border-[#2b3851] bg-[#080d18] px-3 py-2 text-xs text-white" />
                   <div className="flex gap-2"><input required type="number" min="0.01" step="0.01" aria-label="Quantity" value={quoteForm.quantity} onChange={(event) => setQuoteForm({ ...quoteForm, quantity: event.target.value })} className="w-24 rounded-lg border border-[#2b3851] bg-[#080d18] px-3 py-2 text-xs text-white" /><input required type="number" min="0" step="0.01" aria-label="Unit price" value={quoteForm.unitPrice} onChange={(event) => setQuoteForm({ ...quoteForm, unitPrice: event.target.value })} className="min-w-0 flex-1 rounded-lg border border-[#2b3851] bg-[#080d18] px-3 py-2 text-xs text-white" /></div>
                   <div className="flex gap-2 sm:col-span-2"><button disabled={saving} className="rounded-lg bg-[#4edea3] px-3 py-2 text-xs font-bold text-[#07101f] disabled:opacity-50">Save draft</button><button type="button" onClick={() => setQuoteLeadId('')} className="rounded-lg border border-[#2b3851] px-3 py-2 text-xs text-white">Cancel</button></div>
@@ -330,7 +350,7 @@ export function LiveSales({ workspaceId }: { workspaceId: string }) {
               <div className="w-full">
                 <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-sm font-semibold text-white">{quote.title}</h3><p className="mt-1 font-mono text-[10px] text-[#86948a]">{quote.quoteNumber} · {quote.status.replaceAll('_', ' ')} · {quote.currency} {Number(quote.subtotal).toFixed(2)}</p>{quote.reviewNote && <p className="mt-1 text-xs text-amber-200">Changes requested: {quote.reviewNote}</p>}</div>
                   <div className="flex flex-wrap gap-2">
-                    {canManage && ['draft', 'changes_requested'].includes(quote.status) && <button type="button" onClick={() => { setEditingQuoteId(quote.id); setEditQuoteForm({ title: quote.title, clientEmail: quote.clientEmail, currency: quote.currency, items: quote.items.map((item) => ({ description: item.description, quantity: item.quantity, unitPrice: item.unitPrice })) }) }} className="rounded-lg border border-[#2b3851] px-3 py-2 text-xs text-white">Edit draft</button>}
+                    {canManage && ['draft', 'changes_requested'].includes(quote.status) && <button type="button" onClick={() => { setEditingQuoteId(quote.id); setEditQuoteForm({ title: quote.title, clientEmail: quote.clientEmail, currency: quote.currency, items: quote.items.map((item) => ({ description: item.description, quantity: item.quantity, unitPrice: item.unitPrice, serviceId: item.serviceId ?? null })) }) }} className="rounded-lg border border-[#2b3851] px-3 py-2 text-xs text-white">Edit draft</button>}
                     {canManage && ['draft', 'changes_requested'].includes(quote.status) && <button type="button" onClick={() => void quoteAction(quote, 'submit-for-approval')} className="rounded-lg border border-[#2b3851] px-3 py-2 text-xs text-white">Submit for approval</button>}
                     {canApprove && quote.status === 'pending_approval' && <><button type="button" onClick={() => void quoteAction(quote, 'approve')} className="rounded-lg bg-[#4edea3] px-3 py-2 text-xs font-bold text-[#07101f]">Approve</button><button type="button" onClick={() => { setReviewingQuoteId(quote.id); setReviewNote('') }} className="rounded-lg border border-amber-400/40 px-3 py-2 text-xs text-amber-200">Request changes</button></>}
                     {canManage && quote.status === 'approved' && <button type="button" onClick={() => void quoteAction(quote, 'send')} className="rounded-lg border border-[#2b3851] px-3 py-2 text-xs text-white">Mark sent</button>}

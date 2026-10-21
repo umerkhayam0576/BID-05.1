@@ -605,6 +605,8 @@ export const salesQuoteItems = pgTable('app_sales_quote_items', {
   workspaceId: uuid('workspace_id').notNull(),
   quoteId: uuid('quote_id').notNull(),
   description: text('description').notNull(),
+  // The catalog service this line was priced from, if any. When the quotation becomes a project, the service's project template supplies its tasks and deliverables.
+  serviceId: uuid('service_id'),
   quantity: numeric('quantity', { precision: 10, scale: 2 }).notNull(),
   unitPrice: numeric('unit_price', { precision: 14, scale: 2 }).notNull(),
   amount: numeric('amount', { precision: 14, scale: 2 }).notNull(),

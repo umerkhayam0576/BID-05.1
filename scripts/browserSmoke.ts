@@ -569,6 +569,26 @@ async function main() {
     await liveStudioPage.type('textarea[aria-label="Your response"]', 'Use 600 mm centres.')
     check('live studio: sending the response clears it from what is waiting, and it shows as answered', await clickByText(liveStudioPage, 'Send response') && await waitForText(liveStudioPage, 'Nothing is waiting on you') && await clickByText(liveStudioPage, 'Everything') && await waitForText(liveStudioPage, 'Use 600 mm centres.'))
     await call('owner', 'POST', '/api/rfis', { projectId: frame?.id, subject: 'Site access keys', question: 'Who holds the site keys?', direction: 'to_client' })
+    // A quotation line can be priced from the service catalog.
+    await clickElement(liveStudioPage, 'Clients & sales', 'nav button')
+    await clickElement(liveStudioPage, 'Pipeline & dialer', 'button, [role="tab"]')
+    await waitForText(liveStudioPage, 'Draft quotation')
+    await clickElement(liveStudioPage, 'Draft quotation', 'button')
+    await liveStudioPage.waitForSelector('select[aria-label="Price from the service catalog"]', { timeout: 10000 }).catch(() => undefined)
+    const picked = await liveStudioPage.evaluate(() => {
+      const select = document.querySelector('select[aria-label="Price from the service catalog"]') as HTMLSelectElement | null
+      const option = select ? Array.from(select.options).find((o) => o.text.startsWith('Site survey')) : null
+      if (!select || !option) return null
+      select.value = option.value
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+      return option.text
+    })
+    await sleep(300)
+    const filled = await liveStudioPage.evaluate(() => ({
+      description: (document.querySelector('input[aria-label="Line item description"]') as HTMLInputElement | null)?.value,
+      price: (document.querySelector('input[aria-label="Unit price"]') as HTMLInputElement | null)?.value,
+    }))
+    check('live studio: picking a service from the catalog fills the quotation line with its name and price', !!picked && filled.description === 'Site survey' && Number(filled.price) === 450, JSON.stringify({ picked, filled }))
     await clickElement(liveStudioPage, 'Contracts', 'nav button')
     await waitForText(liveStudioPage, 'No contracts yet')
     await clickElement(liveStudioPage, 'New contract', 'button')

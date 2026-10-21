@@ -1851,6 +1851,39 @@ CREATE TABLE "app_reminders" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
+CREATE TABLE "app_reserve_drawdowns" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"requested_by_user_id" text NOT NULL,
+	"from_account_id" uuid NOT NULL,
+	"to_account_id" uuid NOT NULL,
+	"amount" numeric(14, 2) NOT NULL,
+	"currency" text NOT NULL,
+	"reason" text NOT NULL,
+	"status" text DEFAULT 'pending' NOT NULL,
+	"approval_request_id" uuid,
+	"journal_entry_id" uuid,
+	"completed_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_reserve_drawdowns_status_check" CHECK ("app_reserve_drawdowns"."status" IN ('pending', 'completed', 'rejected', 'cancelled', 'needs_revision')),
+	CONSTRAINT "app_reserve_drawdowns_amount_check" CHECK ("app_reserve_drawdowns"."amount" > 0)
+);
+
+CREATE TABLE "app_reserve_funds" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"account_id" uuid NOT NULL,
+	"target_months" numeric(5, 1) DEFAULT '6' NOT NULL,
+	"minimum_months" numeric(5, 1) DEFAULT '3' NOT NULL,
+	"monthly_cost_override" numeric(14, 2),
+	"updated_by_user_id" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_reserve_funds_workspace_unique" UNIQUE("workspace_id"),
+	CONSTRAINT "app_reserve_funds_months_check" CHECK ("app_reserve_funds"."target_months" > 0 AND "app_reserve_funds"."minimum_months" > 0 AND "app_reserve_funds"."minimum_months" <= "app_reserve_funds"."target_months")
+);
+
 CREATE TABLE "app_role_permissions" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"role_id" uuid NOT NULL,
@@ -1933,6 +1966,7 @@ CREATE TABLE "app_sales_quote_items" (
 	"workspace_id" uuid NOT NULL,
 	"quote_id" uuid NOT NULL,
 	"description" text NOT NULL,
+	"service_id" uuid,
 	"quantity" numeric(10, 2) NOT NULL,
 	"unit_price" numeric(14, 2) NOT NULL,
 	"amount" numeric(14, 2) NOT NULL,
@@ -2326,6 +2360,7 @@ CREATE INDEX "app_project_tasks_project_idx" ON "app_project_tasks" USING btree 
 CREATE INDEX "app_project_tasks_assignee_idx" ON "app_project_tasks" USING btree ("workspace_id","assignee_user_id");
 CREATE UNIQUE INDEX "app_project_templates_name_unique" ON "app_project_templates" USING btree ("workspace_id",lower("name"));
 CREATE INDEX "app_reminder_targets_workspace_user_idx" ON "app_reminder_targets" USING btree ("workspace_id","user_id");
+CREATE INDEX "app_reserve_drawdowns_workspace_idx" ON "app_reserve_drawdowns" USING btree ("workspace_id","status");
 CREATE INDEX "app_sales_lead_ownership_events_lead_idx" ON "app_sales_lead_ownership_events" USING btree ("workspace_id","lead_id","created_at");
 CREATE INDEX "app_sales_leads_email_idx" ON "app_sales_leads" USING btree ("workspace_id","email");
 CREATE INDEX "app_sales_leads_phone_idx" ON "app_sales_leads" USING btree ("workspace_id","phone");

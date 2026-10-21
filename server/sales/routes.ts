@@ -6,11 +6,12 @@ import { and, desc, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm'
 import { db } from '../db'
 import { assertPermission, resolveAuthorizationContext } from '../auth/authorization'
 import { recordAudit } from '../audit/auditLog'
-import { clients, memberships, notifications, projectAccess, projects, salesActivities, salesLeadOwnershipEvents, salesLeads, salesQuoteItems, salesQuotes, telephonyCalls, users } from '../db/app-schema'
+import { clients, memberships, notifications, projectAccess, projects, salesActivities, salesLeadOwnershipEvents, salesLeads, salesQuoteItems, salesQuotes, services, projectTemplates, telephonyCalls, users } from '../db/app-schema'
 import { findDuplicateLeads, isEmail, normalizeEmail } from './leadMatching'
 import { normalizePhone } from '../telephony/adapters'
 import { recordClientAcquisition } from '../commissions/engine'
 import { notifyUsers } from '../communications/routes'
+import { applyTemplate } from '../services/catalog'
 
 export const salesRoutes = Router()
 
@@ -44,6 +45,60 @@ function idParam(value: unknown, label: string): string {
   const id = typeof value === 'string' ? value.trim() : ''
   if (!UUID.test(id)) throw new HttpError(404, label)
   return id
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * A quotation line may name a service from the catalog. Then the description and price default to the service's own, the service must belong to
+ * this company, be active, and be priced in the quotation's currency (currencies are never mixed). A line the person typed by hand is untouched.
+ */
+async function fillFromCatalog(workspaceId: string, currency: string, rawItems: unknown[]): Promise<Array<Record<string, unknown> & { serviceId: string | null }>> {
+  const rows = rawItems.map((item) => {
+    if (!item || typeof item !== 'object') throw new HttpError(400, 'Invalid quotation line item')
+    return item as Record<string, unknown>
+  })
+  const ids = [...new Set(rows.map((r) => r.serviceId).filter((v) => v !== undefined && v !== null && v !== ''))]
+  if (ids.some((id) => typeof id !== 'string' || !UUID_RE.test(id))) throw new HttpError(400, 'A quotation line names a service that does not exist')
+  const found = ids.length ? await db.select().from(services).where(and(eq(services.workspaceId, workspaceId), inArray(services.id, ids as string[]))) : []
+  return rows.map((row) => {
+    const serviceId = typeof row.serviceId === 'string' && row.serviceId ? row.serviceId : null
+    if (!serviceId) return { ...row, serviceId: null }
+    const service = found.find((s: { id: string }) => s.id === serviceId)
+    if (!service) throw new HttpError(400, 'A quotation line names a service that does not exist in this company')
+    if (service.status !== 'active') throw new HttpError(409, `The service "${service.name}" is archived and cannot be quoted`)
+    if (service.currency && service.currency !== currency) throw new HttpError(409, `The service "${service.name}" is priced in ${service.currency}, but this quotation is in ${currency}`)
+    const blank = (v: unknown) => v === undefined || v === null || (typeof v === 'string' && !v.trim())
+    if (blank(row.unitPrice) && service.defaultPrice === null) throw new HttpError(400, `The service "${service.name}" has no standard price, so enter one`)
+    return {
+      ...row, serviceId,
+      description: blank(row.description) ? service.name : row.description,
+      unitPrice: blank(row.unitPrice) ? service.defaultPrice : row.unitPrice,
+      quantity: blank(row.quantity) ? '1' : row.quantity,
+    }
+  })
+}
+
+async function applyServiceTemplates(input: { workspaceId: string; quoteId: string; projectId: string; userId: string }) {
+  const lines = await db.select({ serviceId: salesQuoteItems.serviceId }).from(salesQuoteItems).where(and(eq(salesQuoteItems.workspaceId, input.workspaceId), eq(salesQuoteItems.quoteId, input.quoteId)))
+  const serviceIds = [...new Set(lines.map((l: { serviceId: string | null }) => l.serviceId).filter((id: string | null): id is string => !!id))] as string[]
+  const applied: Array<{ template: string; tasks: number; deliverables: number }> = []
+  const skipped: Array<{ service: string; reason: string }> = []
+  if (!serviceIds.length) return { applied, skipped }
+  const templates = await db.select().from(projectTemplates).where(and(eq(projectTemplates.workspaceId, input.workspaceId), inArray(projectTemplates.serviceId, serviceIds), eq(projectTemplates.status, 'active')))
+  const names = await db.select({ id: services.id, name: services.name }).from(services).where(inArray(services.id, serviceIds))
+  for (const id of serviceIds) {
+    const mine = templates.filter((t: { serviceId: string }) => t.serviceId === id)
+    const name = names.find((n: { id: string }) => n.id === id)?.name ?? 'A service'
+    if (!mine.length) { skipped.push({ service: name, reason: 'It has no project template' }); continue }
+    for (const template of mine) {
+      try {
+        const r = await applyTemplate({ workspaceId: input.workspaceId, projectId: input.projectId, templateId: template.id, startDate: new Date().toISOString().slice(0, 10), createdByUserId: input.userId, allowRepeat: false })
+        applied.push({ template: r.templateName, tasks: r.tasks, deliverables: r.deliverables })
+      } catch (error) { skipped.push({ service: name, reason: error instanceof Error ? error.message : 'The template could not be applied' }) }
+    }
+  }
+  return { applied, skipped }
 }
 
 function requiredText(value: unknown, label: string, max = 200): string {
@@ -635,9 +690,8 @@ salesRoutes.post('/quotes', async (req, res) => {
       throw new HttpError(400, 'A quotation must have between 1 and 100 line items')
     }
 
-    const items = body.items.map((item: unknown, sortOrder: number) => {
-      if (!item || typeof item !== 'object') throw new HttpError(400, 'Invalid quotation line item')
-      const row = item as Record<string, unknown>
+    const catalogLines = await fillFromCatalog(workspaceId, currency, body.items)
+    const items = catalogLines.map((row: Record<string, unknown> & { serviceId: string | null }, sortOrder: number) => {
       const description = requiredText(row.description, 'item description')
       const quantity = decimalParts(row.quantity, 'quantity', 8, false)
       const unitPrice = decimalParts(row.unitPrice, 'unitPrice', 12, true)
@@ -645,6 +699,7 @@ salesRoutes.post('/quotes', async (req, res) => {
       if (amountCents > 99999999999999n) throw new HttpError(400, 'Quotation line amount exceeds the supported amount')
       return {
         workspaceId,
+        serviceId: row.serviceId,
         description,
         quantity: quantity.raw,
         unitPrice: unitPrice.raw,
@@ -727,6 +782,7 @@ salesRoutes.patch('/quotes/:quoteId', async (req, res) => {
 
     let items: Array<{
       workspaceId: string
+      serviceId: string | null
       description: string
       quantity: string
       unitPrice: string
@@ -738,15 +794,15 @@ salesRoutes.patch('/quotes/:quoteId', async (req, res) => {
       if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > 100) {
         throw new HttpError(400, 'A quotation must have between 1 and 100 line items')
       }
-      items = body.items.map((item: unknown, sortOrder: number) => {
-        if (!item || typeof item !== 'object') throw new HttpError(400, 'Invalid quotation line item')
-        const row = item as Record<string, unknown>
+      const patchLines = await fillFromCatalog(workspaceId, updates.currency ?? current.currency, body.items)
+      items = patchLines.map((row: Record<string, unknown> & { serviceId: string | null }, sortOrder: number) => {
         const quantity = decimalParts(row.quantity, 'quantity', 8, false)
         const unitPrice = decimalParts(row.unitPrice, 'unitPrice', 12, true)
         const amountCents = (quantity.cents * unitPrice.cents + 50n) / 100n
         if (amountCents > 99999999999999n) throw new HttpError(400, 'Quotation line amount exceeds the supported amount')
         return {
           workspaceId,
+          serviceId: row.serviceId,
           description: requiredText(row.description, 'item description'),
           quantity: quantity.raw,
           unitPrice: unitPrice.raw,
@@ -1096,7 +1152,13 @@ salesRoutes.post('/quotes/:quoteId/convert-to-project', async (req, res) => {
       entityId: result.project.id,
       after: { quoteId, clientId: result.clientId, projectNumber: result.project.projectNumber },
     })
-    return res.status(201).json(result)
+    // The services sold on the quotation bring their project templates (tasks and deliverables) with them. A template that cannot be applied
+    // (archived, empty) never undoes the conversion: it is reported so someone can add the work by hand.
+    const templates = await applyServiceTemplates({ workspaceId, quoteId, projectId: result.project.id, userId: context.userId })
+    if (templates.applied.length) {
+      await recordAudit(req, { workspaceId, action: 'project.templates_from_quote', entityType: 'project', entityId: result.project.id, after: { quoteId, templates: templates.applied } })
+    }
+    return res.status(201).json({ ...result, templates })
   } catch (error) {
     return errorResponse(res, error, 'Failed to convert quotation to project')
   }

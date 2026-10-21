@@ -1173,4 +1173,41 @@ CREATE INDEX IF NOT EXISTS "app_contracts_workspace_idx" ON "app_contracts" USIN
 -- Each company's own words for project, deliverable, client, RFI and contract (2026-10-21).
 ALTER TABLE "app_project_settings" ADD COLUMN IF NOT EXISTS "terminology" jsonb;
 
+-- Emergency (reserve) fund: the ring-fenced account, targets in months of running cost, and approved drawdowns (2026-10-21).
+CREATE TABLE IF NOT EXISTS "app_reserve_funds" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"account_id" uuid NOT NULL,
+	"target_months" numeric(5, 1) DEFAULT '6' NOT NULL,
+	"minimum_months" numeric(5, 1) DEFAULT '3' NOT NULL,
+	"monthly_cost_override" numeric(14, 2),
+	"updated_by_user_id" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_reserve_funds_workspace_unique" UNIQUE("workspace_id"),
+	CONSTRAINT "app_reserve_funds_months_check" CHECK ("target_months" > 0 AND "minimum_months" > 0 AND "minimum_months" <= "target_months")
+);
+CREATE TABLE IF NOT EXISTS "app_reserve_drawdowns" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"requested_by_user_id" text NOT NULL,
+	"from_account_id" uuid NOT NULL,
+	"to_account_id" uuid NOT NULL,
+	"amount" numeric(14, 2) NOT NULL,
+	"currency" text NOT NULL,
+	"reason" text NOT NULL,
+	"status" text DEFAULT 'pending' NOT NULL,
+	"approval_request_id" uuid,
+	"journal_entry_id" uuid,
+	"completed_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_reserve_drawdowns_status_check" CHECK ("status" IN ('pending', 'completed', 'rejected', 'cancelled', 'needs_revision')),
+	CONSTRAINT "app_reserve_drawdowns_amount_check" CHECK ("amount" > 0)
+);
+CREATE INDEX IF NOT EXISTS "app_reserve_drawdowns_workspace_idx" ON "app_reserve_drawdowns" USING btree ("workspace_id","status");
+
+-- A quotation line can name the catalog service it was priced from (2026-10-21).
+ALTER TABLE "app_sales_quote_items" ADD COLUMN IF NOT EXISTS "service_id" uuid;
+
 COMMIT;
