@@ -25,7 +25,7 @@ export class ApprovalError extends Error {
   constructor(public status: number, message: string) { super(message) }
 }
 
-export const REQUEST_TYPES = ['payment', 'charity', 'loan', 'ownership_change', 'partner_distribution', 'budget_change', 'hiring', 'expense', 'policy_exception', 'support_access', 'journal_entry', 'employee_advance', 'other'] as const
+export const REQUEST_TYPES = ['payment', 'charity', 'loan', 'ownership_change', 'partner_distribution', 'budget_change', 'hiring', 'expense', 'policy_exception', 'support_access', 'journal_entry', 'employee_advance', 'reserve_drawdown', 'other'] as const
 export type RequestType = typeof REQUEST_TYPES[number]
 
 export type PolicyRow = typeof approvalPolicies.$inferSelect

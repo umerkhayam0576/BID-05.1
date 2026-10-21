@@ -5,6 +5,7 @@ import { projectsApi } from '../projects/projectsApi'
 import { LiveNotifications } from '../employee/live/LiveNotifications'
 import { comms } from '../employee/live/liveApi'
 import { WordingPanel, useTerms } from './terminology'
+import { FinanceOverviewPanel, ReservePanel } from './FinancePanels'
 import type { Terms } from './terminology'
 import { RfisPanel, rfiApi } from '../projects/RfisPanel'
 import { ContractsPanel, contractApi } from '../projects/ContractsPanel'
@@ -30,7 +31,7 @@ interface ProjectRow {
 }
 interface Deadline { projectId: string; state: string; text?: string }
 
-type StudioTab = 'overview' | 'inbox' | 'projects' | 'rfis' | 'contracts' | 'sales' | 'expenses' | 'loans' | 'money' | 'ledger' | 'people' | 'payroll' | 'partners' | 'approvals' | 'services' | 'wording'
+type StudioTab = 'overview' | 'inbox' | 'projects' | 'rfis' | 'contracts' | 'sales' | 'expenses' | 'loans' | 'money' | 'ledger' | 'people' | 'payroll' | 'partners' | 'approvals' | 'services' | 'wording' | 'cash' | 'reserve'
 // `any`: the person needs at least one of these permissions to see the area (none listed means everyone in the company).
 const MENU: Array<{ id: StudioTab; label: string; group: string; any?: string[] }> = [
   { id: 'overview', label: 'Needs attention', group: 'Today' },
@@ -40,6 +41,8 @@ const MENU: Array<{ id: StudioTab; label: string; group: string; any?: string[] 
   { id: 'services', label: 'Services & templates', group: 'Delivery', any: ['services.view', 'services.manage'] },
   { id: 'sales', label: 'Clients & sales', group: 'Sales', any: ['sales.view', 'sales.manage'] },
   { id: 'contracts', label: 'Contracts', group: 'Sales', any: ['clients.view', 'clients.manage', 'projects.manage'] },
+  { id: 'cash', label: 'Cash & runway', group: 'Money', any: ['finance.view', 'finance.manage'] },
+  { id: 'reserve', label: 'Emergency fund', group: 'Money', any: ['finance.view', 'finance.manage'] },
   { id: 'expenses', label: 'Expenses & advances', group: 'Money', any: ['expenses.view', 'finance.view', 'finance.manage'] },
   { id: 'loans', label: 'Loans & repayments', group: 'Money', any: ['finance.view', 'finance.manage'] },
   { id: 'money', label: 'Payments & bank feeds', group: 'Money', any: ['finance.view', 'finance.manage'] },
@@ -69,6 +72,11 @@ function Overview({ workspaceId, go, visible, terms }: { workspaceId: string; go
   const late = active.filter((p) => /overdue|late/i.test(state.get(p.id)?.state ?? ''))
   const openDeliverables = active.reduce((sum, p) => sum + (p.deliverables?.open ?? 0), 0)
   const openTasks = active.reduce((sum, p) => sum + (p.tasks?.open ?? 0), 0)
+  const reserve = useLive(async () => {
+    if (!visible.includes('reserve')) return null
+    const r = await fetch(`/api/reserve?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' })
+    return r.ok ? ((await r.json()) as { configured: boolean; band?: string; coverageMonths?: number | null }) : null
+  }, [workspaceId], 120_000)
   const attentionContracts = (contracts.data?.contracts ?? []).filter((c) => c.pastEnd || c.endingSoon)
   const needing = (rfis.data?.rfis ?? []).filter((r) => r.needsMyResponse)
 
@@ -89,6 +97,12 @@ function Overview({ workspaceId, go, visible, terms }: { workspaceId: string; go
         {tile('Approvals waiting on you', approvals.data ?? 0, 'approvals', true)}
         {tile(`${terms.contract.many} ending or past end`, attentionContracts.length, 'contracts', true)}
       </div>
+      {reserve.data?.configured && (
+        <button type="button" onClick={() => go('reserve')} className={`${card} flex w-full items-center justify-between text-left hover:border-[#4edea3]/60`}>
+          <span className="text-xs text-[#dae2fd]">Emergency fund{reserve.data.coverageMonths != null ? `: about ${reserve.data.coverageMonths} months of running cost` : ''}</span>
+          <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${reserve.data.band === 'critical' ? 'bg-[#ffb4ab]/20 text-[#ffb4ab]' : reserve.data.band === 'low' ? 'bg-[#f0b44d]/20 text-[#f0b44d]' : 'bg-[#4edea3]/20 text-[#4edea3]'}`}>{reserve.data.band === 'critical' ? 'Below the minimum' : reserve.data.band === 'low' ? 'Below target' : reserve.data.band === 'healthy' ? 'On target' : 'Not measured yet'}</span>
+        </button>
+      )}
       <p className="text-[11px] text-[#9aa7c0]">{openTasks} open task{openTasks === 1 ? '' : 's'} across active projects. This page reads the company&apos;s real records and refreshes by itself.</p>
 
       <section className={card} aria-label="RFIs that need a response">
@@ -161,6 +175,8 @@ export function LiveStudio({ workspaceId, companyName, industryLabel, onExit }: 
     sales: <OwnerSalesHub workspaceId={workspaceId} />,
     contracts: <ContractsPanel workspaceId={workspaceId} />,
     expenses: <div className="space-y-8"><ExpenseClaimsPanel workspaceId={workspaceId} /><AdvancesPanel workspaceId={workspaceId} /></div>,
+    cash: <FinanceOverviewPanel workspaceId={workspaceId} onOpenReserve={() => setTab('reserve')} />,
+    reserve: <ReservePanel workspaceId={workspaceId} />,
     loans: <LoansPanel workspaceId={workspaceId} />,
     money: <PaymentFeedsPanel workspaceId={workspaceId} />,
     ledger: <FinanceGovernancePanel workspaceId={workspaceId} />,

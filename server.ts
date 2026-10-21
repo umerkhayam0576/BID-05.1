@@ -23,6 +23,9 @@ import { projectRoutes } from './server/projects/routes'
 import { projectOpsRoutes } from './server/projects/operations'
 import { rfiRoutes } from './server/projects/rfis'
 import { contractRoutes } from './server/projects/contracts'
+import { reserveRoutes } from './server/reserve/routes'
+import { financeOverviewRoutes } from './server/finance/overview'
+import './server/reserve/service'
 import { qualityRoutes } from './server/quality/routes'
 import { salesRoutes } from './server/sales/routes'
 import { telephonyRoutes, telephonyWebhookRoutes } from './server/telephony/routes'
@@ -105,6 +108,8 @@ export function createApp() {
   // Operations first: fixed paths such as /workload must not be read as a project id by the main router.
   app.use('/api/rfis', requireAuthentication, rfiRoutes)
   app.use('/api/contracts', requireAuthentication, contractRoutes)
+  app.use('/api/reserve', requireAuthentication, reserveRoutes)
+  app.use('/api/finance-overview', requireAuthentication, financeOverviewRoutes)
   app.use('/api/projects', requireAuthentication, projectOpsRoutes)
   app.use('/api/projects', requireAuthentication, qualityRoutes)
   app.use('/api/projects', requireAuthentication, projectRoutes)

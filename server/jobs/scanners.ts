@@ -10,7 +10,8 @@ import { processDeadlines } from '../approvals/engine'
 import { applyDueOwnershipChanges } from '../approvals/ownership'
 import { runDueMandates } from '../charity/service'
 import { expireSupportGrants } from '../support/service'
-import { companyLoanInstallments, companyLoans, reminders, reminderTargets } from '../db/app-schema'
+import { companyLoanInstallments, companyLoans, reminders, reminderTargets, reserveFunds } from '../db/app-schema'
+import { reserveStatus } from '../reserve/service'
 import type { NotifyPayload } from './handlers'
 import { resolver } from '../security/automations'
 import { scanLedgerDrift, scanProbing, scanRepeatedDenials } from '../security/watch'
@@ -91,6 +92,28 @@ export async function scanReminders(now: Date): Promise<number> {
   for (const row of due) {
     queued += await notify(row.workspaceId, `reminder-due:${row.id}:${row.userId}:${row.dueAt.getTime()}`, {
       recipientUserIds: [row.userId], type: 'reminder', title: 'Reminder due', body: row.note ? `${row.title}: ${row.note}` : row.title, entityType: 'reminder', entityId: row.id, email: true,
+    })
+  }
+  return queued
+}
+
+/**
+ * The emergency fund: when it has fallen below its minimum (critical) or below its target (low), the people who manage finance are told once a month
+ * for each level, with the figures. A fund with no spending recorded yet has nothing to measure against and says nothing.
+ */
+export async function scanReserve(now: Date): Promise<number> {
+  const funds = await db.select({ workspaceId: reserveFunds.workspaceId }).from(reserveFunds).limit(BATCH)
+  let queued = 0
+  for (const { workspaceId } of funds) {
+    const status = await reserveStatus(workspaceId)
+    if (!status || !('monthlyCost' in status) || (status.band !== 'critical' && status.band !== 'low') || !status.account) continue
+    const finance = await usersWithPermission(workspaceId, 'finance.manage')
+    const month = now.toISOString().slice(0, 7)
+    queued += await notify(workspaceId, `reserve-${status.band}:${workspaceId}:${month}`, {
+      recipientUserIds: finance, type: 'ledger',
+      title: status.band === 'critical' ? 'The emergency fund is below its minimum' : 'The emergency fund is below its target',
+      body: `${status.account.name} holds ${status.account.currentBalance} ${status.account.currency}, about ${status.coverageMonths ?? 0} months of running cost. The ${status.band === 'critical' ? 'minimum' : 'target'} is ${status.band === 'critical' ? status.minimumAmount : status.targetAmount}.`,
+      entityType: 'reserve_fund', entityId: status.fund.id,
     })
   }
   return queued
@@ -243,7 +266,7 @@ export async function scanLoanInstallments(now: Date): Promise<number> {
 }
 
 const SCANS: Array<[string, (now: Date) => Promise<number>]> = [
-  ['follow-ups', scanFollowUps], ['reminders', scanReminders], ['quotes', scanQuotes], ['deadlines', scanDeadlines], ['forgotten-timers', scanForgottenTimers], ['acceptance', scanAcceptancePending],
+  ['follow-ups', scanFollowUps], ['reminders', scanReminders], ['reserve-fund', scanReserve], ['quotes', scanQuotes], ['deadlines', scanDeadlines], ['forgotten-timers', scanForgottenTimers], ['acceptance', scanAcceptancePending],
   ['support-access', async (now) => expireSupportGrants(now)],
   ['loan-installments', async (now) => scanLoanInstallments(now)],
   ['charity-mandates', async (now) => runDueMandates(now)],

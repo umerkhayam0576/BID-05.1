@@ -69,3 +69,14 @@ Follow-up (same day): the reminder email is now checked against a real mail serv
 - **Every portal has an inbox:** the employee portal, the client portal (new), and the Studio (new menu item "Inbox", with an unread count). Opening a notice takes you to the project, quotation, approval, expense, loan or RFI it is about.
 - **The inbox is organised:** grouped under Today / Yesterday / Earlier this week / Older, with a chip per kind (Approvals, Projects & work, Messages, Sales, Money, Reminders, Security & access) showing how many are unread, an "Unread only" switch, and "Mark [kind] read" besides "Mark all read".
 - Tested in `journey.int.test.ts` (finance and uninvolved staff receive none of the project, quotation, RFI or delivery notices; a client receives only client-facing ones; non-members receive nothing; one kind can be cleared alone) and in the browser (client portal inbox, Studio inbox and chips).
+
+## Finance and the emergency fund (2026-10-21)
+
+- **Cash & runway** (Studio > Money): per currency (never added together) the cash in the company's accounts, what clients owe and what is overdue, what the company has agreed to pay, loans outstanding, money in and out for each of the last three months (moves between your own accounts are not counted), and how many months the cash lasts at the recent rate. Real data (`server/finance/overview.ts`, finance rights only).
+- **Emergency fund** (`server/reserve/`, tables `app_reserve_funds`, `app_reserve_drawdowns`): a real company account set aside as the safety net, with a target and a minimum measured in months of running cost (worked out from the last 90 days of money paid out, or a figure the company sets). The balance is that account's real balance.
+  - **Money in** is a transfer from another account in the same currency, at once, posted to the ledger and the account histories.
+  - **Money out** is an approval (request type `reserve_drawdown`, decided under the company's own policy); nothing moves until it is approved, the amount cannot be requested twice while pending, and the approved move is carried out once and recorded.
+  - **A warning** goes to the people who manage finance, once a month, when the fund is below its target or below its minimum.
+  - Shown on the Needs attention page too.
+- Tested in `server/reserve/reserve.int.test.ts` (permissions, validation, status bands, deposits and ledger balance, two-approver drawdown, rejection, monthly warning without duplicates, company separation, the overview) and in the browser.
+- Note for setup: a company needs an approval policy for `reserve_drawdown` before anyone can ask to use the fund, like every other approval type.

@@ -1561,6 +1561,43 @@ export const contracts = pgTable('app_contracts', {
   datesCheck: check('app_contracts_dates_check', sql`${table.endDate} IS NULL OR ${table.startDate} IS NULL OR ${table.endDate} >= ${table.startDate}`),
 }))
 
+// The company's emergency (reserve) fund: one ring-fenced account, a target in months of running costs, and the least it should ever fall to.
+export const reserveFunds = pgTable('app_reserve_funds', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  accountId: uuid('account_id').notNull(),
+  targetMonths: numeric('target_months', { precision: 5, scale: 1 }).default('6').notNull(),
+  minimumMonths: numeric('minimum_months', { precision: 5, scale: 1 }).default('3').notNull(),
+  // Monthly running cost to plan against. Empty = worked out from the last three months of money paid out.
+  monthlyCostOverride: numeric('monthly_cost_override', { precision: 14, scale: 2 }),
+  updatedByUserId: text('updated_by_user_id'),
+  ...timestamps,
+}, (table) => ({
+  workspaceUnique: unique('app_reserve_funds_workspace_unique').on(table.workspaceId),
+  monthsCheck: check('app_reserve_funds_months_check', sql`${table.targetMonths} > 0 AND ${table.minimumMonths} > 0 AND ${table.minimumMonths} <= ${table.targetMonths}`),
+}))
+
+// Taking money out of the reserve is an approval (type reserve_drawdown); this row is what the approval carries out.
+export const reserveDrawdowns = pgTable('app_reserve_drawdowns', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  requestedByUserId: text('requested_by_user_id').notNull(),
+  fromAccountId: uuid('from_account_id').notNull(),
+  toAccountId: uuid('to_account_id').notNull(),
+  amount: numeric('amount', { precision: 14, scale: 2 }).notNull(),
+  currency: text('currency').notNull(),
+  reason: text('reason').notNull(),
+  status: text('status').default('pending').notNull(),
+  approvalRequestId: uuid('approval_request_id'),
+  journalEntryId: uuid('journal_entry_id'),
+  completedAt: timestamp('completed_at', { withTimezone: true }),
+  ...timestamps,
+}, (table) => ({
+  workspaceIndex: index('app_reserve_drawdowns_workspace_idx').on(table.workspaceId, table.status),
+  statusCheck: check('app_reserve_drawdowns_status_check', sql`${table.status} IN ('pending', 'completed', 'rejected', 'cancelled', 'needs_revision')`),
+  amountCheck: check('app_reserve_drawdowns_amount_check', sql`${table.amount} > 0`),
+}))
+
 export const telephonyConnections = pgTable('app_telephony_connections', {
   id: uuid('id').defaultRandom().primaryKey(),
   workspaceId: uuid('workspace_id').notNull(),
@@ -2471,6 +2508,8 @@ export const appSchema = {
   deliverableVersions,
   projectMessages,
   projectRfis,
+  reserveFunds,
+  reserveDrawdowns,
   contracts,
   groups,
   groupMembers,
