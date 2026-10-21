@@ -243,6 +243,27 @@ async function main() {
     check('owner opens the company workspace', await waitForText(ownerPage, 'Company Navigation'))
     await h.shot(ownerPage, '02-company-workspace')
 
+    // The company's own pages show real records only: details, a recorded valuation, ownership, and legal documents and agreements.
+    check('company overview shows the real details and valuation cards, and none of the old sample documents', await waitForText(ownerPage, 'Company details') && await waitForText(ownerPage, 'No valuation has been recorded') && !(await bodyText(ownerPage)).includes('Certificate of Good Standing'))
+    check('owner records a valuation and the overview shows it', await clickByText(ownerPage, 'Record a valuation')
+      && !!(await ownerPage.waitForSelector('input[aria-label="Valuation amount"]', { timeout: 5000 }).catch(() => null))
+      && (await ownerPage.type('input[aria-label="Valuation amount"]', '2500000'), await clickByText(ownerPage, 'Save valuation'))
+      && await waitForText(ownerPage, '2,500,000.00'))
+    check('ownership page lists the owner from the real records', await clickByText(ownerPage, 'Ownership & Cap Table', 'aside button') && await waitForText(ownerPage, 'Ownership and cap table'))
+    await clickByText(ownerPage, 'Corporate Documents', 'aside button')
+    check('legal documents: owner creates a document', await waitForText(ownerPage, 'Legal documents') && await clickByText(ownerPage, 'New document')
+      && !!(await ownerPage.waitForSelector('input[aria-label="Document title"]', { timeout: 5000 }).catch(() => null))
+      && (await ownerPage.type('input[aria-label="Document title"]', 'Operating agreement 2026'), await ownerPage.type('input[aria-label="Document type"]', 'Operating agreement'), await clickByText(ownerPage, 'Create document'))
+      && await waitForText(ownerPage, 'Operating agreement 2026') && await waitForText(ownerPage, 'No file uploaded yet'))
+    await clickByText(ownerPage, 'Ownership & Legal', 'aside button')
+    await clickByText(ownerPage, 'Agreements', 'button')
+    check('agreements: owner starts a draft agreement', await waitForText(ownerPage, 'Draft, send for approval') && await clickByText(ownerPage, 'New agreement')
+      && !!(await ownerPage.waitForSelector('input[aria-label="Agreement title"]', { timeout: 5000 }).catch(() => null))
+      && (await ownerPage.type('input[aria-label="Agreement title"]', 'Partner agreement'), await ownerPage.type('input[aria-label="Agreement type"]', 'Partner agreement'), await clickByText(ownerPage, 'Create agreement'))
+      && await waitForText(ownerPage, 'Parties'))
+    await h.shot(ownerPage, '02b-company-legal')
+    await clickByText(ownerPage, 'Company Overview', 'aside button')
+
     // Sales & Clients
     check('company nav has Sales & Clients', await clickByText(ownerPage, 'Sales & Clients'))
     check('follow-ups: team view shows the overdue lead', await waitForText(ownerPage, 'Team follow-ups') && await waitForText(ownerPage, 'Harbor Steel'))

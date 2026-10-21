@@ -76,8 +76,13 @@ export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
   onLogout,
 }) => {
   const [companies, setCompanies] = useState<CompanyEntity[]>(() => {
-    const saved = localStorage.getItem('bid_exact_wealth_companies');
-    return saved ? JSON.parse(saved) : INITIAL_COMPANIES;
+    // Only companies that really exist on the server are kept between visits; sample companies are never shown.
+    try {
+      const saved = JSON.parse(localStorage.getItem('bid_exact_wealth_companies') || '[]') as CompanyEntity[];
+      return saved.filter((c) => !!c.workspaceId);
+    } catch {
+      return [];
+    }
   });
 
   const [metrics, setMetrics] = useState<KeyWealthMetrics>(() => {
@@ -159,8 +164,9 @@ export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
 
             const ownershipPercent = Number(entity.ownershipPercent ?? existing?.legalOwnershipPercent ?? 0);
             const profitSharePercent = Number(entity.profitSharePercent ?? existing?.profitSharePercent ?? 0);
-            const valuation = existing?.enterpriseValuation ?? 0;
-            const netProfit = existing?.companyNetProfit ?? 0;
+            // Valuation, profit, payouts and the owners' table come from the company's own records (loaded just below), never from a saved copy.
+            const valuation = 0;
+            const netProfit = 0;
 
             return {
               ...(existing || {
@@ -196,15 +202,48 @@ export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
                 other: 'Other',
               }[entity.legalStructure || ''] || existing?.ownershipType || 'Other',
               profitTierDescription: existing?.profitTierDescription || 'Workspace profit share',
-              distributionsReceived: existing?.distributionsReceived ?? 0,
-              distributionsPending: existing?.distributionsPending ?? 0,
-              contributedCapital: existing?.contributedCapital ?? 0,
+              distributionsReceived: 0,
+              distributionsPending: 0,
+              contributedCapital: 0,
               icon: existing?.icon || 'building',
               color: existing?.color || (index % 2 === 0 ? 'primary' : 'secondary'),
-              capTable: existing?.capTable || [],
+              capTable: [],
             } as CompanyEntity;
           })
         );
+
+        // Fill in each company's figures from its dashboard: what it is worth, its profit, what has been paid out and who owns it.
+        const dashboards = await Promise.all(serverEntities.map(async (entity) => {
+          try {
+            const r = await fetch(`/api/entities/${encodeURIComponent(entity.id)}/dashboard`, { credentials: 'include' });
+            return r.ok ? { id: entity.id, data: await r.json() } : null;
+          } catch { return null; }
+        }));
+        if (cancelled) return;
+        setCompanies((current) => current.map((company) => {
+          const hit = dashboards.find((d) => d && d.id === company.workspaceId);
+          if (!hit) return company;
+          const d = hit.data as {
+            company: { currency: string };
+            valuation: { amount: string; yourEquityValue: string } | null;
+            profitAndLoss?: Array<{ currency: string; netIncome: string }>;
+            yourProfit?: Array<{ currency: string; attributed: string }>;
+            distributions: { yours: Array<{ currency: string; paid: string; pending: string }> };
+            owners: { rows: Array<{ name: string | null; email: string | null; role: string; ownershipPercent: string }> } | null;
+          };
+          const cur = d.company.currency;
+          const mine = d.distributions.yours.find((x) => x.currency === cur);
+          return {
+            ...company,
+            enterpriseValuation: d.valuation ? Number(d.valuation.amount) : 0,
+            equityPositionValue: d.valuation ? Number(d.valuation.yourEquityValue) : 0,
+            companyNetProfit: Number(d.profitAndLoss?.find((x) => x.currency === cur)?.netIncome ?? 0),
+            attributedProfit: Number(d.yourProfit?.find((x) => x.currency === cur)?.attributed ?? 0),
+            distributionsReceived: Number(mine?.paid ?? 0),
+            distributionsPending: Number(mine?.pending ?? 0),
+            capTable: (d.owners?.rows ?? []).map((o) => ({ name: o.name || o.email || 'Owner', role: o.role, percentage: Number(o.ownershipPercent), initialInvestment: 0, votingRights: true })),
+          } as CompanyEntity;
+        }));
       } catch (error) {
         // Keep the last local snapshot visible if the workspace API is temporarily unavailable.
         // Ownership & Legal will still refuse tenant-scoped requests without workspaceId.
