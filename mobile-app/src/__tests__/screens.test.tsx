@@ -282,3 +282,84 @@ describe('project management', () => {
     expect(screen.getByRole('button', { name: 'Add deliverable' })).toBeDisabled()
   })
 })
+
+describe('client files', () => {
+  const Files = require('../app/files').default
+  const file = { deliverableId: 'd1', title: 'Shop drawings', status: 'submitted', version: 2, deliveredAt: '2026-10-20T10:00:00Z', projectName: 'Frame detailing', projectNumber: 'PRJ-0001', fileName: 'drawings.pdf', sizeBytes: 250000, mediaType: 'application/pdf', downloadPath: '/api/projects/deliverables/d1/versions/2/download', canEmail: true }
+  it('lists what was delivered and sends a file on from the client\'s own mailbox', async () => {
+    mockWorkspace = workspace({ isClient: true, can: () => false })
+    const share = jest.fn(() => ({ from: 'pat@buyer.example', to: ['boss@buyer.example'] }))
+    mockApi = fakeApi({
+      'GET /api/client-portal/files': () => ({ files: [file], companyMail: false }),
+      'GET /api/connected-apps': () => ({ accounts: [{ id: 'a1', provider: 'google', accountEmail: 'pat@buyer.example', features: ['email'], status: 'active' }] }),
+      'POST /api/client-portal/files/share': share,
+    })
+    await render(<Files />)
+    expect(await screen.findByText('Shop drawings')).toBeTruthy()
+    expect(screen.getByText(/drawings.pdf/)).toBeTruthy()
+    await fireEvent.press(screen.getByRole('button', { name: 'Send by email' }))
+    expect(screen.getByRole('button', { name: 'Send file' })).toBeDisabled()
+    await fireEvent.changeText(screen.getByLabelText('Send to (email addresses)'), 'Boss@Buyer.Example, nonsense')
+    expect(screen.getByRole('button', { name: 'Send file' })).toBeDisabled()
+    expect(screen.getByText(/Not an email address: nonsense/)).toBeTruthy()
+    await fireEvent.changeText(screen.getByLabelText('Send to (email addresses)'), 'Boss@Buyer.Example')
+    await fireEvent.press(screen.getByRole('button', { name: 'Send file' }))
+    await waitFor(() => expect(share).toHaveBeenCalledWith({ workspaceId: 'w1', deliverableId: 'd1', to: ['boss@buyer.example'], message: '', accountId: 'a1' }, undefined))
+    expect(await screen.findByText(/Sent to boss@buyer.example from pat@buyer.example/)).toBeTruthy()
+  })
+  it('says when nothing has been delivered, and when a file is too big to email', async () => {
+    mockWorkspace = workspace({ isClient: true, can: () => false })
+    mockApi = fakeApi({ 'GET /api/client-portal/files': () => ({ files: [], companyMail: false }), 'GET /api/connected-apps': () => ({ accounts: [] }) })
+    const { unmount } = await render(<Files />)
+    expect(await screen.findByText(/Nothing has been delivered to you yet/)).toBeTruthy()
+    await unmount()
+    mockApi = fakeApi({ 'GET /api/client-portal/files': () => ({ files: [{ ...file, canEmail: false }], companyMail: false }), 'GET /api/connected-apps': () => ({ accounts: [] }) })
+    await render(<Files />)
+    expect(await screen.findByText(/too large to send by email/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Send by email' })).toBeNull()
+  })
+  it('downloads with the sign-in and opens the share sheet', async () => {
+    mockWorkspace = workspace({ isClient: true, can: () => false })
+    const download = jest.fn(async () => new Uint8Array([1, 2, 3]))
+    mockApi = fakeApi({ 'GET /api/client-portal/files': () => ({ files: [file], companyMail: false }), 'GET /api/connected-apps': () => ({ accounts: [] }) })
+    ;(mockApi.api as unknown as { download: typeof download }).download = download
+    await render(<Files />)
+    await fireEvent.press(await screen.findByRole('button', { name: 'Open or save' }))
+    await waitFor(() => expect(download).toHaveBeenCalledWith('/api/projects/deliverables/d1/versions/2/download', { workspaceId: 'w1' }))
+    await waitFor(() => expect(require('expo-sharing').shareAsync).toHaveBeenCalled())
+  })
+})
+
+describe('client money', () => {
+  it('shows what is owed per currency, late invoices and payments received', async () => {
+    const MyMoney = require('../app/my-money').default
+    mockWorkspace = workspace({ isClient: true, can: () => false })
+    mockApi = fakeApi({
+      'GET /api/client-portal/finance': () => ({
+        summary: [{ currency: 'USD', invoiced: '1500.00', paid: '900.00', outstanding: '600.00', overdue: '600.00' }],
+        invoices: [{ id: 'i1', number: 'INV-1', issueDate: '2026-01-01', dueDate: '2026-02-01', projectName: 'Frame detailing', currency: 'USD', total: '1000.00', paid: '400.00', balance: '600.00', status: 'sent', overdue: true }],
+        payments: [{ id: 'p1', invoiceNumber: 'INV-1', amount: '400.00', currency: 'USD', date: '2026-01-20', method: 'wire', reference: 'WIRE-77' }],
+      }),
+    })
+    await render(<MyMoney />)
+    expect(await screen.findByText('USD summary')).toBeTruthy()
+    expect(screen.getAllByText(/USD 600\.00/).length).toBeGreaterThan(0)
+    expect(screen.getByText('overdue')).toBeTruthy()
+    expect(screen.getByText(/WIRE-77/)).toBeTruthy()
+  })
+})
+
+describe('client menu', () => {
+  it('gives a client files, invoices and connected email, and staff none of those', async () => {
+    const More = require('../app/(tabs)/more').default
+    mockApi = fakeApi({})
+    mockWorkspace = workspace({ isClient: true, can: () => false })
+    const { unmount } = await render(<More />)
+    for (const name of ['Files', 'Invoices and payments', 'Connected email', 'Notification settings']) expect(screen.getByRole('button', { name })).toBeTruthy()
+    await unmount()
+    mockWorkspace = workspace()
+    await render(<More />)
+    expect(screen.queryByRole('button', { name: 'Files' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Invoices and payments' })).toBeNull()
+  })
+})

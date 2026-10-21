@@ -118,11 +118,15 @@ describe('starting a connection', () => {
     expect(ms).not.toMatch(/Mail\.Read|Files\./)
   })
 
-  it('refuses nonsense, clients, and a provider that is not set up', async () => {
+  it('refuses nonsense, limits clients to email, and a provider that is not set up', async () => {
     expect((await post('owner', '/api/connected-apps/connect', { provider: 'yahoo', features: ['email'] })).status).toBe(400)
     expect((await post('owner', '/api/connected-apps/connect', { provider: 'google', features: [] })).status).toBe(400)
     expect((await post('owner', '/api/connected-apps/connect', { provider: 'google', features: ['everything'] })).status).toBe(400)
-    expect((await post('client1', '/api/connected-apps/connect', { provider: 'google', features: ['email'] })).status).toBe(403)
+    // A client may connect their own mailbox to send from it, but never gets file storage, and cannot save company reports.
+    const clientConnect = await post('client1', '/api/connected-apps/connect', { provider: 'google', features: ['email', 'files'] })
+    expect(clientConnect.status).toBe(200)
+    expect(new URL(clientConnect.body.authorizeUrl).searchParams.get('scope')).not.toContain('drive')
+    expect((await post('client1', '/api/connected-apps/00000000-0000-4000-8000-000000000000/export-report', { report: 'cash' })).status).toBe(403)
     const id = process.env.GOOGLE_OAUTH_CLIENT_ID
     delete process.env.GOOGLE_OAUTH_CLIENT_ID
     const off = await post('owner', '/api/connected-apps/connect', { provider: 'google', features: ['email'] })

@@ -9,7 +9,11 @@ import nodemailer from 'nodemailer'
  * succeeded (see POST /api/system/test-email).
  */
 
-export interface EmailMessage { to: string; subject: string; text: string }
+export interface EmailAttachment { filename: string; content: Buffer; contentType?: string }
+export interface EmailMessage { to: string; subject: string; text: string; replyTo?: string; attachments?: EmailAttachment[] }
+
+/** The biggest file that is attached to a message. Larger files stay in the portal. */
+export const MAX_EMAIL_ATTACHMENT_BYTES = 10 * 1024 * 1024
 
 export const emailConfigured = () => Boolean(process.env.SMTP_HOST?.trim() && process.env.SMTP_FROM?.trim())
 
@@ -34,7 +38,8 @@ export async function sendEmail(message: EmailMessage): Promise<{ messageId: str
     socketTimeout: 20_000,
   })
   try {
-    const result = await transport.sendMail({ from: process.env.SMTP_FROM!.trim(), to: message.to, subject, text: message.text })
+    const replyTo = message.replyTo && isDeliverableAddress(message.replyTo) ? message.replyTo : undefined
+    const result = await transport.sendMail({ from: process.env.SMTP_FROM!.trim(), to: message.to, subject, text: message.text, replyTo, attachments: message.attachments?.map((a) => ({ filename: a.filename.replace(/[\r\n"]+/g, '_'), content: a.content, contentType: a.contentType })) })
     return { messageId: String(result.messageId ?? '') }
   } finally {
     transport.close()

@@ -2,7 +2,10 @@ import { and, eq, inArray, ne } from 'drizzle-orm'
 import { db } from '../db'
 import { deliveryEvents, entityInvitations, jobs, memberships, notifications, projectAccess, users, workspaceInvitations, workspaces } from '../db/app-schema'
 import { BlockedError, enqueue, registerHandler } from './queue'
-import { emailConfigured, isDeliverableAddress, sendEmail } from './email'
+import { MAX_EMAIL_ATTACHMENT_BYTES, emailConfigured, isDeliverableAddress, sendEmail } from './email'
+import type { EmailAttachment } from './email'
+import { deliverableVersions } from '../db/app-schema'
+import { mediaTypeForFileName, openStoredFile } from '../projects/fileStorage'
 import { decryptSecret } from '../telephony/crypto'
 import { runExecution } from '../approvals/engine'
 import { pushToUsers } from '../mobile/push'
@@ -23,6 +26,17 @@ export interface NotifyPayload {
   entityType?: string
   entityId?: string
   email?: boolean
+}
+
+/** The file of a delivered version, read for attaching to an email, or nothing when it is too big or missing. */
+async function deliveredFile(workspaceId: string, deliverableId: string, version: number): Promise<EmailAttachment[]> {
+  const [row] = await db.select().from(deliverableVersions).where(and(eq(deliverableVersions.workspaceId, workspaceId), eq(deliverableVersions.deliverableId, deliverableId), eq(deliverableVersions.version, version))).limit(1)
+  if (!row?.storageRef || (row.fileSizeBytes ?? 0) > MAX_EMAIL_ATTACHMENT_BYTES) return []
+  try {
+    const chunks: Buffer[] = []
+    for await (const chunk of await openStoredFile(row.storageRef)) chunks.push(Buffer.from(chunk))
+    return [{ filename: row.fileName, content: Buffer.concat(chunks), contentType: row.mediaType ?? mediaTypeForFileName(row.fileName) }]
+  } catch { return [] }
 }
 
 async function activeStaff(workspaceId: string, userIds: string[]): Promise<string[]> {
@@ -137,6 +151,7 @@ export function registerJobHandlers() {
     const p = job.payload as {
       recipientUserIds?: string[]; projectId?: string; inApp?: boolean; email?: boolean; type?: string; title?: string; body?: string
       entityType?: string; entityId?: string; emailSubject?: string; emailText?: string; deliveryId?: string; eventType?: string
+      attach?: { deliverableId: string; version: number }
     }
     if (!job.workspaceId || !p.projectId || !p.recipientUserIds?.length) throw Object.assign(new Error('A client notification needs a workspace, a project and recipients'), { fatal: true })
     const eligible = await db.select({ userId: memberships.userId }).from(memberships)
@@ -158,10 +173,12 @@ export function registerJobHandlers() {
       if (!emailConfigured()) throw new BlockedError('Email is not configured on the server (SMTP_HOST and SMTP_FROM)')
       const base = (process.env.APP_URL || '').replace(/\/+$/, '')
       if (!base) throw new BlockedError('APP_URL is not configured, so the portal link cannot be built')
+      // The delivered file goes with the email when it is small enough; a bigger one waits in the portal.
+      const attachments = p.attach ? await deliveredFile(job.workspaceId, p.attach.deliverableId, p.attach.version) : []
       for (const userId of plan.email) {
         const [user] = await db.select({ email: users.email }).from(users).where(eq(users.id, userId)).limit(1)
         if (!user?.email || !isDeliverableAddress(user.email)) throw new BlockedError('A client contact has no valid email address on file')
-        await sendEmail({ to: user.email, subject: p.emailSubject ?? 'An update on your project', text: `${p.emailText ?? ''}\n\nSign in to your project portal to see it: ${base}\nWe never send passwords or files by email.` })
+        await sendEmail({ to: user.email, subject: p.emailSubject ?? 'An update on your project', text: `${p.emailText ?? ''}\n\n${attachments.length ? 'The delivered file is attached. You can also open it, accept it or ask for changes in your project portal' : 'Sign in to your project portal to see and download it'}: ${base}\nWe never send passwords by email.`, attachments })
         // Recorded only after the mail server accepted it. "Sent" is not "seen".
         if (p.deliveryId) await db.insert(deliveryEvents).values({ workspaceId: job.workspaceId, deliveryId: p.deliveryId, eventType: p.eventType ?? 'email_sent', actorUserId: userId, detail: { channel: 'email' } })
       }

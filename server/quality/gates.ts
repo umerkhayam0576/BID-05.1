@@ -105,7 +105,8 @@ export async function recordDelivery(args: {
         payload: {
           recipientUserIds: [userId], projectId: args.projectId, inApp: false, email: true, deliveryId: delivery.id, eventType: 'email_sent',
           emailSubject: `${company?.name ?? 'Your supplier'}: a delivery is ready for your review`,
-          // No file, no permanent file link and no password in this message: the contact signs in to the portal to see and download it.
+          // The delivered file is attached when it is small enough (the job decides); otherwise the contact signs in to the portal to download it. Never a permanent link, never a password.
+          attach: { deliverableId: deliverable.id, version: deliverable.currentVersion },
           emailText: [
             `${company?.name ?? 'Your supplier'} has delivered work for your review.`, '',
             `Project: ${reference}`, `Delivery: ${deliverable.title} (version ${deliverable.currentVersion})`, `Delivered: ${when} UTC`,

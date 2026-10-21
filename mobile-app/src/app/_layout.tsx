@@ -49,6 +49,8 @@ function Shell() {
           <Stack.Screen name="connected-apps" />
           <Stack.Screen name="project/[id]" />
           <Stack.Screen name="project-new" />
+          <Stack.Screen name="files" />
+          <Stack.Screen name="my-money" />
           <Stack.Screen name="time" />
           <Stack.Screen name="leave" />
           <Stack.Screen name="expenses" />

@@ -40,16 +40,39 @@ async function call(url: string, token: string, init: { method?: string; json?: 
   return payload
 }
 
-/** Sends a plain-text email from the person's own mailbox. The company's server never sees their mailbox, only sends. */
-export async function sendEmail(account: Account, message: { to: string[]; subject: string; text: string }) {
+export interface MailAttachment { name: string; contentType: string; content: Buffer }
+/** Microsoft's simple send call carries files inside the request, which it limits to about 4 MB, so a file above this goes another way. */
+export const MICROSOFT_ATTACHMENT_LIMIT = 3 * 1024 * 1024
+export const GOOGLE_ATTACHMENT_LIMIT = 20 * 1024 * 1024
+
+const safeName = (value: string) => value.replace(/[^\w.\- ]+/g, '_').slice(0, 120) || 'file'
+const wrap64 = (buffer: Buffer) => (buffer.toString('base64').match(/.{1,76}/g) ?? []).join('\r\n')
+
+/** Sends an email from the person's own mailbox, with files attached if given. The company's server never sees their mailbox, only sends. */
+export async function sendEmail(account: Account, message: { to: string[]; subject: string; text: string; attachments?: MailAttachment[] }) {
   if (!(account.features as string[]).includes('email')) throw new ConnectError(409, 'Email was not connected for this account')
+  const files = message.attachments ?? []
+  const total = files.reduce((n, f) => n + f.content.length, 0)
+  const limit = account.provider === 'google' ? GOOGLE_ATTACHMENT_LIMIT : MICROSOFT_ATTACHMENT_LIMIT
+  if (total > limit) throw new ConnectError(413, `This file is too large to send from ${account.provider === 'google' ? 'Gmail' : 'Outlook'} here (limit ${Math.round(limit / 1048576)} MB). Send it with the company's mail instead, or share it from the portal.`, 'too_large')
   const token = await accessTokenFor(account)
   const ep = endpoints(account.provider as Provider)
   if (account.provider === 'google') {
-    const raw = [`To: ${message.to.join(', ')}`, `Subject: ${encodeHeader(message.subject)}`, 'MIME-Version: 1.0', 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64', '', Buffer.from(message.text, 'utf8').toString('base64')].join('\r\n')
+    const head = [`To: ${message.to.join(', ')}`, `Subject: ${encodeHeader(message.subject)}`, 'MIME-Version: 1.0']
+    const body = (text: string) => ['Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64', '', Buffer.from(text, 'utf8').toString('base64')]
+    let raw: string
+    if (!files.length) raw = [...head, ...body(message.text)].join('\r\n')
+    else {
+      const boundary = `bx_${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`
+      const parts = [`--${boundary}`, ...body(message.text)]
+      for (const f of files) parts.push(`--${boundary}`, `Content-Type: ${f.contentType}; name="${safeName(f.name)}"`, 'Content-Transfer-Encoding: base64', `Content-Disposition: attachment; filename="${safeName(f.name)}"`, '', wrap64(f.content))
+      parts.push(`--${boundary}--`)
+      raw = [...head, `Content-Type: multipart/mixed; boundary="${boundary}"`, '', ...parts].join('\r\n')
+    }
     await call(`${ep.api}/gmail/v1/users/me/messages/send`, token, { method: 'POST', json: { raw: Buffer.from(raw).toString('base64url') } })
   } else {
-    await call(`${ep.api}/me/sendMail`, token, { method: 'POST', json: { message: { subject: message.subject, body: { contentType: 'Text', content: message.text }, toRecipients: message.to.map((address) => ({ emailAddress: { address } })) }, saveToSentItems: true } })
+    const attachments = files.map((f) => ({ '@odata.type': '#microsoft.graph.fileAttachment', name: safeName(f.name), contentType: f.contentType, contentBytes: f.content.toString('base64') }))
+    await call(`${ep.api}/me/sendMail`, token, { method: 'POST', json: { message: { subject: message.subject, body: { contentType: 'Text', content: message.text }, toRecipients: message.to.map((address) => ({ emailAddress: { address } })), ...(attachments.length ? { attachments } : {}) }, saveToSentItems: true } })
   }
 }
 

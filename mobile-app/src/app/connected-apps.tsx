@@ -16,10 +16,13 @@ const NAMES = { google: 'Google', microsoft: 'Microsoft' } as const
 
 export default function ConnectedApps() {
   const { api, user } = useAuth()
-  const ws = useWorkspace().current?.id
+  const workspace = useWorkspace()
+  const ws = workspace.current?.id
+  // A client contact connects only an email account, to send files on to their own people. Saving company reports is for staff.
+  const isClient = workspace.isClient
   const providers = useLoad(() => api.get<{ providers: Provider[] }>('/api/connected-apps/providers'), [])
   const accounts = useLoad(async () => (ws ? api.get<{ accounts: Account[] }>('/api/connected-apps', { workspaceId: ws }) : null), [ws])
-  const reports = useLoad(async () => (ws ? api.get<{ reports: Array<{ id: string; label: string }> }>('/api/reports', { workspaceId: ws }).catch(() => ({ reports: [] })) : null), [ws])
+  const reports = useLoad(async () => (ws && !isClient ? api.get<{ reports: Array<{ id: string; label: string }> }>('/api/reports', { workspaceId: ws }).catch(() => ({ reports: [] })) : null), [ws])
   const [features, setFeatures] = useState<{ email: boolean; files: boolean }>({ email: true, files: true })
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -27,7 +30,7 @@ export default function ConnectedApps() {
   const [picking, setPicking] = useState<string | null>(null)
 
   const connect = async (provider: 'google' | 'microsoft') => {
-    const chosen = (['email', 'files'] as const).filter((f) => features[f])
+    const chosen = isClient ? (['email'] as const) : (['email', 'files'] as const).filter((f) => features[f])
     if (!chosen.length) { setError('Choose email, files, or both.'); return }
     setBusy(provider); setError(null); setMessage(null)
     try {
@@ -51,19 +54,20 @@ export default function ConnectedApps() {
   return (
     <Screen onRefresh={async () => { await accounts.reload() }}>
       <Button title="‹ Back" kind="secondary" onPress={() => router.back()} />
-      <Title sub="Your own Google and Microsoft accounts">Connected accounts</Title>
+      <Title sub={isClient ? 'Your own Gmail or Outlook, to send files from' : 'Your own Google and Microsoft accounts'}>{isClient ? 'Connected email' : 'Connected accounts'}</Title>
       {message ? <Notice kind="ok">{message}</Notice> : null}
       {error ? <Notice>{error}</Notice> : null}
       <Card>
         <Heading>What BidExact may do</Heading>
         <Body muted small>Email: send messages as you. It cannot read your mailbox.{'\n'}Files: save reports to a Google Sheet or to OneDrive. It can only see files it created, never the rest of your storage.</Body>
-        <Row>
+        {isClient ? <Body muted small>When you send a delivered file on to someone, it goes from your own mailbox, so they see it came from you. BidExact can send as you but cannot read your mail.</Body> : null}
+        {isClient ? null : <Row>
           {(['email', 'files'] as const).map((f) => (
             <Pressable key={f} accessibilityRole="switch" accessibilityState={{ checked: features[f] }} onPress={() => setFeatures({ ...features, [f]: !features[f] })} style={{ borderWidth: 1, borderColor: features[f] ? colors.accent : colors.border, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 }}>
               <Text style={{ color: features[f] ? colors.accent : colors.textMuted, fontWeight: '600' }}>{features[f] ? '✓ ' : ''}{f === 'email' ? 'Send email' : 'Save files'}</Text>
             </Pressable>
           ))}
-        </Row>
+        </Row>}
         {providers.loading && !providers.data ? <Loading /> : null}
         {(providers.data?.providers ?? []).map((p) => (
           <View key={p.id} style={{ gap: 4 }}>

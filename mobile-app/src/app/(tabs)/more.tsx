@@ -12,6 +12,8 @@ export default function MoreScreen() {
   const ws = useWorkspace()
   const staff = !ws.isClient
   const items: Item[] = [
+    { title: 'Files', text: 'Everything delivered to you. Download it, or send it on to your own people by email.', path: '/files', show: ws.isClient },
+    { title: 'Invoices and payments', text: 'What you were invoiced, what you paid and what is still owed.', path: '/my-money', show: ws.isClient },
     { title: 'Time', text: 'Clock in and out, project timers, send time for approval.', path: '/time', show: staff },
     { title: 'Leave', text: 'Ask for time off and see your requests.', path: '/leave', show: staff },
     { title: 'Expenses', text: 'Claim money you spent, with a photo of the receipt.', path: '/expenses', show: staff },
@@ -20,6 +22,7 @@ export default function MoreScreen() {
     { title: 'Reports', text: 'Cash, receivables, projects, RFIs and contracts.', path: '/reports', show: staff && ws.can('reports.view', 'finance.view', 'finance.manage', 'projects.manage') },
     { title: 'Bank connections', text: 'Connect a bank so its transactions arrive as payment history.', path: '/bank-links', show: staff && ws.can('finance.manage') },
     { title: 'Connected accounts', text: 'Gmail, Outlook, Google Drive and OneDrive, to send email and save reports from your own accounts.', path: '/connected-apps', show: staff },
+    { title: 'Connected email', text: 'Connect your Gmail or Outlook so files you send on come from you.', path: '/connected-apps', show: ws.isClient },
     { title: 'Notification settings', text: 'Choose which notices you get in the app, on this phone and by email.', path: '/notification-settings', show: true },
     { title: 'Security and devices', text: 'App lock, the phones signed in to your account, and signing out everywhere.', path: '/security', show: true },
   ]

@@ -25,13 +25,14 @@ function fail(res: Response, error: unknown, fallback: string) {
   return res.status(500).json({ error: fallback })
 }
 
-async function access(req: Request) {
+/** `staffOnly` is for things a client has no business with (saving company reports). Clients may connect their own mailbox and send from it. */
+async function access(req: Request, staffOnly = false) {
   const raw = typeof req.query.workspaceId === 'string' ? req.query.workspaceId : typeof req.body?.workspaceId === 'string' ? req.body.workspaceId : ''
   const workspaceId = raw.trim()
   if (!workspaceId) throw new ConnectError(400, 'workspaceId is required')
   if (!UUID.test(workspaceId)) throw new ConnectError(403, 'Active workspace membership required')
   const ctx = await resolveAuthorizationContext(req, workspaceId)
-  if (ctx.membershipRole === 'client') throw new ConnectError(403, 'Permission denied: staff only')
+  if (staffOnly && ctx.membershipRole === 'client') throw new ConnectError(403, 'Permission denied: staff only')
   return { workspaceId, ctx }
 }
 
@@ -59,7 +60,7 @@ connectedAppRoutes.get('/', requireAuthentication, async (req, res) => {
 connectedAppRoutes.post('/connect', requireAuthentication, rateLimit({ name: 'connect-app', windowMs: 3_600_000, max: 20 }), async (req, res) => {
   try {
     const { workspaceId, ctx } = await access(req)
-    const out = await startConnect({ workspaceId, userId: ctx.userId, provider: parseProvider(req.body?.provider), features: parseFeatures(req.body?.features), appRedirect: safeAppRedirect(req.body?.appRedirect) })
+    const out = await startConnect({ workspaceId, userId: ctx.userId, provider: parseProvider(req.body?.provider), features: ctx.membershipRole === 'client' ? (['email'] as ReturnType<typeof parseFeatures>) : parseFeatures(req.body?.features), appRedirect: safeAppRedirect(req.body?.appRedirect) })
     return res.json(out)
   } catch (error) { return fail(res, error, 'Could not start the connection') }
 })
@@ -118,7 +119,7 @@ connectedAppRoutes.post('/:id/send-email', requireAuthentication, rateLimit({ na
 
 connectedAppRoutes.post('/:id/export-report', requireAuthentication, rateLimit({ name: 'connected-export', windowMs: 3_600_000, max: 30 }), async (req, res) => {
   try {
-    const { workspaceId, ctx } = await access(req)
+    const { workspaceId, ctx } = await access(req, true)
     const account = await mine(req, workspaceId, ctx.userId)
     const kind = typeof req.body?.report === 'string' ? req.body.report : ''
     const spec = KINDS[kind]

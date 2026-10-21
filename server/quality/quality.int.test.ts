@@ -305,7 +305,7 @@ describe('delivery to the client', () => {
     expect(tl.note).toMatch(/does not mean the client saw it/)
   })
 
-  it('once email is set up the notice is delivered exactly once, with no file, password or file link in it', async () => {
+  it('once email is set up the notice is delivered exactly once, with the delivered file attached, and no password or file link in it', async () => {
     emailOn()
     inbox.length = 0
     await request(app).post('/api/system/jobs/retry-blocked').set(as('owner')).send({ workspaceId: co.id })
@@ -318,8 +318,9 @@ describe('delivery to the client', () => {
     expect(text).toMatch(/Delivery: Final drawing set \(version \d+\)/)
     expect(text).toMatch(/Delivered: 20\d\d-\d\d-\d\d \d\d:\d\d UTC/)
     expect(text).toMatch(/Status: waiting for your review/)
-    expect(text).toMatch(/Sign in to your project portal.*portal\.example\.test/)
-    expect(text).not.toMatch(/password:|\/download|attachment|Content-Disposition: attachment/i)
+    expect(text).toMatch(/The delivered file is attached.*portal\.example\.test/s)
+    expect(text).toMatch(/Content-Disposition: attachment; filename=file-\d+\.rvt/)
+    expect(text).not.toMatch(/password:|\/download/i)
     const tl = (await api.get('owner', `/deliverables/${id}/timeline`)).body
     expect(tl.milestones.find((x: { key: string }) => x.key === 'client_emailed')).toMatchObject({ detail: { state: 'sent', sent: 1 } })
     expect(tl.milestones.find((x: { key: string }) => x.key === 'client_emailed').at).toBeTruthy()

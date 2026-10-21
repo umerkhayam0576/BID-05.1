@@ -9,6 +9,8 @@ jest.mock('expo-crypto', () => ({ getRandomBytes: (n: number) => new Uint8Array(
 jest.mock('expo-web-browser', () => ({ openAuthSessionAsync: jest.fn(async () => ({ type: 'cancel' })) }))
 jest.mock('expo-image-picker', () => ({ requestCameraPermissionsAsync: jest.fn(async () => ({ granted: true })), requestMediaLibraryPermissionsAsync: jest.fn(async () => ({ granted: true })), launchCameraAsync: jest.fn(async () => ({ canceled: true })), launchImageLibraryAsync: jest.fn(async () => ({ canceled: true })) }))
 jest.mock('expo-document-picker', () => ({ getDocumentAsync: jest.fn(async () => ({ canceled: true })) }))
+jest.mock('expo-file-system', () => ({ Paths: { cache: 'cache' }, File: class { exists = false; uri = 'file:///cache/x'; delete() {} create() {} write() {} } }))
+jest.mock('expo-sharing', () => ({ isAvailableAsync: jest.fn(async () => true), shareAsync: jest.fn(async () => undefined) }))
 jest.mock('expo-constants', () => ({ __esModule: true, default: { expoConfig: { extra: {} } } }))
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), back: jest.fn() }, useLocalSearchParams: jest.fn(() => ({})), Stack: () => null, Slot: () => null }))
 jest.mock('expo-router/js-tabs', () => ({ Tabs: () => null }))

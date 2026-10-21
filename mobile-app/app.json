@@ -63,7 +63,8 @@
           "cameraPermission": "BidExact uses the camera to photograph receipts for expense claims.",
           "microphonePermission": false
         }
-      ]
+      ],
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": false

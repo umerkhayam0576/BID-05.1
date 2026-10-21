@@ -64,8 +64,19 @@ export function createApi(options: ApiOptions) {
     return payload as T
   }
 
+  /** Fetches a file (not JSON) with the sign-in token, renewing it once if needed. Used for downloads. */
+  async function download(path: string, query?: RequestOptions['query']): Promise<Uint8Array> {
+    let response = await once(path, { query }, await options.session.accessToken())
+    if (response.status === 401) response = await once(path, { query }, await options.session.forceRenew())
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null) as Record<string, unknown> | null
+      throw new ApiError(response.status, typeof payload?.error === 'string' ? payload.error : `Could not download the file (${response.status})`)
+    }
+    return new Uint8Array(await response.arrayBuffer())
+  }
+
   return {
-    request,
+    request, download,
     get: <T>(path: string, query?: RequestOptions['query']) => request<T>(path, { query }),
     post: <T>(path: string, body: Record<string, unknown> = {}) => request<T>(path, { method: 'POST', body }),
     put: <T>(path: string, body: Record<string, unknown> = {}) => request<T>(path, { method: 'PUT', body }),
