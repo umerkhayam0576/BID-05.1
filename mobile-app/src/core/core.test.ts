@@ -1,0 +1,179 @@
+import { describe, expect, it, vi } from 'vitest'
+import { ApiError, StepUpRequired, createApi, signIn } from './api'
+import { LockController, compareVersions } from './lock'
+import { Session, SessionEndedError } from './session'
+import type { StoredSession, TokenStore } from './session'
+
+const BASE = 'https://api.example.test'
+const iso = (ms: number) => new Date(ms).toISOString()
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+
+function memoryStore(initial: StoredSession | null = null): TokenStore & { saved: StoredSession | null; cleared: number } {
+  const store = { saved: initial, cleared: 0, load: async () => store.saved, save: async (s: StoredSession) => { store.saved = s }, clear: async () => { store.saved = null; store.cleared++ } }
+  return store
+}
+const tokens = (now: number, accessLeftMs = 15 * 60_000): StoredSession => ({ accessToken: 'bxm_old', accessExpiresAt: iso(now + accessLeftMs), refreshToken: 'bxr_old', refreshExpiresAt: iso(now + 30 * 86_400_000) })
+
+describe('the session', () => {
+  it('uses the saved token while it is good and renews it shortly before it runs out', async () => {
+    const now = 1_000_000_000_000
+    const store = memoryStore(tokens(now))
+    const fetchImpl = vi.fn(async () => json(200, { accessToken: 'bxm_new', accessExpiresAt: iso(now + 900_000), refreshToken: 'bxr_new', refreshExpiresAt: iso(now + 30 * 86_400_000) }))
+    const session = new Session({ baseUrl: BASE, store, fetchImpl: fetchImpl as unknown as typeof fetch, now: () => now })
+    expect(await session.restore()).toBe(true)
+    expect(await session.accessToken()).toBe('bxm_old')
+    expect(fetchImpl).not.toHaveBeenCalled()
+    const soon = new Session({ baseUrl: BASE, store: memoryStore(tokens(now, 30_000)), fetchImpl: fetchImpl as unknown as typeof fetch, now: () => now })
+    expect(await soon.accessToken()).toBe('bxm_new')
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
+  it('shares one renewal between requests that need it at the same moment (a refresh token works only once)', async () => {
+    const now = 1_000_000_000_000
+    let calls = 0
+    const fetchImpl = vi.fn(async () => { calls++; await new Promise((r) => setTimeout(r, 10)); return json(200, { accessToken: `bxm_${calls}`, accessExpiresAt: iso(now + 900_000), refreshToken: `bxr_${calls}`, refreshExpiresAt: iso(now + 86_400_000) }) })
+    const session = new Session({ baseUrl: BASE, store: memoryStore(tokens(now, 1000)), fetchImpl: fetchImpl as unknown as typeof fetch, now: () => now })
+    const results = await Promise.all([session.accessToken(), session.accessToken(), session.accessToken()])
+    expect(new Set(results).size).toBe(1)
+    expect(calls).toBe(1)
+  })
+
+  it('keeps the sign-in when the network is down, but ends it when the server says it is over', async () => {
+    const now = 1_000_000_000_000
+    const offline = new Session({ baseUrl: BASE, store: memoryStore(tokens(now, 1000)), fetchImpl: (async () => { throw new TypeError('network') }) as unknown as typeof fetch, now: () => now })
+    await expect(offline.accessToken()).rejects.toThrow('offline')
+    expect(offline.signedIn).toBe(true)
+
+    const store = memoryStore(tokens(now, 1000))
+    const onEnded = vi.fn()
+    const revoked = new Session({ baseUrl: BASE, store, fetchImpl: (async () => json(401, { error: 'This device was removed from your account', code: 'device_revoked' })) as unknown as typeof fetch, now: () => now, onEnded })
+    await expect(revoked.accessToken()).rejects.toBeInstanceOf(SessionEndedError)
+    expect(store.saved).toBeNull()
+    expect(onEnded).toHaveBeenCalledWith(expect.objectContaining({ reason: 'device_revoked' }))
+    expect(revoked.signedIn).toBe(false)
+  })
+
+  it('signing out tells the server and clears the saved tokens even if the server cannot be reached', async () => {
+    const now = 1_000_000_000_000
+    const store = memoryStore(tokens(now))
+    const onEnded = vi.fn()
+    const fetchImpl = vi.fn(async () => { throw new TypeError('offline') })
+    const session = new Session({ baseUrl: BASE, store, fetchImpl: fetchImpl as unknown as typeof fetch, now: () => now, onEnded })
+    await session.restore()
+    await session.signOut()
+    expect(fetchImpl).toHaveBeenCalledWith(`${BASE}/api/mobile/auth/logout`, expect.objectContaining({ method: 'POST' }))
+    expect(store.saved).toBeNull()
+    expect(onEnded).toHaveBeenCalledWith(expect.objectContaining({ reason: 'signed_out' }))
+  })
+
+  it('does not treat an expired refresh token as signed in', async () => {
+    const now = 1_000_000_000_000
+    const session = new Session({ baseUrl: BASE, store: memoryStore({ ...tokens(now), refreshExpiresAt: iso(now - 1) }), now: () => now })
+    expect(await session.restore()).toBe(false)
+  })
+})
+
+describe('the server client', () => {
+  const setup = (responses: Response[], now = 1_000_000_000_000) => {
+    const calls: Array<{ url: string; auth: string; body?: string }> = []
+    const queue = [...responses]
+    const fetchImpl = (async (url: string, init: RequestInit) => {
+      const headers = init.headers as Record<string, string>
+      calls.push({ url, auth: headers.Authorization, body: init.body as string | undefined })
+      const next = queue.shift()
+      if (!next) throw new Error('unexpected call')
+      return next
+    }) as unknown as typeof fetch
+    const session = new Session({ baseUrl: BASE, store: memoryStore(tokens(now)), fetchImpl, now: () => now })
+    return { calls, api: createApi({ baseUrl: BASE, session, fetchImpl }) }
+  }
+
+  it('sends the sign-in token and the query, and returns the answer', async () => {
+    const { api, calls } = setup([json(200, { ok: true })])
+    expect(await api.get('/api/comms/summary', { workspaceId: 'w1', skip: undefined })).toEqual({ ok: true })
+    expect(calls[0].url).toBe(`${BASE}/api/comms/summary?workspaceId=w1`)
+    expect(calls[0].auth).toBe('Bearer bxm_old')
+  })
+
+  it('turns failures into messages a person can read', async () => {
+    const { api } = setup([json(403, { error: 'Permission denied: finance.view' })])
+    await expect(api.get('/api/x')).rejects.toMatchObject({ status: 403, message: 'Permission denied: finance.view' })
+    const offline = createApi({ baseUrl: BASE, session: new Session({ baseUrl: BASE, store: memoryStore(tokens(1_000_000_000_000)), now: () => 1_000_000_000_000 }), fetchImpl: (async () => { throw new TypeError('x') }) as unknown as typeof fetch })
+    await expect(offline.get('/api/x')).rejects.toMatchObject({ code: 'offline' })
+  })
+
+  it('gives up on a request that takes too long', async () => {
+    const hang = (async (_url: string, init: RequestInit) => new Promise((_resolve, reject) => init.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))))) as unknown as typeof fetch
+    const now = 1_000_000_000_000
+    const api = createApi({ baseUrl: BASE, session: new Session({ baseUrl: BASE, store: memoryStore(tokens(now)), now: () => now }), fetchImpl: hang, timeoutMs: 20 })
+    await expect(api.get('/api/slow')).rejects.toMatchObject({ code: 'timeout' })
+  })
+
+  it('renews once and repeats the request when the server says the token expired', async () => {
+    const now = 1_000_000_000_000
+    const { api, calls } = setup([
+      json(401, { error: 'Authentication required', code: 'token_expired' }),
+      json(200, { accessToken: 'bxm_new', accessExpiresAt: iso(now + 900_000), refreshToken: 'bxr_new', refreshExpiresAt: iso(now + 86_400_000) }),
+      json(200, { data: 1 }),
+    ])
+    expect(await api.get('/api/thing')).toEqual({ data: 1 })
+    expect(calls.map((c) => c.auth)).toEqual(['Bearer bxm_old', undefined, 'Bearer bxm_new'])
+    expect(calls[1].url).toContain('/api/mobile/auth/refresh')
+  })
+
+  it('asks for the password again when the server requires it, and can repeat the action afterwards', async () => {
+    const { api } = setup([json(401, { error: 'Please confirm your password to continue', code: 'step_up_required' }), json(200, { done: true })])
+    const error = await api.post('/api/approvals/requests/1/decide', { decision: 'approve' }).catch((e) => e)
+    expect(error).toBeInstanceOf(StepUpRequired)
+    expect(await (error as StepUpRequired).retry()).toEqual({ done: true })
+  })
+})
+
+describe('signing in', () => {
+  it('returns the tokens and the company\'s rules, and passes on the reason when refused', async () => {
+    const ok = await signIn(BASE, { email: 'a@b.test', password: 'x', device: {} }, (async () => json(200, { user: { id: '1', email: 'a@b.test', displayName: 'A' }, accessToken: 'bxm_1', accessExpiresAt: 'x', refreshToken: 'bxr_1', refreshExpiresAt: 'y', policy: { idleLockSeconds: 120, minAppVersion: '1.0.0', stepUpMinutes: 5 } })) as unknown as typeof fetch)
+    expect(ok.policy.idleLockSeconds).toBe(120)
+    await expect(signIn(BASE, { email: 'a', password: 'b', device: {} }, (async () => json(426, { error: 'Please update the app', code: 'upgrade_required' })) as unknown as typeof fetch)).rejects.toMatchObject({ status: 426, code: 'upgrade_required' })
+    await expect(signIn(BASE, { email: 'a', password: 'b', device: {} }, (async () => { throw new TypeError('x') }) as unknown as typeof fetch)).rejects.toBeInstanceOf(ApiError)
+  })
+})
+
+describe('the app lock', () => {
+  it('starts locked, stays unlocked for a short trip away, and locks after the limit', () => {
+    let now = 0
+    const lock = new LockController(() => 120_000, () => now)
+    expect(lock.isLocked).toBe(true)
+    lock.unlock()
+    lock.background(); now += 30_000
+    expect(lock.foreground()).toBe(false)
+    lock.background(); now += 120_000
+    expect(lock.foreground()).toBe(true)
+    expect(lock.isLocked).toBe(true)
+  })
+
+  it('does not restart the clock if the app is told twice that it went to the background', () => {
+    let now = 0
+    const lock = new LockController(() => 60_000, () => now)
+    lock.unlock()
+    lock.background(); now += 50_000
+    lock.background(); now += 20_000
+    expect(lock.foreground()).toBe(true)
+  })
+
+  it('can be locked on demand and unlocking clears it', () => {
+    const lock = new LockController(() => 60_000)
+    lock.unlock(); lock.lockNow()
+    expect(lock.isLocked).toBe(true)
+    expect(lock.foreground()).toBe(true)
+    lock.unlock()
+    expect(lock.isLocked).toBe(false)
+  })
+})
+
+describe('versions', () => {
+  it('compares dotted numbers properly', () => {
+    expect(compareVersions('1.2.10', '1.2.9')).toBeGreaterThan(0)
+    expect(compareVersions('1.0', '1.0.0')).toBe(0)
+    expect(compareVersions('0.9.9', '1.0.0')).toBeLessThan(0)
+  })
+})

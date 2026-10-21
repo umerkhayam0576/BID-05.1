@@ -1,0 +1,47 @@
+{
+  "expo": {
+    "name": "BidExact",
+    "slug": "bidexact",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "scheme": "bidexact",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0b1326",
+    "ios": {
+      "bundleIdentifier": "com.bidexact.app",
+      "supportsTablet": true,
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "com.bidexact.app",
+      "allowBackup": false,
+      "adaptiveIcon": {
+        "backgroundColor": "#0b1326",
+        "foregroundImage": "./assets/images/android-icon-foreground.png",
+        "backgroundImage": "./assets/images/android-icon-background.png",
+        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#0b1326",
+          "image": "./assets/images/splash-icon.png",
+          "imageWidth": 76
+        }
+      ],
+      "expo-secure-store",
+      ["expo-local-authentication", { "faceIDPermission": "BidExact uses Face ID to unlock the app." }],
+      ["expo-notifications", { "defaultChannel": "default", "color": "#4edea3" }]
+    ],
+    "experiments": {
+      "typedRoutes": false
+    }
+  }
+}
