@@ -117,6 +117,12 @@ async function appendEvent(entry: AuditEntry, actorUserId: string | null): Promi
     const eventHash = computeEventHash({ ...base, sequence, prevHash, createdAt })
     await tx.insert(auditLogs).values({ ...base, sequence, prevHash, eventHash, createdAt })
   })
+  // Tell the people who should hear about it (see communications/activity.ts). Loaded on demand so the audit trail never depends on it.
+  try {
+    const { onAuditEvent } = await import('../communications/activity')
+    const afterData = (after ?? {}) as Record<string, any>
+    await onAuditEvent({ workspaceId: entry.workspaceId, actorUserId: actorUserId ?? (typeof afterData.byUserId === 'string' ? afterData.byUserId : null), action: entry.action, entityType: entry.entityType, entityId, after: afterData })
+  } catch { /* a notice that cannot be sent never affects the record */ }
 }
 
 /** A person's action. Best effort: a failure is logged, never thrown, so an audit outage cannot undo a committed business action. */

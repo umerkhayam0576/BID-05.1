@@ -181,7 +181,7 @@ paymentFeedRoutes.post('/connections/:id/import', async (req, res) => {
       return res.status(422).json({ error: `The statement was not imported because ${parsed.errors.length} line${parsed.errors.length === 1 ? ' has' : 's have'} a problem. Fix them and try again`, errors: parsed.errors.slice(0, 50), rows: parsed.rows })
     }
     const batch = `imp-${randomUUID()}`
-    const result = await ingestMovements(connection, parsed.movements, 'import', batch)
+    const result = await ingestMovements(connection, parsed.movements, 'import', batch, ctx.userId)
     await recordAudit(req, { workspaceId, action: 'payment_feed.imported', entityType: 'payment_connection', entityId: connection.id, after: { batch, rows: parsed.rows, created: result.created, duplicates: result.duplicates } })
     return res.status(201).json({ batch, rows: parsed.rows, created: result.created, duplicates: result.duplicates })
   } catch (error) { return fail(res, error, 'Could not import the statement') }
@@ -196,7 +196,7 @@ paymentFeedRoutes.post('/movements', async (req, res) => {
     if (!raw.id) raw.id = `manual-${randomUUID()}`
     delete raw.workspaceId
     const movement = genericMovement(raw)
-    const result = await ingestMovements(connection, [movement], 'manual')
+    const result = await ingestMovements(connection, [movement], 'manual', null, ctx.userId)
     if (result.created === 0) throw new FeedError(409, 'A manual entry with that id already exists')
     await recordAudit(req, { workspaceId, action: 'payment_movement.entered', entityType: 'payment_movement', entityId: result.createdIds[0], after: { direction: movement.direction, amount: movement.amount, currency: movement.currency } })
     return res.status(201).json({ id: result.createdIds[0] })

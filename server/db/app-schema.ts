@@ -1714,6 +1714,21 @@ export const bankLinks = pgTable('app_bank_links', {
   statusCheck: check('app_bank_links_status_check', sql`${table.status} IN ('pending', 'active', 'needs_reconnect', 'disconnected')`),
 }))
 
+// What each person wants to hear about, per kind of notice and per way of hearing it (in the app, as a push to their phone, by email).
+// No row means everything is on. Choices are per company, because the same person can belong to several.
+export const notificationPreferences = pgTable('app_notification_preferences', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  category: text('category').notNull(),
+  inApp: boolean('in_app').default(true).notNull(),
+  push: boolean('push').default(true).notNull(),
+  email: boolean('email').default(true).notNull(),
+  updatedAt: timestamps.updatedAt,
+}, (table) => ({
+  unique: unique('app_notification_preferences_unique').on(table.workspaceId, table.userId, table.category),
+}))
+
 export const telephonyConnections = pgTable('app_telephony_connections', {
   id: uuid('id').defaultRandom().primaryKey(),
   workspaceId: uuid('workspace_id').notNull(),
@@ -2624,6 +2639,7 @@ export const appSchema = {
   deliverableVersions,
   projectMessages,
   projectRfis,
+  notificationPreferences,
   bankLinks,
   connectedAccounts,
   oauthStates,

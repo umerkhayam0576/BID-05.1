@@ -1313,4 +1313,17 @@ CREATE TABLE IF NOT EXISTS "app_bank_links" (
 );
 CREATE INDEX IF NOT EXISTS "app_bank_links_workspace_idx" ON "app_bank_links" USING btree ("workspace_id","status");
 
+-- Each person's choices about which notices they get, and how (2026-10-21).
+CREATE TABLE IF NOT EXISTS "app_notification_preferences" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"user_id" uuid NOT NULL,
+	"category" text NOT NULL,
+	"in_app" boolean DEFAULT true NOT NULL,
+	"push" boolean DEFAULT true NOT NULL,
+	"email" boolean DEFAULT true NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_notification_preferences_unique" UNIQUE("workspace_id","user_id","category")
+);
+
 COMMIT;

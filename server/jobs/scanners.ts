@@ -35,14 +35,9 @@ async function notify(workspaceId: string, dedupeKey: string, payload: NotifyPay
   return (await enqueue({ workspaceId, kind: 'notify', dedupeKey, payload: payload as unknown as Record<string, unknown> })) ? 1 : 0
 }
 
-/** Everyone in the company whose role holds the permission. */
-export async function usersWithPermission(workspaceId: string, code: string): Promise<string[]> {
-  const rows = await db.selectDistinct({ userId: userRoles.userId }).from(userRoles)
-    .innerJoin(rolePermissions, eq(rolePermissions.roleId, userRoles.roleId))
-    .innerJoin(permissions, eq(permissions.id, rolePermissions.permissionId))
-    .where(and(eq(userRoles.workspaceId, workspaceId), eq(userRoles.status, 'active'), eq(permissions.code, code)))
-  return rows.map((row: { userId: string }) => row.userId)
-}
+/** Everyone in the company whose role holds the permission. (Lives in communications/activity.ts; re-exported here for the scans.) */
+export { usersWithPermission } from '../communications/activity'
+import { usersWithPermission } from '../communications/activity'
 
 function managerLookup() {
   const cache = new Map<string, string[]>()

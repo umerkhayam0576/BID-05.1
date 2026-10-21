@@ -5,6 +5,8 @@ describe('notice categories', () => {
   it('puts each known type under one heading and the rest under Other', () => {
     expect(categoryOf('approval').id).toBe('approvals')
     expect(categoryOf('loan').id).toBe('money')
+    expect(categoryOf('hiring').id).toBe('people')
+    expect(categoryOf('hr').id).toBe('people')
     expect(categoryOf('follow_up').id).toBe('sales')
     expect(categoryOf('something_new').label).toBe('Other')
   })

@@ -2028,10 +2028,11 @@ workspaceRoutes.post('/invitations/:id/accept', async (req, res) => {
       return {
         workspaceId: claimed.workspaceId,
         role: invitedRole,
+        personName: String(claimed.name || user.displayName || '').slice(0, 120),
       }
     })
 
-    await recordAudit(req, { workspaceId: result.workspaceId, action: 'invitation.accepted', entityType: 'invitation', entityId: invitationId, after: { role: result.role } })
+    await recordAudit(req, { workspaceId: result.workspaceId, action: 'invitation.accepted', entityType: 'invitation', entityId: invitationId, after: { role: result.role, name: result.personName } })
     return res.json({ accepted: true, ...result })
   } catch (error: any) {
     const status = error?.status ||

@@ -1450,6 +1450,18 @@ CREATE TABLE "app_mobile_sessions" (
 	CONSTRAINT "app_mobile_sessions_refresh_unique" UNIQUE("refresh_token_hash")
 );
 
+CREATE TABLE "app_notification_preferences" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"user_id" uuid NOT NULL,
+	"category" text NOT NULL,
+	"in_app" boolean DEFAULT true NOT NULL,
+	"push" boolean DEFAULT true NOT NULL,
+	"email" boolean DEFAULT true NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_notification_preferences_unique" UNIQUE("workspace_id","user_id","category")
+);
+
 CREATE TABLE "app_notifications" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"workspace_id" uuid,

@@ -9,6 +9,8 @@ import {
   reminderTargets, reminders, securityAlerts, users, workspaces,
 } from '../db/app-schema'
 import { pushToUsers } from '../mobile/push'
+import { PreferenceError, deliveryPlan, preferencesFor, savePreferences } from './preferences'
+import { dataDomainOf } from './pulse'
 import { DEFAULT_RULES, POLICY_RULES, ruleLabels, scanWithRules, severityOf, type RuleId, type RuleToggles } from '../../src/shared/messagePolicy'
 
 /**
@@ -81,7 +83,10 @@ export async function notifyUsers(workspaceId: string, userIds: string[], notifi
   const audience = notification.audience ?? 'staff'
   const members = await db.select({ userId: memberships.userId, role: memberships.role }).from(memberships)
     .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.status, 'active'), inArray(memberships.userId, wanted)))
-  const unique = members.filter((m: { role: string }) => audience === 'any' || (audience === 'client' ? m.role === 'client' : m.role !== 'client')).map((m: { userId: string }) => m.userId)
+  const audienceOk = members.filter((m: { role: string }) => audience === 'any' || (audience === 'client' ? m.role === 'client' : m.role !== 'client')).map((m: { userId: string }) => m.userId)
+  // Each person's own choices: someone who turned this kind of notice off in the app does not get it at all.
+  const plan = await deliveryPlan(workspaceId, audienceOk, notification.type)
+  const unique = plan.inApp
   if (unique.length === 0) return
   await db.insert(notifications).values(unique.map((recipientUserId: string) => ({
     workspaceId,
@@ -92,7 +97,7 @@ export async function notifyUsers(workspaceId: string, userIds: string[], notifi
     entityType: notification.entityType ?? null,
     entityId: notification.entityId && UUID.test(notification.entityId) ? notification.entityId : null,
   })))
-  await pushToUsers(unique, { title: notification.title, type: notification.type, entityType: notification.entityType })
+  await pushToUsers(plan.push, { title: notification.title, type: notification.type, entityType: notification.entityType })
 }
 
 /* ------------------------------------------------------------------ summary */
@@ -139,6 +144,47 @@ communicationRoutes.get('/summary', async (req, res) => {
 })
 
 /* ------------------------------------------------------------------ notifications */
+
+/**
+ * "Has anything changed?" A tiny answer the website and the phone ask every few seconds: when the newest notice arrived, how many are unread, and the
+ * time of the latest change in each area the person is allowed to see (projects, finance, people, sales, approvals). A screen that sees an area's
+ * time move loads that area again, so a change made on the website shows on the phone and the other way round without anyone pressing refresh.
+ * It carries no details: only times and counts.
+ */
+communicationRoutes.get('/pulse', async (req, res) => {
+  try {
+    const workspaceId = workspaceOf(req)
+    const context = await resolveAuthorizationContext(req, workspaceId)
+    const isClient = context.membershipRole === 'client'
+    const [mine] = await db.select({ unread: sql<number>`count(*) filter (where ${notifications.readAt} is null)::int`, latest: sql<string | null>`max(${notifications.createdAt})` }).from(notifications)
+      .where(and(eq(notifications.workspaceId, workspaceId), eq(notifications.recipientUserId, context.userId)))
+    const [chatState] = isClient ? [{ latest: null }] : await db.select({ latest: sql<string | null>`max(${chatMessages.createdAt})` }).from(chatMessages)
+      .innerJoin(chatMembers, and(eq(chatMembers.chatId, chatMessages.chatId), eq(chatMembers.userId, context.userId))).where(eq(chatMessages.workspaceId, workspaceId))
+    const domains = await dataDomainOf(workspaceId, context.permissions, isClient)
+    res.setHeader('Cache-Control', 'no-store')
+    return res.json({ serverTime: new Date().toISOString(), notifications: { unread: mine?.unread ?? 0, latestAt: mine?.latest ? new Date(mine.latest).toISOString() : null }, chats: { latestAt: chatState?.latest ? new Date(chatState.latest).toISOString() : null }, domains })
+  } catch (error) { return fail(res, error, 'Failed to check for changes') }
+})
+
+/** The signed-in person's choices about which notices they get and how (in the app, push to the phone, email). */
+communicationRoutes.get('/notification-preferences', async (req, res) => {
+  try {
+    const workspaceId = workspaceOf(req)
+    const context = await resolveAuthorizationContext(req, workspaceId)
+    return res.json({ categories: await preferencesFor(workspaceId, context.userId, context.membershipRole === 'client') })
+  } catch (error) { return fail(res, error, 'Failed to load your notification settings') }
+})
+
+communicationRoutes.put('/notification-preferences', async (req, res) => {
+  try {
+    const workspaceId = workspaceOf(req)
+    const context = await resolveAuthorizationContext(req, workspaceId)
+    return res.json({ categories: await savePreferences(workspaceId, context.userId, context.membershipRole === 'client', req.body?.categories) })
+  } catch (error) {
+    if (error instanceof PreferenceError) return res.status(400).json({ error: error.message })
+    return fail(res, error, 'Failed to save your notification settings')
+  }
+})
 
 communicationRoutes.get('/notifications', async (req, res) => {
   try {

@@ -47,6 +47,11 @@ export async function createExpenseClaim(input: { workspaceId: string; actor: Ac
     const [claim] = await db.insert(financeExpenses).values({
       id, workspaceId, employeeUserId: actor.userId, category, description, amount, currency, expenseDate, status: 'pending_approval', notes: text(body.notes, 2000) || null,
     }).returning()
+    // Finance hears about a new claim straight away (the approvers are told through the approval itself).
+    try {
+      const { notifyHolders } = await import('../communications/activity')
+      await notifyHolders(workspaceId, ['finance.manage'], actor.userId, { type: 'expense', title: 'A new expense claim was submitted', body: `${Number(amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency} · ${category}`, entityType: 'expense_claim', entityId: claim.id })
+    } catch { /* the claim is already saved */ }
     return { claim, approvalRequestId: approval.id }
   } catch (error) {
     await cancelRequest({ workspaceId, requestId: approval.id, actorUserId: actor.userId, reason: 'The claim could not be recorded' }, actor).catch(() => undefined)

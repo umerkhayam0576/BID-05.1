@@ -25,8 +25,9 @@ export interface IngestResult { created: number; duplicates: number; updated: nu
  * Stores movements, once each. The same external id twice changes nothing, except that a movement still waiting (pending) and not yet handled
  * may move forward to its final status. Everything happens in one transaction: a statement is stored whole or not at all.
  */
-export async function ingestMovements(connection: ConnectionRow, movements: NormalizedMovement[], source: 'webhook' | 'import' | 'manual', importBatchId: string | null = null): Promise<IngestResult> {
+export async function ingestMovements(connection: ConnectionRow, movements: NormalizedMovement[], source: 'webhook' | 'import' | 'manual', importBatchId: string | null = null, actorUserId: string | null = null): Promise<IngestResult> {
   const result: IngestResult = { created: 0, duplicates: 0, updated: 0, createdIds: [] }
+  const fresh: NormalizedMovement[] = []
   await db.transaction(async (tx: any) => {
     for (const m of movements) {
       const values = {
@@ -35,7 +36,7 @@ export async function ingestMovements(connection: ConnectionRow, movements: Norm
         rawHash: hashOf(JSON.stringify([m.externalId, m.direction, m.amount, m.currency, m.status, m.occurredAt.toISOString()])), details: m.details,
       }
       const inserted = await tx.insert(paymentMovements).values(values).onConflictDoNothing().returning({ id: paymentMovements.id })
-      if (inserted.length > 0) { result.created++; result.createdIds.push(inserted[0].id); continue }
+      if (inserted.length > 0) { result.created++; result.createdIds.push(inserted[0].id); fresh.push(m); continue }
       const [existing] = await tx.select().from(paymentMovements).where(and(eq(paymentMovements.connectionId, connection.id), eq(paymentMovements.externalId, m.externalId))).for('update').limit(1)
       if (existing && existing.status === 'pending' && m.status !== 'pending' && existing.matchState === 'unmatched') {
         await tx.update(paymentMovements).set({ status: m.status, amount: m.amount, feeAmount: m.feeAmount, updatedAt: new Date() }).where(eq(paymentMovements.id, existing.id))
@@ -44,6 +45,20 @@ export async function ingestMovements(connection: ConnectionRow, movements: Norm
     }
     await tx.update(paymentConnections).set({ lastEventAt: new Date(), lastError: null, updatedAt: new Date() }).where(eq(paymentConnections.id, connection.id))
   })
+  // The people who handle money hear about new payments and transactions as they arrive (one notice per batch, not one per line).
+  if (fresh.length > 0) {
+    try {
+      const { notifyHolders } = await import('../../communications/activity')
+      const one = fresh[0]
+      const amount = (m: NormalizedMovement) => `${Number(m.amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${m.currency}`
+      await notifyHolders(connection.workspaceId, ['finance.manage'], actorUserId, {
+        type: 'payment',
+        title: fresh.length === 1 ? (one.direction === 'in' ? 'A payment was received' : 'A payment went out') : `${fresh.length} new payments were recorded`,
+        body: fresh.length === 1 ? `${amount(one)}${one.counterpartyName ? ` · ${one.counterpartyName}` : ''} · ${connection.label}` : `${connection.label}: ${amount(one)}${one.counterpartyName ? ` (${one.counterpartyName})` : ''} and ${fresh.length - 1} more`,
+        entityType: 'payment_connection', entityId: connection.id,
+      })
+    } catch (error) { console.error('[payments] could not notify', error instanceof Error ? error.message : error) }
+  }
   return result
 }
 

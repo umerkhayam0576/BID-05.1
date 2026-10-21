@@ -6,6 +6,7 @@ import { emailConfigured, isDeliverableAddress, sendEmail } from './email'
 import { decryptSecret } from '../telephony/crypto'
 import { runExecution } from '../approvals/engine'
 import { pushToUsers } from '../mobile/push'
+import { deliveryPlan } from '../communications/preferences'
 
 /**
  * Job handlers.
@@ -37,9 +38,12 @@ export function registerJobHandlers() {
   registerHandler('notify', async (job) => {
     const payload = job.payload as unknown as NotifyPayload
     if (!job.workspaceId) throw Object.assign(new Error('A notification job needs a workspace'), { fatal: true })
-    const recipients = await activeStaff(job.workspaceId, Array.from(new Set(payload.recipientUserIds ?? [])))
-    if (!recipients.length) return
-    await db.insert(notifications).values(recipients.map((recipientUserId) => ({
+    const everyone = await activeStaff(job.workspaceId, Array.from(new Set(payload.recipientUserIds ?? [])))
+    // Each person's own choices for this kind of notice (in the app, push to the phone, email).
+    const plan = await deliveryPlan(job.workspaceId, everyone, payload.type)
+    const recipients = plan.inApp
+    if (!recipients.length && !(payload.email && plan.email.length)) return
+    if (recipients.length) await db.insert(notifications).values(recipients.map((recipientUserId) => ({
       workspaceId: job.workspaceId,
       recipientUserId,
       type: payload.type,
@@ -48,10 +52,10 @@ export function registerJobHandlers() {
       entityType: payload.entityType ?? null,
       entityId: payload.entityId && UUID.test(payload.entityId) ? payload.entityId : null,
     })))
-    await pushToUsers(recipients, { title: payload.title, type: payload.type, entityType: payload.entityType })
+    await pushToUsers(plan.push, { title: payload.title, type: payload.type, entityType: payload.entityType })
     if (payload.email) {
       const base = (process.env.APP_URL || '').replace(/\/+$/, '')
-      for (const userId of recipients) {
+      for (const userId of plan.email) {
         // Deterministic key: if this handler is retried after a partial failure, no second email is queued.
         await enqueue({
           workspaceId: job.workspaceId, kind: 'email', dedupeKey: `email:${job.dedupeKey}:${userId}`,
@@ -138,20 +142,23 @@ export function registerJobHandlers() {
     const eligible = await db.select({ userId: memberships.userId }).from(memberships)
       .innerJoin(projectAccess, and(eq(projectAccess.userId, memberships.userId), eq(projectAccess.projectId, p.projectId), eq(projectAccess.accessRole, 'client')))
       .where(and(eq(memberships.workspaceId, job.workspaceId), eq(memberships.status, 'active'), eq(memberships.role, 'client'), inArray(memberships.userId, p.recipientUserIds)))
-    const recipients = eligible.map((row: { userId: string }) => row.userId)
+    const everyone = eligible.map((row: { userId: string }) => row.userId)
+    // A client can also choose what they hear about, and how.
+    const plan = await deliveryPlan(job.workspaceId, everyone, p.type ?? 'delivery')
+    const recipients = everyone
     if (!recipients.length) return
-    if (p.inApp) {
-      await db.insert(notifications).values(recipients.map((recipientUserId: string) => ({
+    if (p.inApp && plan.inApp.length) {
+      await db.insert(notifications).values(plan.inApp.map((recipientUserId: string) => ({
         workspaceId: job.workspaceId, recipientUserId, type: p.type ?? 'delivery', title: (p.title ?? 'Update on your project').slice(0, 200), body: (p.body ?? '').slice(0, 500),
         entityType: p.entityType ?? null, entityId: p.entityId && UUID.test(p.entityId) ? p.entityId : null,
       })))
-      await pushToUsers(recipients, { title: p.title ?? 'Update on your project', type: p.type ?? 'delivery', entityType: p.entityType })
+      await pushToUsers(plan.push, { title: p.title ?? 'Update on your project', type: p.type ?? 'delivery', entityType: p.entityType })
     }
     if (p.email) {
       if (!emailConfigured()) throw new BlockedError('Email is not configured on the server (SMTP_HOST and SMTP_FROM)')
       const base = (process.env.APP_URL || '').replace(/\/+$/, '')
       if (!base) throw new BlockedError('APP_URL is not configured, so the portal link cannot be built')
-      for (const userId of recipients) {
+      for (const userId of plan.email) {
         const [user] = await db.select({ email: users.email }).from(users).where(eq(users.id, userId)).limit(1)
         if (!user?.email || !isDeliverableAddress(user.email)) throw new BlockedError('A client contact has no valid email address on file')
         await sendEmail({ to: user.email, subject: p.emailSubject ?? 'An update on your project', text: `${p.emailText ?? ''}\n\nSign in to your project portal to see it: ${base}\nWe never send passwords or files by email.` })
