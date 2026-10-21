@@ -453,3 +453,30 @@ describe('client menu', () => {
     expect(screen.queryByRole('button', { name: 'Invoices and payments' })).toBeNull()
   })
 })
+
+describe('invoicing accepted work', () => {
+  it('raises an invoice for work the client accepted', async () => {
+    const Money = require('../app/(tabs)/money').default
+    const raised = jest.fn(() => ({}))
+    mockApi = fakeApi({
+      'GET /api/home': () => homeFixture(),
+      'GET /api/finance/company/invoices': () => [],
+      'GET /api/finance/company/invoiceable-deliverables': () => ({ deliverables: [{ id: 'd9', title: 'Final drawing set', projectName: 'Frame detailing', currency: 'USD' }] }),
+      'GET /api/finance-overview': () => ({ currencies: [], reserve: null }),
+      'GET /api/payment-feeds/movements': () => ({ movements: [] }),
+      'POST /api/finance/company/invoices/from-deliverable': raised,
+    })
+    await render(<Money />)
+    expect(await screen.findByText('Ready to invoice')).toBeTruthy()
+    await fireEvent.press(screen.getByRole('button', { name: 'Invoice this work' }))
+    expect(screen.getByRole('button', { name: 'Raise invoice' })).toBeDisabled()
+    await fireEvent.changeText(screen.getByLabelText('Invoice number'), 'INV-0042')
+    await fireEvent.changeText(screen.getByLabelText('Amount (USD)'), '4800')
+    await fireEvent.changeText(screen.getByLabelText('Due date'), '2000-01-01')
+    expect(screen.getByRole('button', { name: 'Raise invoice' })).toBeDisabled()
+    await fireEvent.changeText(screen.getByLabelText('Due date'), '2099-01-01')
+    await fireEvent.press(screen.getByRole('button', { name: 'Raise invoice' }))
+    await waitFor(() => expect(raised).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: 'w1', deliverableId: 'd9', invoiceNumber: 'INV-0042', amount: 4800, currency: 'USD', dueDate: '2099-01-01' }), undefined))
+    expect(await screen.findByText(/Invoice INV-0042 raised/)).toBeTruthy()
+  })
+})

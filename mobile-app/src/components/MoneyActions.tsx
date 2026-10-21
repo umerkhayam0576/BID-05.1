@@ -116,3 +116,56 @@ export function InvoicesToCollect({ workspaceId, accounts, onDone }: { workspace
     </>
   )
 }
+
+interface Invoiceable { id: string; title: string; projectName: string; currency: string }
+const plusDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)
+
+/** Work the client has accepted that has not been invoiced yet, each with a short form to raise the invoice. */
+export function InvoiceAcceptedWork({ workspaceId, onDone }: { workspaceId: string; onDone: () => Promise<void> }) {
+  const { api } = useAuth()
+  const list = useLoad(async () => api.get<{ deliverables: Invoiceable[] }>('/api/finance/company/invoiceable-deliverables', { workspaceId }).catch(() => ({ deliverables: [] as Invoiceable[] })), [workspaceId], ['finance', 'projects'])
+  const [openId, setOpenId] = useState<string | null>(null)
+  const [number, setNumber] = useState('')
+  const [amount, setAmount] = useState('')
+  const [issue, setIssue] = useState(today())
+  const [due, setDue] = useState(plusDays(30))
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
+  const rows = list.data?.deliverables ?? []
+  const datesOk = isDate(issue) && isDate(due) && due >= issue
+  const create = async (d: Invoiceable) => {
+    setBusy(true); setError(null); setMessage(null)
+    try {
+      await api.post('/api/finance/company/invoices/from-deliverable', { workspaceId, deliverableId: d.id, invoiceNumber: number.trim(), amount: Number(amount), currency: d.currency, issueDate: issue, dueDate: due })
+      setMessage(`Invoice ${number.trim()} raised for "${d.title}".`); setOpenId(null); setNumber(''); setAmount(''); await list.reload(); await onDone()
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not raise the invoice') } finally { setBusy(false) }
+  }
+  if (list.data && rows.length === 0 && !message) return null
+  return (
+    <>
+      <Heading>Ready to invoice</Heading>
+      <Body muted small>The client has accepted this work and it has not been invoiced yet.</Body>
+      {message ? <Notice kind="ok">{message}</Notice> : null}
+      {error ? <Notice>{error}</Notice> : null}
+      {rows.map((d) => (
+        <Card key={d.id}>
+          <Chip tone="ok">accepted</Chip>
+          <Body>{d.title}</Body>
+          <Body muted small>{d.projectName}</Body>
+          {openId === d.id ? (
+            <View style={{ gap: space.sm }}>
+              <Field label="Invoice number" value={number} onChangeText={setNumber} autoCapitalize="characters" />
+              <Field label={`Amount (${d.currency})`} keyboardType="decimal-pad" value={amount} onChangeText={setAmount} />
+              <Field label="Issue date" value={issue} onChangeText={setIssue} autoCapitalize="none" />
+              <Field label="Due date" value={due} onChangeText={setDue} autoCapitalize="none" />
+              {!datesOk ? <Body muted small>Dates must look like 2026-12-31, and the due date cannot be before the issue date.</Body> : null}
+              <Button title="Raise invoice" busy={busy} disabled={!number.trim() || !isMoney(amount) || Number(amount) <= 0 || !datesOk} onPress={() => void create(d)} />
+              <Button title="Cancel" kind="secondary" onPress={() => setOpenId(null)} />
+            </View>
+          ) : <Button title="Invoice this work" onPress={() => { setOpenId(d.id); setMessage(null); setError(null) }} />}
+        </Card>
+      ))}
+    </>
+  )
+}

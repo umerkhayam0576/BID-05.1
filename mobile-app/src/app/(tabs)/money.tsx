@@ -1,6 +1,6 @@
 import { Text, View } from 'react-native'
 import { MoneySection } from '../../components/HomeSections'
-import { InvoicesToCollect, RecordIncome } from '../../components/MoneyActions'
+import { InvoiceAcceptedWork, InvoicesToCollect, RecordIncome } from '../../components/MoneyActions'
 import type { HomeData } from '../../core/home'
 import { useLoad } from '../../hooks/useLoad'
 import { useAuth } from '../../state/auth'
@@ -44,6 +44,7 @@ export default function MoneyScreen() {
       {id && ws.can('finance.manage') && home.data?.finance ? (
         <>
           <RecordIncome workspaceId={id} accounts={home.data.finance.accounts} onDone={reloadAll} />
+          <InvoiceAcceptedWork workspaceId={id} onDone={reloadAll} />
           <InvoicesToCollect workspaceId={id} accounts={home.data.finance.accounts} onDone={reloadAll} />
         </>
       ) : null}
