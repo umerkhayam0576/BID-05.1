@@ -1,3 +1,4 @@
+import { requireStepUp } from '../mobile/service'
 import { Router } from 'express'
 import type { Request, Response } from 'express'
 import { and, asc, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm'
@@ -264,7 +265,7 @@ approvalRoutes.post('/requests', async (req, res) => {
   } catch (error) { return wrap(res, error, 'Could not submit the request') }
 })
 
-approvalRoutes.post('/requests/:id/decide', async (req, res) => {
+approvalRoutes.post('/requests/:id/decide', requireStepUp, async (req, res) => {
   try {
     const { workspaceId, ctx, actor } = await context(req)
     const updated = await decideRequest({

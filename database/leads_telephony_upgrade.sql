@@ -1210,4 +1210,46 @@ CREATE INDEX IF NOT EXISTS "app_reserve_drawdowns_workspace_idx" ON "app_reserve
 -- A quotation line can name the catalog service it was priced from (2026-10-21).
 ALTER TABLE "app_sales_quote_items" ADD COLUMN IF NOT EXISTS "service_id" uuid;
 
+-- The phone and tablet app: devices and their sessions (2026-10-21).
+CREATE TABLE IF NOT EXISTS "app_mobile_devices" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"user_id" uuid NOT NULL,
+	"install_id" text NOT NULL,
+	"name" text NOT NULL,
+	"platform" text NOT NULL,
+	"os_version" text,
+	"app_version" text,
+	"push_token" text,
+	"push_provider" text,
+	"integrity" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"last_seen_at" timestamp with time zone,
+	"last_ip" text,
+	"revoked_at" timestamp with time zone,
+	"revoked_reason" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_mobile_devices_user_install_unique" UNIQUE("user_id","install_id"),
+	CONSTRAINT "app_mobile_devices_platform_check" CHECK ("platform" IN ('ios', 'android'))
+);
+CREATE TABLE IF NOT EXISTS "app_mobile_sessions" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"user_id" uuid NOT NULL,
+	"device_id" uuid NOT NULL,
+	"access_token_hash" text NOT NULL,
+	"access_expires_at" timestamp with time zone NOT NULL,
+	"refresh_token_hash" text NOT NULL,
+	"refresh_expires_at" timestamp with time zone NOT NULL,
+	"previous_refresh_hash" text,
+	"absolute_expires_at" timestamp with time zone NOT NULL,
+	"step_up_at" timestamp with time zone,
+	"last_used_at" timestamp with time zone,
+	"revoked_at" timestamp with time zone,
+	"revoked_reason" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_mobile_sessions_access_unique" UNIQUE("access_token_hash"),
+	CONSTRAINT "app_mobile_sessions_refresh_unique" UNIQUE("refresh_token_hash"),
+	CONSTRAINT "app_mobile_sessions_device_fk" FOREIGN KEY ("device_id") REFERENCES "app_mobile_devices"("id") ON DELETE cascade
+);
+CREATE INDEX IF NOT EXISTS "app_mobile_sessions_device_idx" ON "app_mobile_sessions" USING btree ("device_id");
+
 COMMIT;

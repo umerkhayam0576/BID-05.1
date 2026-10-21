@@ -20,6 +20,9 @@ const PUBLIC: Array<RegExp> = [
   /^GET \/api\/health(\/ready)?$/,
   /^[A-Z]+ \/api\/telephony-webhooks\/:token$/,
   /^POST \/api\/payment-webhooks\/:token$/,
+  // The phone app's own sign-in: policy, login and refresh prove themselves with the password or a single-use refresh token.
+  /^GET \/api\/mobile\/policy$/,
+  /^POST \/api\/mobile\/auth\/(login|refresh)$/,
 ]
 
 // Signed-in routes that work on the caller's own data and so correctly succeed for any signed-in person.
@@ -27,6 +30,8 @@ const OWN_DATA: Array<RegExp> = [
   /^(GET|PATCH|POST) \/api\/auth\/(me|profile|profile\/photo|change-password)$/,
   /^[A-Z]+ \/api\/personal-finance\//,
   /^[A-Z]+ \/api\/portal\//,
+  // A person's own phone sign-ins and devices.
+  /^[A-Z]+ \/api\/mobile\/(auth\/(logout|step-up)|devices.*)$/,
   /^(GET|POST) \/api\/entities\/$/,
   /^(GET|POST) \/api\/stripe\/(status|checkout)$/,
   // These return only rows whose owner is the caller's own user id; the workspace id in the request is ignored.

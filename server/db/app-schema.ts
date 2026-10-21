@@ -1600,6 +1600,54 @@ export const reserveDrawdowns = pgTable('app_reserve_drawdowns', {
   amountCheck: check('app_reserve_drawdowns_amount_check', sql`${table.amount} > 0`),
 }))
 
+// The phone and tablet app. Each install of the app is a device; each sign-in on a device is a session with its own short-lived access token and a
+// rotating refresh token. Tokens are stored only as hashes. Revoking a device ends its sessions at once.
+export const mobileDevices = pgTable('app_mobile_devices', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  userId: uuid('user_id').notNull(),
+  installId: text('install_id').notNull(),
+  name: text('name').notNull(),
+  platform: text('platform').notNull(),
+  osVersion: text('os_version'),
+  appVersion: text('app_version'),
+  pushToken: text('push_token'),
+  pushProvider: text('push_provider'),
+  // What the app reported about its own device (rooted, jailbroken, debugger). Advisory: the app can be lied to or modified.
+  integrity: jsonb('integrity').default({}).notNull(),
+  lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
+  lastIp: text('last_ip'),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  revokedReason: text('revoked_reason'),
+  ...timestamps,
+}, (table) => ({
+  installUnique: unique('app_mobile_devices_user_install_unique').on(table.userId, table.installId),
+  platformCheck: check('app_mobile_devices_platform_check', sql`${table.platform} IN ('ios', 'android')`),
+}))
+
+export const mobileSessions = pgTable('app_mobile_sessions', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  userId: uuid('user_id').notNull(),
+  deviceId: uuid('device_id').notNull(),
+  accessTokenHash: text('access_token_hash').notNull(),
+  accessExpiresAt: timestamp('access_expires_at', { withTimezone: true }).notNull(),
+  refreshTokenHash: text('refresh_token_hash').notNull(),
+  refreshExpiresAt: timestamp('refresh_expires_at', { withTimezone: true }).notNull(),
+  // The refresh token that was just replaced. Presenting it again means a copy was stolen, so the whole session is ended.
+  previousRefreshHash: text('previous_refresh_hash'),
+  // The sign-in can never be refreshed past this moment: after it the person must enter their password again.
+  absoluteExpiresAt: timestamp('absolute_expires_at', { withTimezone: true }).notNull(),
+  stepUpAt: timestamp('step_up_at', { withTimezone: true }),
+  lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  revokedReason: text('revoked_reason'),
+  createdAt: timestamps.createdAt,
+}, (table) => ({
+  accessUnique: unique('app_mobile_sessions_access_unique').on(table.accessTokenHash),
+  refreshUnique: unique('app_mobile_sessions_refresh_unique').on(table.refreshTokenHash),
+  deviceIndex: index('app_mobile_sessions_device_idx').on(table.deviceId),
+  deviceForeignKey: foreignKey({ name: 'app_mobile_sessions_device_fk', columns: [table.deviceId], foreignColumns: [mobileDevices.id] }).onDelete('cascade'),
+}))
+
 export const telephonyConnections = pgTable('app_telephony_connections', {
   id: uuid('id').defaultRandom().primaryKey(),
   workspaceId: uuid('workspace_id').notNull(),
@@ -2510,6 +2558,8 @@ export const appSchema = {
   deliverableVersions,
   projectMessages,
   projectRfis,
+  mobileDevices,
+  mobileSessions,
   reserveFunds,
   reserveDrawdowns,
   contracts,

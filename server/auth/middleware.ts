@@ -5,6 +5,7 @@ import { db } from '../db'
 import { memberships, userSessions } from '../db/app-schema'
 import { readCookie } from './routes'
 import { hashSessionToken, SESSION_COOKIE_NAME } from './service'
+import { ACCESS_PREFIX, authenticateAccessToken } from '../mobile/service'
 
 // Opt-in only: the legacy x-user-id header lets any caller impersonate any user, so it must be enabled explicitly and never in production.
 const devHeaderAuthEnabled = () => process.env.NODE_ENV !== 'production' && process.env.ALLOW_DEV_HEADER_AUTH === 'true'
@@ -14,6 +15,9 @@ export type AppRole = 'owner' | 'admin' | 'manager' | 'sales' | 'finance' | 'hr'
 export interface AuthContext {
   userId: string
   role?: AppRole
+  /** Set when the request came from the phone app: which sign-in and which device. */
+  mobileSessionId?: string
+  mobileDeviceId?: string
 }
 
 declare global {
@@ -44,6 +48,12 @@ export async function requireAuthentication(req: Request, res: Response, next: N
 
     if (authorization?.startsWith('Bearer ')) {
       const token = authorization.slice(7).trim()
+      if (token.startsWith(ACCESS_PREFIX)) {
+        const mobile = await authenticateAccessToken(token)
+        if (!mobile) return res.status(401).json({ error: 'Authentication required', code: 'token_expired' })
+        req.auth = { userId: mobile.userId, mobileSessionId: mobile.sessionId, mobileDeviceId: mobile.deviceId }
+        return next()
+      }
       const payload = jwt.verify(token, authSecret())
       if (typeof payload === 'string' || !payload.sub) {
         return res.status(401).json({ error: 'Invalid authentication token' })

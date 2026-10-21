@@ -1,3 +1,4 @@
+import { revokeAllForUser } from '../mobile/service'
 import { Request, Router } from 'express'
 import { emailConfigured, sendEmail } from '../jobs/email'
 import { bodyEmail, rateLimit } from '../middleware/rateLimit'
@@ -349,7 +350,8 @@ authRoutes.post('/reset-password', rateLimit({ name: 'reset', windowMs: 3_600_00
       .set({ usedAt: new Date() })
       .where(eq(passwordResetTokens.id, resetRecord.id))
 
-    // Revoke all existing sessions after a password reset.
+    // Revoke all existing sessions after a password reset, on the web and on every phone.
+    await revokeAllForUser(user.id, 'password_reset')
     await db
       .update(userSessions)
       .set({ revokedAt: new Date() })
@@ -554,6 +556,7 @@ authRoutes.post('/change-password', async (req, res) => {
     const passwordHash = await hashPassword(newPassword)
     await db.update(userCredentials).set({ passwordHash, passwordUpdatedAt: new Date(), updatedAt: new Date() }).where(eq(userCredentials.userId, session.userId))
     await db.update(userSessions).set({ revokedAt: new Date() }).where(and(eq(userSessions.userId, session.userId), isNull(userSessions.revokedAt)))
+    await revokeAllForUser(session.userId, 'password_changed')
     const newToken = createSessionToken()
     await db.insert(userSessions).values({ userId: session.userId, tokenHash: hashSessionToken(newToken), expiresAt: sessionExpiry() })
     res.cookie(SESSION_COOKIE_NAME, newToken, sessionCookieOptions())

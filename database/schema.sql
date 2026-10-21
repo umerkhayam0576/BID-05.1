@@ -1367,6 +1367,46 @@ CREATE TABLE "app_message_policies" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
+CREATE TABLE "app_mobile_devices" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"user_id" uuid NOT NULL,
+	"install_id" text NOT NULL,
+	"name" text NOT NULL,
+	"platform" text NOT NULL,
+	"os_version" text,
+	"app_version" text,
+	"push_token" text,
+	"push_provider" text,
+	"integrity" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"last_seen_at" timestamp with time zone,
+	"last_ip" text,
+	"revoked_at" timestamp with time zone,
+	"revoked_reason" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_mobile_devices_user_install_unique" UNIQUE("user_id","install_id"),
+	CONSTRAINT "app_mobile_devices_platform_check" CHECK ("app_mobile_devices"."platform" IN ('ios', 'android'))
+);
+
+CREATE TABLE "app_mobile_sessions" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"user_id" uuid NOT NULL,
+	"device_id" uuid NOT NULL,
+	"access_token_hash" text NOT NULL,
+	"access_expires_at" timestamp with time zone NOT NULL,
+	"refresh_token_hash" text NOT NULL,
+	"refresh_expires_at" timestamp with time zone NOT NULL,
+	"previous_refresh_hash" text,
+	"absolute_expires_at" timestamp with time zone NOT NULL,
+	"step_up_at" timestamp with time zone,
+	"last_used_at" timestamp with time zone,
+	"revoked_at" timestamp with time zone,
+	"revoked_reason" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_mobile_sessions_access_unique" UNIQUE("access_token_hash"),
+	CONSTRAINT "app_mobile_sessions_refresh_unique" UNIQUE("refresh_token_hash")
+);
+
 CREATE TABLE "app_notifications" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"workspace_id" uuid,
@@ -2297,6 +2337,7 @@ ALTER TABLE "app_hr_leave_requests" ADD CONSTRAINT "app_hr_leave_requests_worksp
 ALTER TABLE "app_hr_offboardings" ADD CONSTRAINT "app_hr_offboardings_workspace_employee_fk" FOREIGN KEY ("employee_id","workspace_id") REFERENCES "public"."app_employees"("id","workspace_id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "app_hr_payroll_items" ADD CONSTRAINT "app_hr_payroll_items_workspace_run_fk" FOREIGN KEY ("payroll_run_id","workspace_id") REFERENCES "public"."app_hr_payroll_runs"("id","workspace_id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "app_hr_payroll_items" ADD CONSTRAINT "app_hr_payroll_items_workspace_employee_fk" FOREIGN KEY ("employee_id","workspace_id") REFERENCES "public"."app_employees"("id","workspace_id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "app_mobile_sessions" ADD CONSTRAINT "app_mobile_sessions_device_fk" FOREIGN KEY ("device_id") REFERENCES "public"."app_mobile_devices"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "app_project_deliverables" ADD CONSTRAINT "app_project_deliverables_project_fk" FOREIGN KEY ("project_id") REFERENCES "public"."app_projects"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "app_project_messages" ADD CONSTRAINT "app_project_messages_project_fk" FOREIGN KEY ("project_id") REFERENCES "public"."app_projects"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "app_project_rfis" ADD CONSTRAINT "app_project_rfis_project_fk" FOREIGN KEY ("project_id") REFERENCES "public"."app_projects"("id") ON DELETE cascade ON UPDATE no action;
@@ -2346,6 +2387,7 @@ CREATE INDEX "app_journal_entries_source_idx" ON "app_journal_entries" USING btr
 CREATE INDEX "app_journal_lines_entry_idx" ON "app_journal_lines" USING btree ("entry_id");
 CREATE INDEX "app_journal_lines_account_idx" ON "app_journal_lines" USING btree ("workspace_id","account_id");
 CREATE INDEX "app_manual_journal_proposals_workspace_idx" ON "app_manual_journal_proposals" USING btree ("workspace_id","status");
+CREATE INDEX "app_mobile_sessions_device_idx" ON "app_mobile_sessions" USING btree ("device_id");
 CREATE UNIQUE INDEX "app_payment_connections_token_unique" ON "app_payment_connections" USING btree ("webhook_token_hash") WHERE "app_payment_connections"."webhook_token_hash" is not null;
 CREATE INDEX "app_payment_connections_workspace_idx" ON "app_payment_connections" USING btree ("workspace_id");
 CREATE INDEX "app_payment_movements_workspace_idx" ON "app_payment_movements" USING btree ("workspace_id","match_state","occurred_at");
