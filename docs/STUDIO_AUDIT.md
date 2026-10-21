@@ -60,3 +60,5 @@ It found and fixed two real gaps:
 
 - **Quotations told nobody.** Sending a quotation did not tell the client in the app, and a client accepting or declining did not tell the people who wrote it, approved it or own the lead. Both now do.
 - **Reminders never fired when due.** A reminder was announced when created but nothing happened at its due time. A new scheduled check (`reminders`) now tells each addressed person who has not marked it done, once, when it falls due (in the app, and by email if email is on). It looks back 7 days only.
+
+Follow-up (same day): the reminder email is now checked against a real mail server (the person who set it and the person it was addressed to each get exactly one), and the client portal is checked in a real browser: a quotation sent to the client shows in their portal, they accept it there, and the team is notified. The client's buttons now say "Accept quotation" and "Accept delivery" (both used to say just "Accept", which was ambiguous on a page showing both).

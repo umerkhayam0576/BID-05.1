@@ -1,4 +1,5 @@
 import request from 'supertest'
+import { SMTPServer } from 'smtp-server'
 import { eq } from 'drizzle-orm'
 import { mkdtemp, rm } from 'node:fs/promises'
 import os from 'node:os'
@@ -29,6 +30,14 @@ const put = (who: string, url: string, body: object = {}) => request(app).put(ur
 const patch = (who: string, url: string, body: object = {}) => request(app).patch(url).set(as(who)).send({ workspaceId: co.id, ...body })
 const notes = async (who: string) => ((await get(who, '/api/comms/notifications')).body.notifications ?? []) as Array<{ title: string; body: string; readAt?: string | null; read?: boolean }>
 const titles = async (who: string) => (await notes(who)).map((n) => n.title)
+// A real SMTP server on localhost captures what would be emailed.
+const inbox: Array<{ to: string[]; raw: string }> = []
+let smtp: SMTPServer
+let smtpPort = 0
+const savedEnv: Record<string, string | undefined> = {}
+const emailOn = () => { process.env.SMTP_HOST = '127.0.0.1'; process.env.SMTP_PORT = String(smtpPort); process.env.SMTP_FROM = 'noreply@bidexact.test'; process.env.SMTP_ALLOW_INSECURE = 'true'; process.env.APP_URL = 'https://app.example.test' }
+const emailOff = () => { delete process.env.SMTP_HOST; delete process.env.SMTP_FROM }
+const decoded = (m: { raw: string }) => m.raw.replace(/=\r?\n/g, '').replace(/=([0-9A-F]{2})/g, (_x, hex) => String.fromCharCode(parseInt(hex, 16)))
 const settle = async () => { await queue.drain(new Date(Date.now() + 2000)) }
 
 beforeAll(async () => {
@@ -36,7 +45,18 @@ beforeAll(async () => {
   previousStorageRoot = process.env.FILE_STORAGE_ROOT
   storageRoot = await mkdtemp(path.join(os.tmpdir(), 'bidexact-journey-'))
   process.env.FILE_STORAGE_ROOT = storageRoot
-  delete process.env.SMTP_HOST
+  for (const key of ['SMTP_HOST', 'SMTP_PORT', 'SMTP_FROM', 'SMTP_ALLOW_INSECURE', 'APP_URL']) savedEnv[key] = process.env[key]
+  emailOff()
+  smtp = new SMTPServer({
+    authOptional: true, disabledCommands: ['STARTTLS', 'AUTH'], logger: false,
+    onData(stream, session, callback) {
+      const chunks: Buffer[] = []
+      stream.on('data', (c: Buffer) => chunks.push(c))
+      stream.on('end', () => { inbox.push({ to: session.envelope.rcptTo.map((r) => r.address), raw: Buffer.concat(chunks).toString('utf8') }); callback() })
+    },
+  })
+  await new Promise<void>((resolve) => smtp.listen(0, '127.0.0.1', () => resolve()))
+  smtpPort = (smtp.server.address() as { port: number }).port
   ;({ db } = await import('../db'))
   schema = await import('../db/app-schema')
   queue = await import('../jobs/queue')
@@ -49,6 +69,8 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
+  await new Promise<void>((resolve) => smtp.close(() => resolve()))
+  for (const [key, value] of Object.entries(savedEnv)) { if (value === undefined) delete process.env[key]; else process.env[key] = value }
   if (storageRoot) await rm(storageRoot, { recursive: true, force: true })
   if (previousStorageRoot === undefined) delete process.env.FILE_STORAGE_ROOT
   else process.env.FILE_STORAGE_ROOT = previousStorageRoot
@@ -225,8 +247,16 @@ describe('6. reminders', () => {
     // When it falls due, ann is told once (running the scan again does not repeat it); cat, who is not addressed, is not told.
     const { runScans } = await import('../jobs/scanners')
     const later = new Date(Date.now() + 5 * 60_000)
+    emailOn()
     await runScans(later); await queue.drain(new Date(later.getTime() + 2000))
     await runScans(later); await queue.drain(new Date(later.getTime() + 2000))
+    emailOff()
+    // ...and by email, once each.
+    const annEmail = (await db.select({ email: schema.users.email }).from(schema.users).where(eq(schema.users.id, co.users.ann.id)))[0].email
+    const mails = inbox.filter((m) => decoded(m).includes('Send the revised drawings'))
+    // The person who set it and the person it was addressed to each get exactly one; nobody else does.
+    const ownerEmail = (await db.select({ email: schema.users.email }).from(schema.users).where(eq(schema.users.id, co.users.owner.id)))[0].email
+    expect(mails.map((m) => m.to[0]).sort()).toEqual([annEmail, ownerEmail].sort())
     expect((await titles('ann')).filter((t) => t === 'Reminder due')).toHaveLength(1)
     expect(await titles('cat')).not.toContain('Reminder due')
     expect((await post('cat', `/api/comms/reminders/${reminder!.id}/done`)).status).toBeGreaterThanOrEqual(400)
