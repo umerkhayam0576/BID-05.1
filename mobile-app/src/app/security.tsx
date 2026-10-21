@@ -4,6 +4,7 @@ import { Text } from 'react-native'
 import { useGuarded } from '../components/StepUp'
 import { useLoad } from '../hooks/useLoad'
 import { useAuth } from '../state/auth'
+import { pinningStatus } from '../platform/pinning'
 import { useLock } from '../state/lock'
 import { colors } from '../theme'
 import { Body, Button, Card, Chip, Heading, Loading, Notice, Row, Screen, Title } from '../ui'
@@ -37,6 +38,11 @@ export default function SecurityScreen() {
         <Body muted small>BidExact locks itself after {Math.round(policy.idleLockSeconds / 60 * 10) / 10} minute{policy.idleLockSeconds === 60 ? '' : 's'} out of sight and asks for your fingerprint, face or phone passcode. The screen is hidden in the app switcher, and screenshots and screen recordings are blocked.</Body>
         <Row><Chip tone={lock.deviceCanLock ? 'ok' : 'warn'}>{lock.deviceCanLock ? 'Phone lock is on' : 'No phone lock set'}</Chip></Row>
         <Button title="Lock now" kind="secondary" onPress={lock.lockNow} />
+      </Card>
+      <Card>
+        <Heading>Secure connection</Heading>
+        <Body muted small>{pinningStatus() === 'enabled' ? 'This app only talks to your own company server, and refuses any other certificate, even a convincing fake.' : pinningStatus() === 'not_configured' ? 'The connection is encrypted (https). Extra protection against fake certificates (pinning) has not been set up for this build.' : pinningStatus() === 'unavailable' ? 'Extra protection against fake certificates is not available in this test version of the app.' : 'Extra protection against fake certificates could not start. Update the app.'}</Body>
+        <Row><Chip tone={pinningStatus() === 'enabled' ? 'ok' : 'warn'}>{pinningStatus() === 'enabled' ? 'pinned' : 'encrypted'}</Chip></Row>
       </Card>
       <Heading>Phones signed in to your account</Heading>
       {devices.error ? <Notice>{devices.error}</Notice> : null}

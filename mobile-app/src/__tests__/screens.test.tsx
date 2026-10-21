@@ -1,0 +1,210 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native'
+import { ApiError, StepUpRequired } from '../core/api'
+import { fakeApi, workspace } from '../test/harness'
+
+// Each screen gets its server client, company and sign-in from here, so a test can say exactly what the server "answers".
+let mockApi: ReturnType<typeof fakeApi>
+let mockWorkspace: ReturnType<typeof workspace>
+const mockSignIn = jest.fn()
+const mockMarkUnlocked = jest.fn()
+
+jest.mock('../state/auth', () => ({
+  useAuth: () => ({ api: mockApi.api, user: { id: 'u1', email: 'ann@example.test', displayName: 'Ann Lee' }, policy: { idleLockSeconds: 120, minAppVersion: '1.0.0', stepUpMinutes: 5 }, status: 'signedIn', endedMessage: null, signIn: mockSignIn, signOut: jest.fn() }),
+}))
+jest.mock('../state/workspace', () => ({ useWorkspace: () => mockWorkspace }))
+jest.mock('../state/lock', () => ({ useLock: () => ({ locked: false, covered: false, deviceCanLock: true, unlock: jest.fn(), markUnlocked: mockMarkUnlocked, lockNow: jest.fn() }) }))
+
+beforeEach(() => {
+  jest.clearAllMocks()
+  mockWorkspace = workspace()
+  mockApi = fakeApi({})
+})
+
+describe('sign-in screen', () => {
+  const Login = require('../app/login').default
+  it('sends the typed email and password, then unlocks without asking the phone again', async () => {
+    mockSignIn.mockResolvedValue(undefined)
+    await render(<Login />)
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'ann@example.test')
+    await fireEvent.changeText(screen.getByLabelText('Password'), 'secret-pass')
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }))
+    await waitFor(() => expect(mockSignIn).toHaveBeenCalledWith('ann@example.test', 'secret-pass'))
+    await waitFor(() => expect(mockMarkUnlocked).toHaveBeenCalled())
+  })
+
+  it('does not let you press Sign in with nothing typed, and shows the server\'s reason when it refuses', async () => {
+    mockSignIn.mockRejectedValue(new ApiError(401, 'Invalid email or password'))
+    await render(<Login />)
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeDisabled()
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'a@b.test')
+    await fireEvent.changeText(screen.getByLabelText('Password'), 'x')
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByText('Invalid email or password')).toBeTruthy()
+    expect(mockMarkUnlocked).not.toHaveBeenCalled()
+  })
+})
+
+describe('approvals', () => {
+  const approval = { id: 'a1', title: 'Pay Acme Supplies', requestType: 'payment', amount: '1200', currency: 'USD', justification: 'Monthly order', requesterName: 'Bob', deadlineAt: null }
+  const Work = require('../app/(tabs)/work').default
+
+  it('lists what is waiting and approves it', async () => {
+    let pending = [approval]
+    mockApi = fakeApi({ 'GET /api/approvals/requests': () => ({ requests: pending }), 'POST /api/approvals/requests/a1/decide': () => { pending = []; return { ok: true } } })
+    await render(<Work />)
+    expect(await screen.findByText('Pay Acme Supplies')).toBeTruthy()
+    await fireEvent.press(screen.getByRole('button', { name: 'Approve' }))
+    await waitFor(() => expect(mockApi.calls.find((c) => c.path.endsWith('/decide'))?.body).toMatchObject({ workspaceId: 'w1', decision: 'approve' }))
+    expect(await screen.findByText('Nothing is waiting for your approval.')).toBeTruthy()
+  })
+
+  it('asks for the password when the server insists, confirms it, and then completes the approval', async () => {
+    let pending = [approval]
+    let decided = false
+    const retry = async () => { decided = true; pending = []; return { ok: true } }
+    mockApi = fakeApi({
+      'GET /api/approvals/requests': () => ({ requests: pending }),
+      'POST /api/approvals/requests/a1/decide': () => { throw new StepUpRequired(retry) },
+      'POST /api/mobile/auth/step-up': () => ({ validUntil: 'later' }),
+    })
+    await render(<Work />)
+    await screen.findByText('Pay Acme Supplies')
+    await fireEvent.press(screen.getByRole('button', { name: 'Approve' }))
+    expect(await screen.findByText('Confirm it is you')).toBeTruthy()
+    await fireEvent.changeText(screen.getByLabelText('Password'), 'my-password')
+    await fireEvent.press(screen.getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(decided).toBe(true))
+    expect(mockApi.calls.find((c) => c.path === '/api/mobile/auth/step-up')?.body).toEqual({ password: 'my-password' })
+    expect(await screen.findByText('Nothing is waiting for your approval.')).toBeTruthy()
+  })
+
+  it('needs a reason before rejecting', async () => {
+    mockApi = fakeApi({ 'GET /api/approvals/requests': () => ({ requests: [approval] }), 'POST /api/approvals/requests/a1/decide': () => ({ ok: true }) })
+    await render(<Work />)
+    await screen.findByText('Pay Acme Supplies')
+    await fireEvent.press(screen.getAllByRole('button', { name: 'Reject' })[0])
+    const reject = screen.getAllByRole('button', { name: 'Reject' }).slice(-1)[0]
+    expect(reject).toBeDisabled()
+    await fireEvent.changeText(screen.getByLabelText('Why are you rejecting it?'), 'Over budget')
+    await fireEvent.press(reject)
+    await waitFor(() => expect(mockApi.calls.find((c) => c.path.endsWith('/decide'))?.body).toMatchObject({ decision: 'reject', comment: 'Over budget' }))
+  })
+
+  it('a client sees quotations to decide instead of approvals', async () => {
+    mockWorkspace = workspace({ isClient: true, can: () => false })
+    mockApi = fakeApi({ 'GET /api/sales/client/quotes': () => ({ quotes: [{ id: 'q1', quoteNumber: 'Q-2026-0001', title: 'Frame detailing', status: 'sent', subtotal: '10000', currency: 'USD', validUntil: null }] }), 'POST /api/sales/client/quotes/q1/decision': () => ({ ok: true }) })
+    await render(<Work />)
+    expect(await screen.findByText('Frame detailing')).toBeTruthy()
+    expect(screen.queryByText('Approvals')).toBeNull()
+    await fireEvent.press(screen.getByRole('button', { name: 'Accept quotation' }))
+    await waitFor(() => expect(mockApi.calls.find((c) => c.path.endsWith('/decision'))?.body).toMatchObject({ decision: 'accepted' }))
+  })
+})
+
+describe('RFIs', () => {
+  it('shows what is waiting on you first and sends a response', async () => {
+    const Work = require('../app/(tabs)/work').default
+    const rfis = [
+      { id: 'r1', number: 1, projectName: 'Fit-out', subject: 'Old one', question: 'q1', status: 'answered', dueDate: null, overdue: false, needsMyResponse: false, response: 'done' },
+      { id: 'r2', number: 2, projectName: 'Fit-out', subject: 'Door hardware', question: 'Which set?', status: 'open', dueDate: '2026-12-01', overdue: false, needsMyResponse: true, response: null },
+    ]
+    mockApi = fakeApi({ 'GET /api/approvals/requests': () => ({ requests: [] }), 'GET /api/rfis': () => ({ rfis }), 'POST /api/rfis/r2/respond': () => ({ ok: true }) })
+    await render(<Work />)
+    await fireEvent.press(await screen.findByRole('tab', { name: 'RFIs' }))
+    const headings = await screen.findAllByText(/^RFI \d/)
+    expect(headings[0].props.children.join('')).toContain('Door hardware')
+    await fireEvent.press(screen.getByRole('button', { name: 'Respond' }))
+    await fireEvent.changeText(screen.getByLabelText('Your response'), 'Type B')
+    await fireEvent.press(screen.getByRole('button', { name: 'Send response' }))
+    await waitFor(() => expect(mockApi.calls.find((c) => c.path === '/api/rfis/r2/respond')?.body).toMatchObject({ response: 'Type B' }))
+  })
+})
+
+describe('inbox', () => {
+  it('groups notices by kind, shows unread ones first, and marks one read when opened', async () => {
+    const Inbox = require('../app/(tabs)/inbox').default
+    const now = new Date().toISOString()
+    let list = [
+      { id: 'n1', type: 'approval', title: 'A request is waiting', body: 'Pay Acme', readAt: null, createdAt: now },
+      { id: 'n2', type: 'expense', title: 'Your claim was approved', body: '', readAt: now, createdAt: now },
+    ]
+    mockApi = fakeApi({
+      'GET /api/comms/notifications': () => ({ notifications: list, unreadCount: list.filter((n) => !n.readAt).length }),
+      'POST /api/comms/notifications/n1/read': () => { list = list.map((n) => (n.id === 'n1' ? { ...n, readAt: now } : n)); return { ok: true } },
+    })
+    await render(<Inbox />)
+    expect(await screen.findByText('A request is waiting')).toBeTruthy()
+    expect(screen.getByRole('tab', { name: /Approvals · 1/ })).toBeTruthy()
+    await fireEvent.press(screen.getByRole('tab', { name: /Money/ }))
+    expect(screen.queryByText('A request is waiting')).toBeNull()
+    expect(screen.getByText('Your claim was approved')).toBeTruthy()
+    await fireEvent.press(screen.getByRole('tab', { name: /^All/ }))
+    await fireEvent.press(screen.getByRole('button', { name: 'A request is waiting' }))
+    await waitFor(() => expect(mockApi.calls.some((c) => c.path === '/api/comms/notifications/n1/read')).toBe(true))
+  })
+})
+
+describe('expenses', () => {
+  it('will not send a claim until it makes sense, then sends it', async () => {
+    const Expenses = require('../app/expenses').default
+    mockApi = fakeApi({ 'GET /api/expenses/claims': () => ({ claims: [] }), 'POST /api/expenses/claims': () => ({ claim: { id: 'c1' } }) })
+    await render(<Expenses />)
+    const send = screen.getByRole('button', { name: 'Send claim' })
+    expect(send).toBeDisabled()
+    await fireEvent.changeText(screen.getByLabelText('What was it for?'), 'Taxi to the client site')
+    await fireEvent.changeText(screen.getByLabelText('Amount'), '45.505')
+    expect(screen.getByRole('button', { name: 'Send claim' })).toBeDisabled()
+    await fireEvent.changeText(screen.getByLabelText('Amount'), '45.50')
+    await fireEvent.press(screen.getByRole('button', { name: 'Send claim' }))
+    await waitFor(() => expect(mockApi.calls.find((c) => c.path === '/api/expenses/claims' && c.method === 'POST')?.body).toMatchObject({ category: 'travel', description: 'Taxi to the client site', amount: '45.50', currency: 'USD' }))
+    expect(await screen.findByText('Claim sent for approval.')).toBeTruthy()
+  })
+})
+
+describe('time', () => {
+  it('shows a running timer with pause and stop, and clock-in when the day has not started', async () => {
+    const Time = require('../app/time').default
+    mockApi = fakeApi({
+      'GET /api/workspace/hr/me': () => ({ employee: { name: 'Ann' }, attendance: [], leaveRequests: [], canClock: true }),
+      'GET /api/time/active': () => ({ entry: { id: 't1', projectId: 'p1', projectName: 'Fit-out', status: 'running', approvalStatus: 'open', elapsedSeconds: 3725, startedAt: new Date().toISOString(), note: null } }),
+      'GET /api/time/entries': () => ({ entries: [] }),
+      'GET /api/projects': () => ({ projects: [] }),
+    })
+    await render(<Time />)
+    expect(await screen.findByText('1:02:05')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Clock in' })).toBeTruthy()
+  })
+})
+
+describe('more', () => {
+  const More = require('../app/(tabs)/more').default
+  it('shows staff their tools, and a client only what is theirs', async () => {
+    mockApi = fakeApi({})
+    const { unmount } = await render(<More />)
+    expect(screen.getByRole('button', { name: 'Expenses' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Bank connections' })).toBeTruthy()
+    await unmount()
+    mockWorkspace = workspace({ isClient: true, can: () => false })
+    await render(<More />)
+    expect(screen.queryByRole('button', { name: 'Expenses' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Bank connections' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Security and devices' })).toBeTruthy()
+  })
+})
+
+describe('money', () => {
+  it('shows cash per currency and payment history with how each was approved', async () => {
+    const Money = require('../app/(tabs)/money').default
+    mockApi = fakeApi({
+      'GET /api/finance-overview': () => ({ currencies: [{ currency: 'USD', cash: '25000', clientsOwe: '1200', clientsOweOverdue: '1200', agreedToPay: '0', loansOutstanding: '0', runwayMonths: 6.5 }], reserve: { band: 'critical', balance: '2500', currency: 'USD', coverageMonths: 2.5 } }),
+      'GET /api/payment-feeds/movements': () => ({ movements: [{ id: 'm1', provider: 'stripe', connectionLabel: 'Stripe', direction: 'in', amount: '500', currency: 'USD', status: 'succeeded', counterpartyName: 'Apex', description: null, occurredAt: '2026-10-10T00:00:00Z', matchState: 'unmatched', approval: null, method: 'card' }] }),
+    })
+    await render(<Money />)
+    await screen.findAllByText(/USD/, {}, { timeout: 4000 })
+    expect(screen.getByText('25,000.00 USD')).toBeTruthy()
+    expect(screen.getByText('Below the minimum')).toBeTruthy()
+    expect(await screen.findByText('+500.00 USD', {}, { timeout: 4000 })).toBeTruthy()
+  })
+})

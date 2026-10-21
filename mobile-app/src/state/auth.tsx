@@ -6,6 +6,7 @@ import type { Api } from '../core/api'
 import { compareVersions } from '../core/lock'
 import { Session, SessionEndedError } from '../core/session'
 import { describeDevice } from '../platform/device'
+import { pinningReady } from '../platform/pinning'
 import { forgetPush, registerForPush } from '../platform/push'
 import { secureTokenStore } from '../platform/secureTokenStore'
 
@@ -52,6 +53,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false
     ;(async () => {
+      await pinningReady
       const has = await session.restore()
       if (cancelled) return
       if (!has) { await secureTokenStore.clear(); setStatus('signedOut'); return }
@@ -70,6 +72,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signIn = useCallback(async (email: string, password: string) => {
     setEndedMessage(null)
+    await pinningReady
     const device = await describeDevice()
     const result = await signInRequest(API_URL, { email: email.trim(), password, device })
     if (compareVersions(device.appVersion, result.policy.minAppVersion) < 0) throw new ApiError(426, `Please update the app (version ${result.policy.minAppVersion} or newer is required)`, 'upgrade_required')

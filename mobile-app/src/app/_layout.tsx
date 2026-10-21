@@ -45,6 +45,14 @@ function Shell() {
           <Stack.Screen name="security" />
           <Stack.Screen name="connected-apps" />
           <Stack.Screen name="project/[id]" />
+          <Stack.Screen name="time" />
+          <Stack.Screen name="leave" />
+          <Stack.Screen name="expenses" />
+          <Stack.Screen name="reminders" />
+          <Stack.Screen name="reports" />
+          <Stack.Screen name="bank-links" />
+          <Stack.Screen name="chat/index" />
+          <Stack.Screen name="chat/[id]" />
         </Stack.Protected>
       </Stack>
       {status === 'loading' ? <Loading /> : null}

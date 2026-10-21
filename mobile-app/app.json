@@ -38,7 +38,8 @@
       ],
       "expo-secure-store",
       ["expo-local-authentication", { "faceIDPermission": "BidExact uses Face ID to unlock the app." }],
-      ["expo-notifications", { "defaultChannel": "default", "color": "#4edea3" }]
+      ["expo-notifications", { "defaultChannel": "default", "color": "#4edea3" }],
+      ["expo-image-picker", { "photosPermission": "BidExact lets you choose a receipt photo to attach to an expense claim.", "cameraPermission": "BidExact uses the camera to photograph receipts for expense claims.", "microphonePermission": false }]
     ],
     "experiments": {
       "typedRoutes": false

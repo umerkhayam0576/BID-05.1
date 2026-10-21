@@ -23,6 +23,10 @@ Sent through Expo's push service after the in-app notification is saved (a faile
 - Actions: send email as the person (max 10 recipients, one-line subject, 30 an hour, the audit trail records recipients and subject, never the body) and save any report the person may open to a new Google Sheet (values stored as plain text, so nothing runs as a formula) or a CSV in the OneDrive app folder.
 - Tables: `app_connected_accounts`, `app_oauth_states`.
 
+## Live bank links (`server/bankLinks/`)
+
+`POST /api/bank-links/link-token` (integration rights; a phone sign-in must confirm the password) asks Plaid for a hosted sign-in page; the person finishes at their bank in the phone's secure browser. `POST /api/bank-links/:id/complete` checks how it went, trades the one-time token for lasting access (kept encrypted), creates a payment-history connection and fetches the first transactions. A schedule fetches new ones every few hours; they land in the payment history as evidence (the same as a feed or statement import) and reach the books only when finance matches them. Money out is a positive amount at Plaid and money in is negative; pending items are skipped and the posted version arrives later. A bank that needs a fresh sign-in is marked and finance is told once a day. Disconnecting removes the item at Plaid and deletes the token. Settings: `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_ENV` (sandbox or production), `PLAID_COUNTRY_CODES`. Built to Plaid's documentation and tested against a stand-in; **not yet run against Plaid** (a free sandbox account is enough).
+
 ## Settings
 
 | Setting | Meaning |
@@ -35,4 +39,4 @@ Sent through Expo's push service after the in-app notification is saved (a faile
 
 ## Still to do
 
-Bank connections through an open-banking provider; certificate pinning and device attestation in the app; running and store builds on real devices; live testing of Google/Microsoft sign-in, push and sheets against the real services (held for the pre-deploy testing).
+Device attestation (Apple App Attest, Google Play Integrity); running and store builds on real devices; live testing of Google/Microsoft sign-in, Plaid, push and sheets against the real services, and trying pinning against the real certificate (held for the pre-deploy testing).

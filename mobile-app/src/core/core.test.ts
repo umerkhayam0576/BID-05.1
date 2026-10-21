@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { ApiError, StepUpRequired, createApi, signIn } from './api'
 import { LockController, compareVersions } from './lock'
+import { parsePins } from './pins'
 import { Session, SessionEndedError } from './session'
 import type { StoredSession, TokenStore } from './session'
 
@@ -129,6 +130,24 @@ describe('the server client', () => {
   })
 })
 
+describe('uploading a file', () => {
+  it('sends the bytes as they are, with the file headers, and the sign-in token', async () => {
+    const now = 1_000_000_000_000
+    let seen: { auth?: string; type?: string; name?: string; body?: unknown } = {}
+    const fetchImpl = (async (_url: string, init: RequestInit) => {
+      const h = init.headers as Record<string, string>
+      seen = { auth: h.Authorization, type: h['Content-Type'], name: h['X-File-Name'], body: init.body }
+      return json(201, { receipt: { id: 'r1' } })
+    }) as unknown as typeof fetch
+    const session = new Session({ baseUrl: BASE, store: memoryStore(tokens(now)), fetchImpl, now: () => now })
+    const api = createApi({ baseUrl: BASE, session, fetchImpl })
+    const bytes = new Uint8Array([1, 2, 3])
+    expect(await api.upload('/api/expenses/claims/1/receipts', bytes, { 'Content-Type': 'application/octet-stream', 'X-File-Name': 'receipt.jpg' }, { workspaceId: 'w' })).toEqual({ receipt: { id: 'r1' } })
+    expect(seen).toMatchObject({ auth: 'Bearer bxm_old', type: 'application/octet-stream', name: 'receipt.jpg' })
+    expect(seen.body).toBe(bytes)
+  })
+})
+
 describe('signing in', () => {
   it('returns the tokens and the company\'s rules, and passes on the reason when refused', async () => {
     const ok = await signIn(BASE, { email: 'a@b.test', password: 'x', device: {} }, (async () => json(200, { user: { id: '1', email: 'a@b.test', displayName: 'A' }, accessToken: 'bxm_1', accessExpiresAt: 'x', refreshToken: 'bxr_1', refreshExpiresAt: 'y', policy: { idleLockSeconds: 120, minAppVersion: '1.0.0', stepUpMinutes: 5 } })) as unknown as typeof fetch)
@@ -175,5 +194,14 @@ describe('versions', () => {
     expect(compareVersions('1.2.10', '1.2.9')).toBeGreaterThan(0)
     expect(compareVersions('1.0', '1.0.0')).toBe(0)
     expect(compareVersions('0.9.9', '1.0.0')).toBeLessThan(0)
+  })
+})
+
+describe('certificate pins', () => {
+  it('keeps only well-formed fingerprints', () => {
+    const good = 'CLOmM1/OXvSPjw5UOYbAf9GKOxImEp9hhku9W90fHMk='
+    expect(parsePins(` ${good}, nonsense ,${good} `)).toEqual([good, good])
+    expect(parsePins(undefined)).toEqual([])
+    expect(parsePins('short=')).toEqual([])
   })
 })

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Text, View } from 'react-native'
 import { ApiError } from '../core/api'
+import { pinningViolation } from '../platform/pinning'
 import { useAuth } from '../state/auth'
 import { useLock } from '../state/lock'
 import { colors, space } from '../theme'
@@ -20,7 +21,7 @@ export default function Login() {
       await signIn(email, password)
       lock.markUnlocked() // the password was just typed
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Could not sign in. Please try again.')
+      setError(pinningViolation() ? 'The secure connection to the server could not be verified, so the app stopped. Do not use public Wi-Fi; try again on your mobile data or contact your administrator.' : e instanceof ApiError ? e.message : 'Could not sign in. Please try again.')
     } finally { setBusy(false); setPassword('') }
   }
 

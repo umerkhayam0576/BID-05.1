@@ -21,6 +21,9 @@ export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   query?: Record<string, string | number | undefined>
   body?: Record<string, unknown>
+  /** A file or other raw content (a receipt photo). Sent as it is, with the headers given. */
+  raw?: Blob | Uint8Array
+  headers?: Record<string, string>
 }
 
 /**
@@ -39,8 +42,8 @@ export function createApi(options: ApiOptions) {
     try {
       return await fetchImpl(url.toString(), {
         method: req.method ?? 'GET', signal: controller.signal,
-        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', ...(req.body ? { 'Content-Type': 'application/json' } : {}) },
-        body: req.body ? JSON.stringify(req.body) : undefined,
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', ...(req.body ? { 'Content-Type': 'application/json' } : {}), ...req.headers },
+        body: (req.raw ?? (req.body ? JSON.stringify(req.body) : undefined)) as BodyInit | undefined,
       })
     } catch (error) {
       if ((error as Error).name === 'AbortError') throw new ApiError(0, 'The server took too long to answer. Check your connection and try again.', 'timeout')
@@ -66,6 +69,7 @@ export function createApi(options: ApiOptions) {
     get: <T>(path: string, query?: RequestOptions['query']) => request<T>(path, { query }),
     post: <T>(path: string, body: Record<string, unknown> = {}) => request<T>(path, { method: 'POST', body }),
     put: <T>(path: string, body: Record<string, unknown> = {}) => request<T>(path, { method: 'PUT', body }),
+    upload: <T>(path: string, raw: Blob | Uint8Array, headers: Record<string, string>, query?: RequestOptions['query']) => request<T>(path, { method: 'POST', raw, headers, query }),
   }
 }
 
