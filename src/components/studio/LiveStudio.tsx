@@ -6,6 +6,7 @@ import { LiveNotifications } from '../employee/live/LiveNotifications'
 import { comms } from '../employee/live/liveApi'
 import { WordingPanel, useTerms } from './terminology'
 import { FinanceOverviewPanel, ReservePanel } from './FinancePanels'
+import { ReportsPanel } from './ReportsPanel'
 import type { Terms } from './terminology'
 import { RfisPanel, rfiApi } from '../projects/RfisPanel'
 import { ContractsPanel, contractApi } from '../projects/ContractsPanel'
@@ -31,7 +32,7 @@ interface ProjectRow {
 }
 interface Deadline { projectId: string; state: string; text?: string }
 
-type StudioTab = 'overview' | 'inbox' | 'projects' | 'rfis' | 'contracts' | 'sales' | 'expenses' | 'loans' | 'money' | 'ledger' | 'people' | 'payroll' | 'partners' | 'approvals' | 'services' | 'wording' | 'cash' | 'reserve'
+type StudioTab = 'overview' | 'inbox' | 'projects' | 'rfis' | 'contracts' | 'sales' | 'expenses' | 'loans' | 'money' | 'ledger' | 'people' | 'payroll' | 'partners' | 'approvals' | 'services' | 'wording' | 'cash' | 'reserve' | 'reports'
 // `any`: the person needs at least one of these permissions to see the area (none listed means everyone in the company).
 const MENU: Array<{ id: StudioTab; label: string; group: string; any?: string[] }> = [
   { id: 'overview', label: 'Needs attention', group: 'Today' },
@@ -50,6 +51,7 @@ const MENU: Array<{ id: StudioTab; label: string; group: string; any?: string[] 
   { id: 'partners', label: 'Partners', group: 'Money', any: ['people.manage'] },
   { id: 'people', label: 'People & time', group: 'Team', any: ['hr.employees.view', 'hr.employees.manage'] },
   { id: 'payroll', label: 'Payroll', group: 'Team', any: ['hr.payroll.view'] },
+  { id: 'reports', label: 'Reports', group: 'Control', any: ['reports.view', 'finance.view', 'finance.manage', 'projects.manage'] },
   { id: 'wording', label: 'Wording', group: 'Control', any: ['projects.override'] },
   { id: 'approvals', label: 'Approvals & audit', group: 'Control', any: ['approvals.request', 'governance.manage', 'finance.manage'] },
 ]
@@ -184,6 +186,7 @@ export function LiveStudio({ workspaceId, companyName, industryLabel, onExit }: 
     people: <div className="space-y-8"><WorkspaceEmployeeDirectory workspaceId={workspaceId} />{(access.data ?? []).some((p) => p === 'hr.attendance.view' || p === 'hr.leave.view') && <WorkspaceHrTimeManagement workspaceId={workspaceId} />}</div>,
     payroll: <WorkspacePayrollDrafts workspaceId={workspaceId} />,
     approvals: <ApprovalsPanel workspaceId={workspaceId} />,
+    reports: <ReportsPanel workspaceId={workspaceId} companyName={companyName} />,
     wording: <WordingPanel workspaceId={workspaceId} onSaved={() => void words.reload()} />,
   }
   const groups = Array.from(new Set(menu.map((m) => m.group)))
