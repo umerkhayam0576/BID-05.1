@@ -12,7 +12,8 @@
       "bundleIdentifier": "com.bidexact.app",
       "supportsTablet": true,
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSFaceIDUsageDescription": "BidExact uses Face ID to unlock the app."
       }
     },
     "android": {
@@ -24,7 +25,12 @@
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION"
+      ]
     },
     "plugins": [
       "expo-router",
@@ -37,12 +43,36 @@
         }
       ],
       "expo-secure-store",
-      ["expo-local-authentication", { "faceIDPermission": "BidExact uses Face ID to unlock the app." }],
-      ["expo-notifications", { "defaultChannel": "default", "color": "#4edea3" }],
-      ["expo-image-picker", { "photosPermission": "BidExact lets you choose a receipt photo to attach to an expense claim.", "cameraPermission": "BidExact uses the camera to photograph receipts for expense claims.", "microphonePermission": false }]
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "BidExact uses Face ID to unlock the app."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "default",
+          "color": "#4edea3"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "BidExact lets you choose a receipt photo to attach to an expense claim.",
+          "cameraPermission": "BidExact uses the camera to photograph receipts for expense claims.",
+          "microphonePermission": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": false
+    },
+    "description": "Projects, approvals, time, expenses and money for your BidExact company.",
+    "extra": {
+      "eas": {
+        "projectId": ""
+      }
     }
   }
 }

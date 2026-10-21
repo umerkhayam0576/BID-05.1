@@ -3,11 +3,13 @@ import { useState } from 'react'
 import { TextInput, View } from 'react-native'
 import { useLoad } from '../../hooks/useLoad'
 import { useAuth } from '../../state/auth'
+import { ProjectManage, UploadVersion } from '../../components/ProjectManage'
 import { useWorkspace } from '../../state/workspace'
 import { colors, radius, space } from '../../theme'
 import { Body, Button, Card, Chip, Empty, Heading, Loading, Notice, Row, Screen, Title } from '../../ui'
 
 interface Detail {
+  canManage?: boolean
   project: { id: string; name: string; status: string; dueDate: string | null; projectNumber?: string | null }
   tasks?: Array<{ id: string; title: string; status: string; dueDate: string | null; assigneeName?: string | null }>
   deliverables?: Array<{ id: string; title: string; status: string; dueDate: string | null }>
@@ -53,6 +55,7 @@ export default function ProjectScreen() {
         <>
           <Title sub={`${d.project.projectNumber ?? ''}${d.project.dueDate ? ` · due ${d.project.dueDate}` : ''}`}>{d.project.name}</Title>
           <Row><Chip tone="info">{d.project.status.replace(/_/g, ' ')}</Chip></Row>
+          {d.canManage && !workspace.isClient && ws ? <ProjectManage key={`${d.project.id}|${d.project.name}|${d.project.dueDate}|${d.project.status}`} workspaceId={ws} project={d.project} onChanged={data.reload} /> : null}
           <Heading>Deliverables</Heading>
           {(d.deliverables ?? []).length === 0 ? <Empty>No deliverables yet.</Empty> : (d.deliverables ?? []).map((x) => (
             <Card key={x.id}>
@@ -64,7 +67,9 @@ export default function ProjectScreen() {
                   <Button title="Send" onPress={() => void act(x.id, noting.action, note)} busy={busy === `${x.id}${noting.action}`} disabled={!note.trim()} />
                   <Button title="Cancel" kind="secondary" onPress={() => { setNoting(null); setNote('') }} />
                 </View>
-              ) : buttons(x).map(([action, label, kind]) => (
+              ) : null}
+              {noting?.id !== x.id && !workspace.isClient && ws && ['draft', 'revision_requested'].includes(x.status) ? <UploadVersion workspaceId={ws} deliverableId={x.id} onDone={data.reload} /> : null}
+              {noting?.id === x.id ? null : buttons(x).map(([action, label, kind]) => (
                 <Button key={action} title={label} kind={kind} busy={busy === `${x.id}${action}`} onPress={() => (action === 'return' || action === 'request_revision' ? setNoting({ id: x.id, action }) : void act(x.id, action))} />
               ))}
             </Card>

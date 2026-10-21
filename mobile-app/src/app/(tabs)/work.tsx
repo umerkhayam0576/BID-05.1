@@ -194,8 +194,10 @@ function Projects() {
   const id = useWorkspace().current?.id
   const list = useLoad(async () => (id ? api.get<{ projects: Project[] }>('/api/projects', { workspaceId: id }) : null), [id], ['projects'])
   const items = list.data?.projects ?? []
+  const ws = useWorkspace()
   return (
     <>
+      {ws.can('projects.manage') && !ws.isClient ? <Button title="New project" onPress={() => router.push('/project-new' as never)} /> : null}
       {list.error ? <Notice>{list.error}</Notice> : null}
       {list.loading && !list.data ? <Loading /> : null}
       {!list.loading && items.length === 0 ? <Empty>No projects yet.</Empty> : null}

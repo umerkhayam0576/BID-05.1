@@ -48,6 +48,7 @@ function Shell() {
           <Stack.Screen name="notification-settings" />
           <Stack.Screen name="connected-apps" />
           <Stack.Screen name="project/[id]" />
+          <Stack.Screen name="project-new" />
           <Stack.Screen name="time" />
           <Stack.Screen name="leave" />
           <Stack.Screen name="expenses" />

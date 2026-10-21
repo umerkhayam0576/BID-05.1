@@ -237,3 +237,48 @@ describe('notification settings', () => {
     expect(screen.getByLabelText('Money & finance: By email').props.value).toBe(false)
   })
 })
+
+describe('project management', () => {
+  it('creates a project only when it makes sense, and opens it', async () => {
+    const NewProject = require('../app/project-new').default
+    const { router } = require('expo-router')
+    router.replace = jest.fn()
+    const create = jest.fn(() => ({ id: 'p9' }))
+    mockWorkspace = workspace({ can: () => true })
+    mockApi = fakeApi({ 'GET /api/projects/clients': () => ({ clients: [{ id: 'c1', name: 'Apex', company: null }] }), 'POST /api/projects': create })
+    await render(<NewProject />)
+    expect(screen.getByRole('button', { name: 'Create project' })).toBeDisabled()
+    await fireEvent.changeText(screen.getByLabelText('Project name'), 'Frame detailing')
+    await fireEvent.changeText(screen.getByLabelText('Due date (optional)'), 'soon')
+    expect(screen.getByRole('button', { name: 'Create project' })).toBeDisabled()
+    await fireEvent.changeText(screen.getByLabelText('Due date (optional)'), '2027-02-15')
+    await fireEvent.press(await screen.findByLabelText('Client Apex'))
+    await fireEvent.press(screen.getByRole('button', { name: 'Create project' }))
+    await waitFor(() => expect(create).toHaveBeenCalledWith({ workspaceId: 'w1', name: 'Frame detailing', clientId: 'c1', dueDate: '2027-02-15' }, undefined))
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith({ pathname: '/project/[id]', params: { id: 'p9' } }))
+  })
+  it('refuses people without permission', async () => {
+    const NewProject = require('../app/project-new').default
+    mockWorkspace = workspace({ can: () => false })
+    mockApi = fakeApi({})
+    await render(<NewProject />)
+    expect(screen.getByText('You do not have permission to create projects.')).toBeTruthy()
+  })
+  it('lets a manager add a task and a deliverable, and upload a file to a draft', async () => {
+    const Project = require('../app/project/[id]').default
+    require('expo-router').useLocalSearchParams.mockReturnValue({ id: 'p1' })
+    const addTask = jest.fn(() => ({}))
+    const picker = require('expo-document-picker')
+    picker.getDocumentAsync.mockResolvedValueOnce({ canceled: true })
+    mockApi = fakeApi({
+      'GET /api/projects/p1': () => ({ canManage: true, project: { id: 'p1', name: 'Frame', status: 'planning', dueDate: null }, tasks: [], deliverables: [{ id: 'd1', title: 'Drawings', status: 'draft', dueDate: null }] }),
+      'POST /api/projects/p1/tasks': addTask,
+    })
+    await render(<Project />)
+    await fireEvent.changeText(await screen.findByLabelText('Task title'), 'Survey site')
+    await fireEvent.press(screen.getByRole('button', { name: 'Add task' }))
+    await waitFor(() => expect(addTask).toHaveBeenCalledWith({ workspaceId: 'w1', title: 'Survey site' }, undefined))
+    expect(screen.getByRole('button', { name: 'Upload a file' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Add deliverable' })).toBeDisabled()
+  })
+})

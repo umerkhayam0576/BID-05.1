@@ -13,16 +13,17 @@ READ THIS FIRST for any new prompt. Do not scan the whole codebase; open only th
 - Server for phone ~95% (left: real-service testing)
 - Phone app ~85% (notification settings + live refresh DONE; left: run on simulator/phone, screens: create/edit projects, upload deliverables, sales/calls, HR/payroll admin)
 - Real-service testing 0% (Stripe, Airwallex, Mercury/Wise, Plaid, Google, Microsoft, push, backup/restore, upgrade script, cert pinning) — deferred to the end by the user
-- Store release ~10% (needs user's Apple/Google accounts, icons, privacy policy, listings)
+- Store release ~35%: build config (eas.json), release guide, listing text, privacy policy draft written. Still needs user's Apple/Google/Expo accounts, real icons/screenshots, legal review, live server URL + cert pins, `eas init` project id
 
 ## Next steps (in order)
 1. [DONE] Notification work.
 2. [BLOCKED, partly done] Run phone app on a simulator/device. Done: `expo export --platform android` bundles cleanly (3.2 MB); Android SDK at %LOCALAPPDATA%\Android\Sdk with AVD Pixel_6 boots (emulator.exe -avd Pixel_6). Blocked: `expo start --android` cannot download Expo Go (TLS error ERR_SSL_DECRYPTION_FAILED_OR_BAD_RECORD_MAC under Node v26.8.1); a dev build needs JDK 17 (installed: JDK 25) and Gradle; and sign-in needs the server + a database + a test user reachable at http://10.0.2.2:3000. Options: install Node 22 LTS + JDK 17 then `npx expo run:android`; or sideload Expo Go APK manually with adb; or test on a real phone.
-3. Missing phone screens.
+3. Missing phone screens. DONE: create/edit projects, deliverable upload. LEFT: sales & calls, HR/payroll admin.
 4. Pre-deploy testing with real accounts (user asked for last).
 5. Store submission (needs user's accounts).
 
 ## Update log (newest first)
+- 2026-10-21 — Phone: project management (screen `app/project-new.tsx`, `components/ProjectManage.tsx`: edit name/due/status, add task, add deliverable, `UploadVersion` file upload via expo-document-picker; New project button on Work > Projects; `core/validate.ts` form checks). Store scaffolding: `mobile-app/eas.json` (development/preview/production + submit; placeholders to fill), app.json (description, blocked permissions, extra.eas.projectId empty), `docs/STORE_RELEASE.md` (step-by-step), `docs/store/STORE_LISTING.md` (text, privacy answers), `docs/store/PRIVACY_POLICY.md` (draft). Tests: phone vitest + 17 jest pass, tsc clean. User said: do NOT test on emulator/phone yet; build first.
 - 2026-10-21 — Step 2 attempt: bundle check passes, emulator boots, Expo Go download fails (see Next steps #2). Nothing in app code changed.
 - 2026-10-21 c67949a — Notification work finished and committed. Browser test fix: the live-update RFI test left a 2nd open RFI, so "Nothing is waiting on you" failed; now answered via API before the RFI screen check (scripts/browserSmoke.ts). Phone: `core/pulse.ts` (changedAreas + listeners), `state/live.tsx` (15s poll while signed in/unlocked/foreground), `useLoad` refreshOn, screens wired to areas, `app/notification-settings.tsx` (+ link in More), tests (phone 21 vitest + 14 jest pass; browser 240/240 pass; tsc clean). Note: one browser run hit a flaky "Node is either not clickable" harness error; rerun was clean.
 - 2026-10-21 — Created this cache file; user rule: read this file instead of the whole app, and log every update here.

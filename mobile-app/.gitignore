@@ -41,3 +41,9 @@ example
 # generated native folders
 /ios
 /android
+
+# store credentials
+play-service-account.json
+*.keystore
+*.p8
+*.p12

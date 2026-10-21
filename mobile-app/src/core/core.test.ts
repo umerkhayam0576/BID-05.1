@@ -4,6 +4,7 @@ import { LockController, compareVersions } from './lock'
 import { parsePins } from './pins'
 import { announceAreas, changedAreas, onAreasChanged } from './pulse'
 import type { Pulse } from './pulse'
+import { isDate, projectProblem, safeUploadName } from './validate'
 import { Session, SessionEndedError } from './session'
 import type { StoredSession, TokenStore } from './session'
 
@@ -229,5 +230,26 @@ describe('live updates', () => {
     announceAreas(['finance']); announceAreas([])
     stop(); announceAreas(['projects'])
     expect(heard).toEqual([['finance']])
+  })
+})
+
+describe('form checks', () => {
+  it('accepts real dates only', () => {
+    expect(isDate('2026-12-31')).toBe(true)
+    expect(isDate('2026-02-30')).toBe(false)
+    expect(isDate('31/12/2026')).toBe(false)
+  })
+  it('explains why a project cannot be sent yet', () => {
+    expect(projectProblem({ name: ' ' })).toMatch(/name/)
+    expect(projectProblem({ name: 'A', dueDate: 'soon' })).toMatch(/due date/)
+    expect(projectProblem({ name: 'A', startDate: '2026-05-01', dueDate: '2026-04-01' })).toMatch(/before the start/)
+    expect(projectProblem({ name: 'A', budget: '12,5' })).toMatch(/budget/)
+    expect(projectProblem({ name: 'A', startDate: '2026-05-01', dueDate: '2026-06-01', budget: '5000.50' })).toBeNull()
+  })
+  it('makes upload names safe', () => {
+    expect(safeUploadName('C:\\folder\\..\\plan v2.pdf')).toBe('plan v2.pdf')
+    expect(safeUploadName('../../etc/pass wd')).toBe('pass wd')
+    expect(safeUploadName('???')).toBe('_')
+    expect(safeUploadName('', 'file')).toBe('file')
   })
 })
