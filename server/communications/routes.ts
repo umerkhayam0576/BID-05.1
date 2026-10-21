@@ -8,6 +8,7 @@ import {
   chatMembers, chatMessages, chats, employees, memberships, messagePolicies, notifications,
   reminderTargets, reminders, securityAlerts, users, workspaces,
 } from '../db/app-schema'
+import { pushToUsers } from '../mobile/push'
 import { DEFAULT_RULES, POLICY_RULES, ruleLabels, scanWithRules, severityOf, type RuleId, type RuleToggles } from '../../src/shared/messagePolicy'
 
 /**
@@ -91,6 +92,7 @@ export async function notifyUsers(workspaceId: string, userIds: string[], notifi
     entityType: notification.entityType ?? null,
     entityId: notification.entityId && UUID.test(notification.entityId) ? notification.entityId : null,
   })))
+  await pushToUsers(unique, { title: notification.title, type: notification.type, entityType: notification.entityType })
 }
 
 /* ------------------------------------------------------------------ summary */

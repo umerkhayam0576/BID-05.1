@@ -5,6 +5,7 @@ import { BlockedError, enqueue, registerHandler } from './queue'
 import { emailConfigured, isDeliverableAddress, sendEmail } from './email'
 import { decryptSecret } from '../telephony/crypto'
 import { runExecution } from '../approvals/engine'
+import { pushToUsers } from '../mobile/push'
 
 /**
  * Job handlers.
@@ -47,6 +48,7 @@ export function registerJobHandlers() {
       entityType: payload.entityType ?? null,
       entityId: payload.entityId && UUID.test(payload.entityId) ? payload.entityId : null,
     })))
+    await pushToUsers(recipients, { title: payload.title, type: payload.type, entityType: payload.entityType })
     if (payload.email) {
       const base = (process.env.APP_URL || '').replace(/\/+$/, '')
       for (const userId of recipients) {
@@ -143,6 +145,7 @@ export function registerJobHandlers() {
         workspaceId: job.workspaceId, recipientUserId, type: p.type ?? 'delivery', title: (p.title ?? 'Update on your project').slice(0, 200), body: (p.body ?? '').slice(0, 500),
         entityType: p.entityType ?? null, entityId: p.entityId && UUID.test(p.entityId) ? p.entityId : null,
       })))
+      await pushToUsers(recipients, { title: p.title ?? 'Update on your project', type: p.type ?? 'delivery', entityType: p.entityType })
     }
     if (p.email) {
       if (!emailConfigured()) throw new BlockedError('Email is not configured on the server (SMTP_HOST and SMTP_FROM)')

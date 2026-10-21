@@ -1,6 +1,9 @@
+import { createServer } from 'node:http'
+import type { Server } from 'node:http'
+import express from 'express'
 import request from 'supertest'
 import { eq } from 'drizzle-orm'
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { assertTestDatabase, bearer, createTenant, type TestTenant } from '../testing/fixtures'
 import { resetRateLimits } from '../middleware/rateLimit'
 
@@ -218,5 +221,88 @@ describe('devices', () => {
   it('writes device events to the company\'s audit trail', async () => {
     const logs = ((await request(app).get(`/api/workspace/audit-logs?workspaceId=${co.id}&limit=300`).set(bearer(co.users.ana))).body.logs as Array<{ action: string }>).map((l) => l.action)
     expect(logs).toEqual(expect.arrayContaining(['mobile.signed_in', 'mobile.device_removed', 'mobile.signed_out_everywhere']))
+  })
+})
+
+describe('push notifications', () => {
+  let expo: Server
+  const received: Array<Array<{ to: string; title: string; body: string; data: Record<string, unknown> }>> = []
+  let failToken = ''
+  const savedUrl = process.env.EXPO_PUSH_URL
+
+  beforeAll(async () => {
+    const fake = express()
+    fake.use(express.json())
+    fake.post('/push', (req, res) => {
+      received.push(req.body)
+      res.json({ data: (req.body as Array<{ to: string }>).map((m) => (m.to === failToken ? { status: 'error', details: { error: 'DeviceNotRegistered' } } : { status: 'ok', id: 'x' })) })
+    })
+    expo = createServer(fake)
+    await new Promise<void>((resolve) => expo.listen(0, '127.0.0.1', () => resolve()))
+    process.env.EXPO_PUSH_URL = `http://127.0.0.1:${(expo.address() as { port: number }).port}/push`
+  })
+  afterAll(async () => {
+    await new Promise<void>((resolve) => expo.close(() => resolve()))
+    if (savedUrl === undefined) delete process.env.EXPO_PUSH_URL; else process.env.EXPO_PUSH_URL = savedUrl
+  })
+
+  const notify = async (userId: string, title: string) => (await import('../communications/routes')).notifyUsers(co.id, [userId], { type: 'job', title, body: 'secret detail' })
+
+  it('tells the phone there is something new, without putting business detail on a locked screen', async () => {
+    const t = (await login(emailB, { device: device(60) })).body
+    await request(app).put('/api/mobile/devices/current/push-token').set(withToken(t.accessToken)).send({ token: 'ExponentPushToken[ben-1]', provider: 'expo' })
+    received.length = 0
+    await notify(co.users.ben.id, 'A client accepted a quotation')
+    const sent = received.flat()
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({ to: 'ExponentPushToken[ben-1]', title: 'BidExact', body: 'You have a new notification' })
+    expect(JSON.stringify(sent[0])).not.toMatch(/quotation|secret detail/i)
+  })
+
+  it('can be set to show the headline on the lock screen', async () => {
+    process.env.MOBILE_PUSH_SHOW_DETAILS = 'true'
+    received.length = 0
+    await notify(co.users.ben.id, 'Your time was approved')
+    delete process.env.MOBILE_PUSH_SHOW_DETAILS
+    expect(received.flat()[0].body).toBe('Your time was approved')
+  })
+
+  it('goes only to the people the notice is for, and not to a removed device', async () => {
+    received.length = 0
+    await notify(co.users.ana.id, 'Only for ana')
+    expect(received.flat().filter((m) => m.to === 'ExponentPushToken[ben-1]')).toHaveLength(0)
+    const ben = (await login(emailB, { device: device(60) })).body
+    const devices = (await request(app).get('/api/mobile/devices').set(withToken(ben.accessToken))).body.devices as Array<{ id: string; name: string }>
+    await request(app).post('/api/mobile/auth/step-up').set(withToken(ben.accessToken)).send({ password: PASSWORD })
+    const other = (await login(emailB, { device: device(61) })).body
+    await request(app).post('/api/mobile/auth/step-up').set(withToken(other.accessToken)).send({ password: PASSWORD })
+    await request(app).put('/api/mobile/devices/current/push-token').set(withToken(other.accessToken)).send({ token: 'ExponentPushToken[ben-2]', provider: 'expo' })
+    const otherId = ((await request(app).get('/api/mobile/devices').set(withToken(ben.accessToken))).body.devices as Array<{ id: string; name: string }>).find((d) => d.name === 'Test phone 61')!.id
+    expect((await request(app).post(`/api/mobile/devices/${otherId}/revoke`).set(withToken(ben.accessToken))).status).toBe(200)
+    received.length = 0
+    await notify(co.users.ben.id, 'After removal')
+    expect(received.flat().map((m) => m.to)).not.toContain('ExponentPushToken[ben-2]')
+    expect(devices.length).toBeGreaterThan(0)
+  })
+
+  it('forgets a phone that no longer has the app', async () => {
+    const t = (await login(emailA, { device: device(70) })).body
+    await request(app).put('/api/mobile/devices/current/push-token').set(withToken(t.accessToken)).send({ token: 'ExponentPushToken[gone]', provider: 'expo' })
+    failToken = 'ExponentPushToken[gone]'
+    await notify(co.users.ana.id, 'Anything')
+    failToken = ''
+    const listed = (await request(app).get('/api/mobile/devices').set(withToken(t.accessToken))).body.devices as Array<{ name: string; hasPush: boolean }>
+    expect(listed.find((d) => d.name === 'Test phone 70')?.hasPush).toBe(false)
+  })
+
+  it('never stops the in-app notification if the push service is down', async () => {
+    const t = (await login(emailA, { device: device(71) })).body
+    await request(app).put('/api/mobile/devices/current/push-token').set(withToken(t.accessToken)).send({ token: 'ExponentPushToken[ok]', provider: 'expo' })
+    const previous = process.env.EXPO_PUSH_URL
+    process.env.EXPO_PUSH_URL = 'http://127.0.0.1:1/unreachable'
+    await notify(co.users.ana.id, 'Saved even when push fails')
+    process.env.EXPO_PUSH_URL = previous
+    const notes = (await request(app).get(`/api/comms/notifications?workspaceId=${co.id}`).set(withToken(t.accessToken))).body.notifications as Array<{ title: string }>
+    expect(notes.map((n) => n.title)).toContain('Saved even when push fails')
   })
 })
