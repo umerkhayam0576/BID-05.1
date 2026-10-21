@@ -128,7 +128,7 @@ entityDashboardRoutes.get('/:workspaceId/dashboard', async (req, res) => {
         id: company.id, name: company.name, legalStructure: company.legalStructure, industryType: company.industryType, industryLabel: company.industryLabel, country: company.country,
         currency: company.currency, status: company.status, createdAt: company.createdAt, taxId: isOwner || canFinance ? company.taxId : null,
       },
-      you: { role: ctx.membershipRole, ownershipPercent: mine ? String(mine.ownershipPercent) : '0', profitSharePercent: mine ? String(mine.profitSharePercent) : '0', entityRole: mine?.role ?? null },
+      you: { userId: ctx.userId, role: ctx.membershipRole, ownershipPercent: mine ? String(mine.ownershipPercent) : '0', profitSharePercent: mine ? String(mine.profitSharePercent) : '0', entityRole: mine?.role ?? null },
       can: { seeMoney: canFinance, seeOwners: isOwner, govern: canGovern, editDetails: isOwner },
       valuation: latest ? { amount: latest.amount, currency: latest.currency, asOf: latest.asOf, method: latest.method, note: latest.note, yourEquityValue: money(Math.round(cents(latest.amount) * myPercent / 100)) } : null,
       owners: isOwner
