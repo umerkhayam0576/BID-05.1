@@ -51,3 +51,12 @@ Direction agreed in conversation: make the Studio generic (wording configurable 
 - **Wording per company (new):** Studio > Wording lets a person who can configure projects choose the company's own words for project, deliverable, client, RFI and contract (starting points: Standard, Consulting, Software, Agency, then any word can be changed). The menu and the overview use them. Stored per company (`app_project_settings.terminology`), audited, reset with one click.
 - **Where the sample Studio's other screens live now:** ownership and cap table are in Partners; commission settings are in Clients & sales (Commissions); workflow automation is in Budgets & ledger (Automations); the client portal is what the client sees when they sign in. Their sample versions remain only in the demo company.
 
+
+## End-to-end journey check (2026-10-21)
+
+`server/testing/journey.int.test.ts` runs one customer journey through the real API: quotation, client acceptance, project, smart and manual assignment, messages and chat, notifications, RFIs, a deliverable reviewed and delivered and accepted, reminders, invoice and payment, an expense claim, and a loan to a team member (with the borrower's personal liability). After each step it checks who was told and that people who should not see it cannot.
+
+It found and fixed two real gaps:
+
+- **Quotations told nobody.** Sending a quotation did not tell the client in the app, and a client accepting or declining did not tell the people who wrote it, approved it or own the lead. Both now do.
+- **Reminders never fired when due.** A reminder was announced when created but nothing happened at its due time. A new scheduled check (`reminders`) now tells each addressed person who has not marked it done, once, when it falls due (in the app, and by email if email is on). It looks back 7 days only.

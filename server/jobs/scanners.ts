@@ -10,7 +10,7 @@ import { processDeadlines } from '../approvals/engine'
 import { applyDueOwnershipChanges } from '../approvals/ownership'
 import { runDueMandates } from '../charity/service'
 import { expireSupportGrants } from '../support/service'
-import { companyLoanInstallments, companyLoans } from '../db/app-schema'
+import { companyLoanInstallments, companyLoans, reminders, reminderTargets } from '../db/app-schema'
 import type { NotifyPayload } from './handlers'
 import { resolver } from '../security/automations'
 import { scanLedgerDrift, scanProbing, scanRepeatedDenials } from '../security/watch'
@@ -74,6 +74,24 @@ export async function scanFollowUps(now: Date): Promise<number> {
         body: `${lead.companyName}: the follow-up has been overdue for more than a day and still has not happened.`, entityType: 'sales_lead', entityId: lead.id,
       })
     }
+  }
+  return queued
+}
+
+/**
+ * Reminders people set for themselves or colleagues: when one falls due, each person who has not marked it done is told once (in the app and by
+ * email if email is on). Only the last 7 days are looked at, so switching this on never floods anyone with old reminders.
+ */
+export async function scanReminders(now: Date): Promise<number> {
+  const due = await db.select({ id: reminders.id, workspaceId: reminders.workspaceId, title: reminders.title, note: reminders.description, dueAt: reminders.dueAt, userId: reminderTargets.userId })
+    .from(reminderTargets).innerJoin(reminders, eq(reminders.id, reminderTargets.reminderId))
+    .where(and(isNull(reminderTargets.doneAt), ne(reminders.status, 'completed'), lte(reminders.dueAt, now), gte(reminders.dueAt, new Date(now.getTime() - 7 * DAY))))
+    .orderBy(reminders.dueAt).limit(BATCH)
+  let queued = 0
+  for (const row of due) {
+    queued += await notify(row.workspaceId, `reminder-due:${row.id}:${row.userId}:${row.dueAt.getTime()}`, {
+      recipientUserIds: [row.userId], type: 'reminder', title: 'Reminder due', body: row.note ? `${row.title}: ${row.note}` : row.title, entityType: 'reminder', entityId: row.id, email: true,
+    })
   }
   return queued
 }
@@ -225,7 +243,7 @@ export async function scanLoanInstallments(now: Date): Promise<number> {
 }
 
 const SCANS: Array<[string, (now: Date) => Promise<number>]> = [
-  ['follow-ups', scanFollowUps], ['quotes', scanQuotes], ['deadlines', scanDeadlines], ['forgotten-timers', scanForgottenTimers], ['acceptance', scanAcceptancePending],
+  ['follow-ups', scanFollowUps], ['reminders', scanReminders], ['quotes', scanQuotes], ['deadlines', scanDeadlines], ['forgotten-timers', scanForgottenTimers], ['acceptance', scanAcceptancePending],
   ['support-access', async (now) => expireSupportGrants(now)],
   ['loan-installments', async (now) => scanLoanInstallments(now)],
   ['charity-mandates', async (now) => runDueMandates(now)],

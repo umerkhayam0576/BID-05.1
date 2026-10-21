@@ -10,6 +10,7 @@ import { clients, memberships, notifications, projectAccess, projects, salesActi
 import { findDuplicateLeads, isEmail, normalizeEmail } from './leadMatching'
 import { normalizePhone } from '../telephony/adapters'
 import { recordClientAcquisition } from '../commissions/engine'
+import { notifyUsers } from '../communications/routes'
 
 export const salesRoutes = Router()
 
@@ -909,6 +910,10 @@ salesRoutes.post('/quotes/:quoteId/send', async (req, res) => {
       entityId: quote.id,
       after: { quoteNumber: quote.quoteNumber },
     })
+    // If the client already has an account for this company, they are told in the app as well. (Sending the quotation itself stays manual.)
+    const [clientUser] = await db.select({ userId: users.id }).from(users).innerJoin(memberships, sql`${memberships.userId} = ${users.id}::text`)
+      .where(and(sql`lower(${users.email}) = ${quote.clientEmail.toLowerCase()}`, eq(memberships.workspaceId, workspaceId), eq(memberships.status, 'active'), eq(memberships.role, 'client'))).limit(1)
+    if (clientUser) await notifyUsers(workspaceId, [clientUser.userId], { type: 'sales', title: 'You have a new quotation', body: `${quote.quoteNumber}: ${quote.title}`, entityType: 'sales_quote', entityId: quote.id })
     return res.json({ ...quote, delivery: 'manual' })
   } catch (error) {
     return errorResponse(res, error, 'Failed to mark quotation as sent')
@@ -980,6 +985,10 @@ salesRoutes.post('/client/quotes/:quoteId/decision', async (req, res) => {
       entityId: quote.id,
       after: { quoteNumber: quote.quoteNumber, decision, note },
     })
+    // The people who wrote and approved the quotation, and who owns the lead, hear about the decision straight away.
+    const [lead] = quote.leadId ? await db.select({ ownerUserId: salesLeads.ownerUserId }).from(salesLeads).where(eq(salesLeads.id, quote.leadId)).limit(1) : []
+    const team = [...new Set([quote.createdByUserId, quote.approvedByUserId, lead?.ownerUserId].filter((id): id is string => !!id && id !== context.userId))]
+    await notifyUsers(workspaceId, team, { type: 'sales', title: decision === 'accepted' ? 'A client accepted a quotation' : 'A client declined a quotation', body: `${quote.quoteNumber}: ${quote.title}${decision === 'declined' && note ? ` (${note})` : ''}`, entityType: 'sales_quote', entityId: quote.id })
     return res.json({ id: quote.id, status: quote.status, acceptedAt: quote.acceptedAt })
   } catch (error) {
     return errorResponse(res, error, 'Failed to record client quotation decision')
