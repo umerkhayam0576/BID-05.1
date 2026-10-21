@@ -1,5 +1,7 @@
 import { router } from 'expo-router'
 import { Pressable, Text, View } from 'react-native'
+import { DeliveriesSection, MoneySection, ProjectsSection, RemindersSection } from '../../components/HomeSections'
+import type { HomeData } from '../../core/home'
 import { useLoad } from '../../hooks/useLoad'
 import { useAuth } from '../../state/auth'
 import { useWorkspace } from '../../state/workspace'
@@ -34,6 +36,11 @@ export default function TodayScreen() {
     }
   }, [id, ws.isClient])
 
+  // The company's own people also see the day's deliveries and reminders, the projects, and the whole money picture.
+  const home = useLoad(async () => (id && !ws.isClient ? api.get<HomeData>('/api/home', { workspaceId: id }) : null), [id, ws.isClient], ['projects', 'finance', 'approvals', 'notifications'])
+  const h = home.data
+  const finishReminder = async (reminderId: string) => { await api.post(`/api/comms/reminders/${reminderId}/done`, { workspaceId: id! }); await home.reload() }
+
   const tile = (label: string, value: number | null, onPress: () => void, warn = false) => value === null ? null : (
     <Pressable key={label} accessibilityRole="button" accessibilityLabel={`${label}: ${value}`} onPress={onPress} style={{ width: '48%', backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, padding: space.lg }}>
       <Text style={{ color: warn && value > 0 ? colors.danger : colors.text, fontSize: 28, fontWeight: '800' }}>{value}</Text>
@@ -43,7 +50,7 @@ export default function TodayScreen() {
 
   const d = data.data
   return (
-    <Screen onRefresh={async () => { await ws.reload(); await data.reload() }}>
+    <Screen onRefresh={async () => { await ws.reload(); await data.reload(); await home.reload() }}>
       <Title sub={ws.current?.name}>Hello{user?.displayName ? `, ${user.displayName.split(' ')[0]}` : ''}</Title>
       {ws.workspaces.length > 1 ? (
         <Row style={{ flexWrap: 'wrap' }}>
@@ -71,6 +78,15 @@ export default function TodayScreen() {
           </Row>
           {d.rfisOverdue > 0 ? <Notice kind="warn">{d.rfisOverdue} RFI{d.rfisOverdue === 1 ? ' is' : 's are'} past the date to respond.</Notice> : null}
           {d.approvals === 0 && d.rfisWaiting === 0 && d.unread === 0 ? <Card><Heading>You are all caught up</Heading><Body muted>Nothing is waiting on you.</Body></Card> : null}
+        </>
+      ) : null}
+      {home.error && !ws.isClient ? <Notice>{home.error}</Notice> : null}
+      {h ? (
+        <>
+          <RemindersSection items={h.reminders} onDone={finishReminder} />
+          <DeliveriesSection data={h.deliveries} />
+          <ProjectsSection data={h.projects} />
+          {h.finance ? <MoneySection finance={h.finance} /> : null}
         </>
       ) : null}
       {!ws.loading && ws.workspaces.length === 0 && !ws.error ? <Card><Heading>No company yet</Heading><Body muted>Ask your administrator to invite you, then pull down to refresh.</Body><Chip tone="warn">no access</Chip></Card> : null}

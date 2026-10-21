@@ -1,4 +1,7 @@
 import { Text, View } from 'react-native'
+import { MoneySection } from '../../components/HomeSections'
+import { InvoicesToCollect, RecordIncome } from '../../components/MoneyActions'
+import type { HomeData } from '../../core/home'
 import { useLoad } from '../../hooks/useLoad'
 import { useAuth } from '../../state/auth'
 import { useWorkspace } from '../../state/workspace'
@@ -20,10 +23,12 @@ export default function MoneyScreen() {
   const ws = useWorkspace()
   const id = ws.current?.id
   const overview = useLoad(async () => (id ? api.get<Overview>('/api/finance-overview', { workspaceId: id }) : null), [id], ['finance'])
+  const home = useLoad(async () => (id ? api.get<HomeData>('/api/home', { workspaceId: id }) : null), [id], ['finance'])
   const movements = useLoad(async () => (id ? api.get<{ movements: Movement[] }>('/api/payment-feeds/movements', { workspaceId: id, limit: 30 }).catch(() => ({ movements: [] })) : null), [id], ['finance'])
+  const reloadAll = async () => { await overview.reload(); await movements.reload(); await home.reload() }
 
   return (
-    <Screen onRefresh={async () => { await overview.reload(); await movements.reload() }}>
+    <Screen onRefresh={reloadAll}>
       <Title sub={ws.current?.name}>Money</Title>
       {overview.error ? <Notice>{overview.error}</Notice> : null}
       {overview.loading && !overview.data ? <Loading /> : null}
@@ -33,19 +38,15 @@ export default function MoneyScreen() {
           <Body>{fmt(overview.data.reserve.balance, overview.data.reserve.currency)}{overview.data.reserve.coverageMonths !== null ? ` · about ${overview.data.reserve.coverageMonths} months of running cost` : ''}</Body>
         </Card>
       ) : null}
-      {(overview.data?.currencies ?? []).map((c) => (
-        <Card key={c.currency}>
-          <Heading>{c.currency}</Heading>
-          <Text style={{ color: colors.text, fontSize: 26, fontWeight: '800' }}>{fmt(c.cash, c.currency)}</Text>
-          <Body muted small>{c.runwayMonths === null ? 'No spending recorded in the last three months.' : `Cash lasts about ${c.runwayMonths} months at the recent rate.`}</Body>
-          <View style={{ gap: space.xs }}>
-            <Body small>Clients owe you: {fmt(c.clientsOwe, c.currency)}{Number(c.clientsOweOverdue) > 0 ? ` (${fmt(c.clientsOweOverdue, c.currency)} overdue)` : ''}</Body>
-            <Body small>Agreed to pay out: {fmt(c.agreedToPay, c.currency)}</Body>
-            <Body small>Loans outstanding: {fmt(c.loansOutstanding, c.currency)}</Body>
-          </View>
-        </Card>
-      ))}
-      {overview.data && overview.data.currencies.length === 0 ? <Empty>No company accounts yet.</Empty> : null}
+      {home.data?.finance ? <MoneySection finance={home.data.finance} showOpen={false} /> : null}
+      {home.loading && !home.data ? <Loading /> : null}
+      {home.error ? <Notice>{home.error}</Notice> : null}
+      {id && ws.can('finance.manage') && home.data?.finance ? (
+        <>
+          <RecordIncome workspaceId={id} accounts={home.data.finance.accounts} onDone={reloadAll} />
+          <InvoicesToCollect workspaceId={id} accounts={home.data.finance.accounts} onDone={reloadAll} />
+        </>
+      ) : null}
 
       <Heading>Recent payments</Heading>
       {movements.loading && !movements.data ? <Loading /> : null}

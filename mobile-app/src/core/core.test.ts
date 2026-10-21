@@ -5,6 +5,7 @@ import { parsePins } from './pins'
 import { announceAreas, changedAreas, onAreasChanged } from './pulse'
 import type { Pulse } from './pulse'
 import { isDate, projectProblem, safeUploadName } from './validate'
+import { barHeights, fmtMoney, monthLabel, share, shortMoney, trendText } from './home'
 import { Session, SessionEndedError } from './session'
 import type { StoredSession, TokenStore } from './session'
 
@@ -251,5 +252,31 @@ describe('form checks', () => {
     expect(safeUploadName('../../etc/pass wd')).toBe('pass wd')
     expect(safeUploadName('???')).toBe('_')
     expect(safeUploadName('', 'file')).toBe('file')
+  })
+})
+
+describe('home page helpers', () => {
+  it('writes money and short amounts', () => {
+    expect(fmtMoney('1234.5', 'USD')).toBe('1,234.50 USD')
+    expect(shortMoney('12400')).toBe('12k')
+    expect(shortMoney(2_500_000)).toBe('2.5M')
+    expect(shortMoney(-1500)).toBe('−1.5k')
+    expect(shortMoney(80)).toBe('80')
+    expect(monthLabel('2026-10')).toBe('Oct')
+  })
+  it('scales bars so the biggest fills the space and small ones still show', () => {
+    expect(barHeights([0, 50, 100], 100)).toEqual([0, 50, 100])
+    expect(barHeights([1, 1000], 100)).toEqual([3, 100])
+    expect(barHeights([0, 0], 100)).toEqual([0, 0])
+    expect(share(25, 100)).toBe(25)
+    expect(share(500, 100)).toBe(100)
+    expect(share(5, 0)).toBe(0)
+  })
+  it('describes the change from last month, and whether it is good', () => {
+    expect(trendText('150', '100', true)).toEqual({ text: '▲ 50% vs last month', good: true })
+    expect(trendText('150', '100', false)).toEqual({ text: '▲ 50% vs last month', good: false })
+    expect(trendText('50', '100', false)).toEqual({ text: '▼ 50% vs last month', good: true })
+    expect(trendText('10', '0', true)).toEqual({ text: 'new this month', good: null })
+    expect(trendText('0', '0', true)).toEqual({ text: 'same as last month', good: null })
   })
 })

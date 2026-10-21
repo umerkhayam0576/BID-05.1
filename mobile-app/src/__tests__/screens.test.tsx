@@ -195,18 +195,108 @@ describe('more', () => {
   })
 })
 
+const homeFixture = (over: Record<string, unknown> = {}) => ({
+  today: '2026-10-21', company: 'Test Co', unreadNotifications: 2,
+  deliveries: {
+    counts: { overdue: 1, dueToday: 1, inReview: 0, awaitingClient: 1, revision: 0, deliveredThisWeek: 2, acceptedThisMonth: 3 },
+    items: [
+      { id: 'd1', title: 'Late drawings', status: 'draft', bucket: 'overdue', dueDate: '2026-10-19', projectId: 'p1', projectName: 'Frame detailing', projectNumber: 'PRJ-1', responsible: 'Ann', deliveredAt: null },
+      { id: 'd2', title: 'Sent set', status: 'submitted', bucket: 'awaiting_client', dueDate: '2026-10-20', projectId: 'p1', projectName: 'Frame detailing', projectNumber: 'PRJ-1', responsible: 'Ann', deliveredAt: '2026-10-20T10:00:00Z' },
+    ],
+  },
+  projects: { byStatus: { active: 2, completed: 1 }, late: [{ id: 'p1', name: 'Frame detailing', dueDate: '2026-10-18', daysLate: 3 }] },
+  reminders: [{ id: 'r1', title: 'Call the bank', dueAt: '2026-10-21T08:00:00Z', overdue: true }],
+  finance: {
+    mainCurrency: 'USD', accounts: [{ id: 'a1', name: 'Main bank', type: 'bank', currency: 'USD', balance: '8000.00' }],
+    currencies: [{
+      currency: 'USD', cash: '8000.00',
+      months: ['2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10'].map((month, i) => ({ month, moneyIn: String(1000 * (i + 1)), moneyOut: String(500 * (i + 1)), net: String(500 * (i + 1)) })),
+      thisMonth: { moneyIn: '10000.00', moneyOut: '2000.00', net: '8000.00' }, lastMonth: { moneyIn: '5000.00', moneyOut: '2500.00', net: '2500.00' },
+      spendingByCategory: [{ category: 'Rent', amount: '1500.00' }, { category: 'Software', amount: '500.00' }], incomeByCategory: [{ category: 'Consulting', amount: '10000.00' }],
+      receivables: { total: '2500.00', overdue: '2000.00', ageing: { current: '500.00', days1to30: '0.00', days31to60: '2000.00', days61plus: '0.00' }, topClients: [{ client: 'Apex Fabrication', amount: '2500.00', overdue: '2000.00' }] },
+      agreedToPay: '300.00', loansOutstanding: '0.00', runwayMonths: 6.5,
+    }],
+  },
+  can: { seeMoney: true, manageProjects: true }, ...over,
+})
+
 describe('money', () => {
-  it('shows cash per currency and payment history with how each was approved', async () => {
+  it('shows the cash flow picture, invoices to collect and payment history with how each was approved', async () => {
     const Money = require('../app/(tabs)/money').default
     mockApi = fakeApi({
-      'GET /api/finance-overview': () => ({ currencies: [{ currency: 'USD', cash: '25000', clientsOwe: '1200', clientsOweOverdue: '1200', agreedToPay: '0', loansOutstanding: '0', runwayMonths: 6.5 }], reserve: { band: 'critical', balance: '2500', currency: 'USD', coverageMonths: 2.5 } }),
-      'GET /api/payment-feeds/movements': () => ({ movements: [{ id: 'm1', provider: 'stripe', connectionLabel: 'Stripe', direction: 'in', amount: '500', currency: 'USD', status: 'succeeded', counterpartyName: 'Apex', description: null, occurredAt: '2026-10-10T00:00:00Z', matchState: 'unmatched', approval: null, method: 'card' }] }),
+      'GET /api/home': () => homeFixture(),
+      'GET /api/finance/company/invoices': () => [],
+      'GET /api/finance-overview': () => ({ currencies: [], reserve: { band: 'critical', balance: '1000', currency: 'USD', coverageMonths: 1 } }),
+      'GET /api/payment-feeds/movements': () => ({ movements: [{ id: 'm1', provider: 'stripe', connectionLabel: 'Stripe', direction: 'in', amount: '500', currency: 'USD', status: 'succeeded', counterpartyName: 'Acme', description: null, method: 'card', occurredAt: '2026-10-20T10:00:00Z', approval: 'none_on_record' }] }),
     })
     await render(<Money />)
-    await screen.findAllByText(/USD/, {}, { timeout: 4000 })
-    expect(screen.getByText('25,000.00 USD')).toBeTruthy()
+    expect((await screen.findAllByText('8,000.00 USD', {}, { timeout: 4000 })).length).toBeGreaterThan(0)
+    expect(screen.getByText('Cash flow')).toBeTruthy()
+    expect(screen.getByText('Where the money went this month')).toBeTruthy()
+    expect(screen.getByText(/Rent/)).toBeTruthy()
     expect(screen.getByText('Below the minimum')).toBeTruthy()
     expect(await screen.findByText('+500.00 USD', {}, { timeout: 4000 })).toBeTruthy()
+  })
+  it('records money received and a payment on an invoice', async () => {
+    const Money = require('../app/(tabs)/money').default
+    const income = jest.fn(() => ({}))
+    const payment = jest.fn(() => ({}))
+    mockApi = fakeApi({
+      'GET /api/home': () => homeFixture(),
+      'GET /api/finance/company/invoices': () => [{ id: 'i1', invoiceNumber: 'INV-7', issueDate: '2026-09-01', dueDate: '2026-09-30', totalAmount: '1000.00', paidAmount: '400.00', currency: 'USD', status: 'sent' }],
+      'GET /api/finance-overview': () => ({ currencies: [], reserve: null }),
+      'GET /api/payment-feeds/movements': () => ({ movements: [] }),
+      'POST /api/finance/company/transactions': income,
+      'POST /api/finance/company/invoices/INV-7/payments': payment,
+    })
+    await render(<Money />)
+    await fireEvent.press(await screen.findByRole('button', { name: 'Record money received' }))
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await fireEvent.changeText(screen.getByLabelText('Amount'), '250.50')
+    await fireEvent.changeText(screen.getByLabelText('What was it for?'), 'Sold a spare laptop')
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(income).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: 'w1', accountId: 'a1', transactionType: 'income', amount: 250.5, description: 'Sold a spare laptop' }), undefined))
+    expect(await screen.findByText(/Recorded 250.50 USD received/)).toBeTruthy()
+    expect(await screen.findByText('overdue')).toBeTruthy()
+    await fireEvent.press(screen.getByRole('button', { name: 'Record a payment' }))
+    await fireEvent.changeText(screen.getByLabelText('Amount received'), '900')
+    expect(screen.getByRole('button', { name: 'Record payment' })).toBeDisabled()
+    await fireEvent.changeText(screen.getByLabelText('Amount received'), '600')
+    await fireEvent.press(screen.getByRole('button', { name: 'Record payment' }))
+    await waitFor(() => expect(payment).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: 'w1', amount: 600, paymentMethod: 'wire_transfer' }), undefined))
+  })
+})
+
+describe('today', () => {
+  const Today = require('../app/(tabs)/index').default
+  const base = () => ({
+    'GET /api/comms/summary': () => ({ unreadNotifications: 2, openReminders: 1 }),
+    'GET /api/approvals/requests': () => ({ requests: [] }),
+    'GET /api/rfis': () => ({ summary: { needsMyResponse: 0, overdue: 0 } }),
+    'GET /api/projects': () => ({ projects: [] }),
+  })
+  it('shows reminders, deliveries, projects and the money picture on one scrolling page', async () => {
+    const done = jest.fn(() => ({}))
+    mockApi = fakeApi({ ...base(), 'GET /api/home': () => homeFixture(), 'POST /api/comms/reminders/r1/done': done })
+    await render(<Today />)
+    expect(await screen.findByText('Reminders today')).toBeTruthy()
+    expect(screen.getByText('Call the bank')).toBeTruthy()
+    expect(screen.getByText('Deliveries')).toBeTruthy()
+    expect(screen.getByText('Late drawings')).toBeTruthy()
+    expect(screen.getByText('1 overdue')).toBeTruthy()
+    expect(screen.getByText('with the client')).toBeTruthy()
+    expect(screen.getByText(/Frame detailing is 3 days past its date/)).toBeTruthy()
+    expect(screen.getByText('Cash · USD')).toBeTruthy()
+    expect(screen.getByText('Cash flow')).toBeTruthy()
+    expect(screen.getByText('Clients owe you')).toBeTruthy()
+    await fireEvent.press(screen.getByRole('button', { name: 'Mark done' }))
+    await waitFor(() => expect(done).toHaveBeenCalledWith({ workspaceId: 'w1' }, undefined))
+  })
+  it('leaves the money out for people without finance access', async () => {
+    mockApi = fakeApi({ ...base(), 'GET /api/home': () => homeFixture({ finance: null, can: { seeMoney: false, manageProjects: false } }) })
+    await render(<Today />)
+    expect(await screen.findByText('Deliveries')).toBeTruthy()
+    expect(screen.queryByText('Cash flow')).toBeNull()
   })
 })
 
