@@ -88,6 +88,49 @@ async function requireProjectManager(workspaceId: string, projectId: string, ctx
 
 /* ------------------------------------------------------------------ settings */
 
+/* ------------------------------------------------------------------ wording */
+
+// The words a company uses for the things the Studio shows. Only these keys; each is a singular and a plural.
+export const TERM_DEFAULTS: Record<string, { one: string; many: string }> = {
+  project: { one: 'Project', many: 'Projects' }, deliverable: { one: 'Deliverable', many: 'Deliverables' }, client: { one: 'Client', many: 'Clients' },
+  rfi: { one: 'RFI', many: 'RFIs' }, contract: { one: 'Contract', many: 'Contracts' },
+}
+
+projectOpsRoutes.get('/terminology', async (req, res) => {
+  try {
+    const { workspaceId } = await ctxFor(req)
+    const row = await loadSettings(workspaceId)
+    const saved = (row?.terminology ?? {}) as Record<string, { one?: string; many?: string }>
+    const terms = Object.fromEntries(Object.entries(TERM_DEFAULTS).map(([key, d]) => [key, { one: saved[key]?.one || d.one, many: saved[key]?.many || d.many }]))
+    return res.json({ terms, defaults: TERM_DEFAULTS, custom: Boolean(row?.terminology) })
+  } catch (error) { return fail(res, error, 'Could not load the wording') }
+})
+
+projectOpsRoutes.put('/terminology', async (req, res) => {
+  try {
+    const { workspaceId, ctx } = await ctxFor(req)
+    assertPermission(ctx, 'projects.override')
+    const input = req.body?.terms
+    let terminology: Record<string, { one: string; many: string }> | null = null
+    if (input !== null) {
+      if (!input || typeof input !== 'object') throw new HttpError(400, 'terms must be an object, or null to go back to the standard words')
+      terminology = {}
+      for (const [key, value] of Object.entries(input as Record<string, { one?: unknown; many?: unknown }>)) {
+        if (!TERM_DEFAULTS[key]) throw new HttpError(400, `Unknown term: ${key}`)
+        const one = text(value?.one, 30)
+        const many = text(value?.many, 30)
+        if (!one || !many) throw new HttpError(400, `${key} needs a singular and a plural word`)
+        if (/[<>]/.test(one + many)) throw new HttpError(400, 'Words cannot contain < or >')
+        terminology[key] = { one, many }
+      }
+    }
+    const before = await loadSettings(workspaceId)
+    await db.insert(projectSettings).values({ workspaceId, terminology, updatedByUserId: ctx.userId }).onConflictDoUpdate({ target: projectSettings.workspaceId, set: { terminology, updatedByUserId: ctx.userId, updatedAt: new Date() } })
+    await recordAudit(req, { workspaceId, action: 'project.terminology_changed', entityType: 'project_settings', before: { terminology: before?.terminology ?? null }, after: { terminology } })
+    return res.json({ ok: true })
+  } catch (error) { return fail(res, error, 'Could not save the wording') }
+})
+
 projectOpsRoutes.get('/settings', async (req, res) => {
   try {
     const { workspaceId, ctx, isClient } = await ctxFor(req)

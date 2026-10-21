@@ -1751,6 +1751,7 @@ CREATE TABLE "app_project_settings" (
 	"acceptance_reminder_days" integer,
 	"remind_clients" boolean DEFAULT false NOT NULL,
 	"allowed_file_extensions" jsonb,
+	"terminology" jsonb,
 	"updated_by_user_id" text,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "app_project_settings_workspace_unique" UNIQUE("workspace_id"),

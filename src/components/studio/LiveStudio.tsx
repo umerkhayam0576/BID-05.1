@@ -2,6 +2,8 @@ import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { useLive } from '../employee/live/liveApi'
 import { projectsApi } from '../projects/projectsApi'
+import { WordingPanel, useTerms } from './terminology'
+import type { Terms } from './terminology'
 import { RfisPanel, rfiApi } from '../projects/RfisPanel'
 import { ContractsPanel, contractApi } from '../projects/ContractsPanel'
 import type { ContractList } from '../projects/ContractsPanel'
@@ -26,7 +28,7 @@ interface ProjectRow {
 }
 interface Deadline { projectId: string; state: string; text?: string }
 
-type StudioTab = 'overview' | 'projects' | 'rfis' | 'contracts' | 'sales' | 'expenses' | 'loans' | 'money' | 'ledger' | 'people' | 'payroll' | 'partners' | 'approvals' | 'services'
+type StudioTab = 'overview' | 'projects' | 'rfis' | 'contracts' | 'sales' | 'expenses' | 'loans' | 'money' | 'ledger' | 'people' | 'payroll' | 'partners' | 'approvals' | 'services' | 'wording'
 // `any`: the person needs at least one of these permissions to see the area (none listed means everyone in the company).
 const MENU: Array<{ id: StudioTab; label: string; group: string; any?: string[] }> = [
   { id: 'overview', label: 'Needs attention', group: 'Today' },
@@ -42,12 +44,13 @@ const MENU: Array<{ id: StudioTab; label: string; group: string; any?: string[] 
   { id: 'partners', label: 'Partners', group: 'Money', any: ['people.manage'] },
   { id: 'people', label: 'People & time', group: 'Team', any: ['hr.employees.view', 'hr.employees.manage'] },
   { id: 'payroll', label: 'Payroll', group: 'Team', any: ['hr.payroll.view'] },
+  { id: 'wording', label: 'Wording', group: 'Control', any: ['projects.override'] },
   { id: 'approvals', label: 'Approvals & audit', group: 'Control', any: ['approvals.request', 'governance.manage', 'finance.manage'] },
 ]
 
 const card = 'rounded-lg border border-[#2b3851] bg-[#131b2e] p-4'
 
-function Overview({ workspaceId, go, visible }: { workspaceId: string; go: (tab: StudioTab) => void; visible: StudioTab[] }) {
+function Overview({ workspaceId, go, visible, terms }: { workspaceId: string; go: (tab: StudioTab) => void; visible: StudioTab[]; terms: Terms }) {
   const projects = useLive(() => projectsApi<{ projects: ProjectRow[] }>(workspaceId, ''), [workspaceId], 30_000)
   const deadlines = useLive(() => projectsApi<{ deadlines: Deadline[] }>(workspaceId, '/deadlines'), [workspaceId], 60_000)
   const rfis = useLive(() => rfiApi<RfiList>(workspaceId, ''), [workspaceId], 30_000)
@@ -76,22 +79,22 @@ function Overview({ workspaceId, go, visible }: { workspaceId: string; go: (tab:
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
-        {tile('Active projects', active.length, 'projects')}
-        {tile('Late projects', late.length, 'projects', true)}
-        {tile('Deliverables to do', openDeliverables, 'projects')}
-        {tile('RFIs waiting on you', needing.length, 'rfis', true)}
+        {tile(`Active ${terms.project.many.toLowerCase()}`, active.length, 'projects')}
+        {tile(`Late ${terms.project.many.toLowerCase()}`, late.length, 'projects', true)}
+        {tile(`${terms.deliverable.many} to do`, openDeliverables, 'projects')}
+        {tile(`${terms.rfi.many} waiting on you`, needing.length, 'rfis', true)}
         {tile('Approvals waiting on you', approvals.data ?? 0, 'approvals', true)}
-        {tile('Contracts ending or past end', attentionContracts.length, 'contracts', true)}
+        {tile(`${terms.contract.many} ending or past end`, attentionContracts.length, 'contracts', true)}
       </div>
       <p className="text-[11px] text-[#9aa7c0]">{openTasks} open task{openTasks === 1 ? '' : 's'} across active projects. This page reads the company&apos;s real records and refreshes by itself.</p>
 
       <section className={card} aria-label="RFIs that need a response">
-        <h3 className="mb-2 text-sm font-semibold text-white">RFIs that need a response</h3>
+        <h3 className="mb-2 text-sm font-semibold text-white">{terms.rfi.many} that need a response</h3>
         {needing.length === 0 ? <p className="text-xs text-[#9aa7c0]">Nothing is waiting on you.</p> : (
           <ul className="space-y-2">
             {needing.slice(0, 8).map((r) => (
               <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="text-[#dae2fd]"><strong>{r.projectName}</strong> · RFI {r.number}: {r.subject}</span>
+                <span className="text-[#dae2fd]"><strong>{r.projectName}</strong> · {terms.rfi.one} {r.number}: {r.subject}</span>
                 <span className={r.overdue ? 'text-[#ffb4ab]' : 'text-[#9aa7c0]'}>{r.dueDate ? `respond by ${r.dueDate}${r.overdue ? ' (overdue)' : ''}` : 'no date set'}</span>
               </li>
             ))}
@@ -100,7 +103,7 @@ function Overview({ workspaceId, go, visible }: { workspaceId: string; go: (tab:
       </section>
 
       <section className={card} aria-label="Projects in delivery">
-        <h3 className="mb-2 text-sm font-semibold text-white">Projects in delivery</h3>
+        <h3 className="mb-2 text-sm font-semibold text-white">{terms.project.many} in delivery</h3>
         {projects.loading && !projects.data ? <p className="text-xs text-[#9aa7c0]">Loading…</p> : active.length === 0 ? (
           <p className="text-xs text-[#9aa7c0]">No active projects yet. Create one under Projects &amp; deliverables and the work your team does shows up here by itself.</p>
         ) : (
@@ -128,15 +131,20 @@ function Overview({ workspaceId, go, visible }: { workspaceId: string; go: (tab:
  */
 export function LiveStudio({ workspaceId, companyName, industryLabel, onExit }: { workspaceId: string; companyName: string; industryLabel?: string | null; onExit: () => void }) {
   const [tab, setTab] = useState<StudioTab>('overview')
+  const words = useTerms(workspaceId)
+  const t = words.terms
+  const labelOf: Partial<Record<StudioTab, string>> = {
+    projects: `${t.project.many} & ${t.deliverable.many.toLowerCase()}`, rfis: `${t.rfi.many} & client questions`, sales: `${t.client.many} & sales`, contracts: t.contract.many,
+  }
   const access = useLive(async () => {
     const r = await fetch(`/api/workspace/context/${encodeURIComponent(workspaceId)}`, { credentials: 'include' })
     return r.ok ? ((await r.json()) as { permissions?: string[] }).permissions ?? [] : []
   }, [workspaceId], 300_000)
   // Until the permissions arrive only the overview is shown, so nobody sees a screen that answers "permission denied".
   const allowed = (m: { any?: string[] }) => !m.any || (access.data ?? []).some((p) => m.any!.includes(p))
-  const menu = MENU.filter(allowed)
+  const menu = MENU.filter(allowed).map((m) => ({ ...m, label: labelOf[m.id] ?? m.label }))
   const body: Record<StudioTab, ReactNode> = {
-    overview: <Overview workspaceId={workspaceId} go={setTab} visible={menu.map((m) => m.id)} />,
+    overview: <Overview workspaceId={workspaceId} go={setTab} visible={menu.map((m) => m.id)} terms={t} />,
     projects: <OwnerProjectOps workspaceId={workspaceId} />,
     rfis: <RfisPanel workspaceId={workspaceId} />,
     services: <ServicesCatalogPanel workspaceId={workspaceId} />,
@@ -150,6 +158,7 @@ export function LiveStudio({ workspaceId, companyName, industryLabel, onExit }: 
     people: <div className="space-y-8"><WorkspaceEmployeeDirectory workspaceId={workspaceId} />{(access.data ?? []).some((p) => p === 'hr.attendance.view' || p === 'hr.leave.view') && <WorkspaceHrTimeManagement workspaceId={workspaceId} />}</div>,
     payroll: <WorkspacePayrollDrafts workspaceId={workspaceId} />,
     approvals: <ApprovalsPanel workspaceId={workspaceId} />,
+    wording: <WordingPanel workspaceId={workspaceId} onSaved={() => void words.reload()} />,
   }
   const groups = Array.from(new Set(menu.map((m) => m.group)))
   return (

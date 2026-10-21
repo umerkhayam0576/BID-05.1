@@ -1170,4 +1170,7 @@ CREATE TABLE IF NOT EXISTS "app_contracts" (
 );
 CREATE INDEX IF NOT EXISTS "app_contracts_workspace_idx" ON "app_contracts" USING btree ("workspace_id","status");
 
+-- Each company's own words for project, deliverable, client, RFI and contract (2026-10-21).
+ALTER TABLE "app_project_settings" ADD COLUMN IF NOT EXISTS "terminology" jsonb;
+
 COMMIT;

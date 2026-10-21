@@ -1755,6 +1755,8 @@ export const projectSettings = pgTable('app_project_settings', {
   remindClients: boolean('remind_clients').default(false).notNull(),
   // The file types this company accepts for deliverables, as a list of extensions. Null means the standard list.
   allowedFileExtensions: jsonb('allowed_file_extensions'),
+  // The company's own words for project, deliverable, client, RFI and contract (see server/projects/terminology.ts). Null = the standard words.
+  terminology: jsonb('terminology'),
   updatedByUserId: text('updated_by_user_id'),
   updatedAt: timestamps.updatedAt,
 }, (table) => ({
