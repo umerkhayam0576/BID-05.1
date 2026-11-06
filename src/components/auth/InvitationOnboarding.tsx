@@ -290,7 +290,7 @@ export function InvitationOnboarding({
 
           <label className="block mb-4">
             <span className="mb-1 block text-xs font-mono text-[#86948a]">PASSWORD</span>
-            <input value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} className="w-full rounded-md border border-[#2d3449] bg-[#0b1326] px-3 py-2.5 text-white" />
+            <input value={password} onChange={(e) => setPassword(e.target.value)} required minLength={10} type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} className="w-full rounded-md border border-[#2d3449] bg-[#0b1326] px-3 py-2.5 text-white" />
           </label>
 
           {error && <div className="mb-4 rounded-md border border-[#ff7886]/30 bg-[#ff7886]/10 px-3 py-2 text-xs text-[#ff9aa5]">{error}</div>}

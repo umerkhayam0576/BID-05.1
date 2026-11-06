@@ -3,6 +3,7 @@ import { createWriteStream, promises as fs } from 'node:fs'
 import path from 'node:path'
 import { Transform, type Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
+import { InfectedFileError, ScannerUnavailableError, scanFile, validateScanConfiguration } from '../security/virusScan'
 
 const MAX_POSTGRES_INTEGER = 2_147_483_647
 const DEFAULT_MAX_FILE_BYTES = 512 * 1024 * 1024
@@ -171,6 +172,11 @@ const privateFileSystem: StorageProvider = {
     try {
       await pipeline(source, meter, createWriteStream(temporaryPath, { flags: 'wx', mode: 0o600 }))
       if (sizeBytes === 0) throw new InvalidFileError('The uploaded file is empty')
+      // Checked while it is still a temporary file: an infected or unchecked file never becomes a stored one.
+      try { await scanFile(temporaryPath) } catch (error) {
+        if (error instanceof InfectedFileError || error instanceof ScannerUnavailableError) throw new InvalidFileError(error.message)
+        throw error
+      }
       await fs.rename(temporaryPath, finalPath)
       return { storageRef, sizeBytes, sha256: hash.digest('hex') }
     } catch (error) {
@@ -204,4 +210,5 @@ export function validateStorageConfiguration(): void {
   maxFileBytes()
   workspaceQuotaBytes()
   allowedExtensions()
+  validateScanConfiguration()
 }

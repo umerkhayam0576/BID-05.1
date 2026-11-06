@@ -33,6 +33,7 @@ interface LeaveEntry {
   status: string;
   reviewNote: string | null;
 }
+interface LeaveTypeOption { key: string; label: string; active: boolean }
 
 function getResponseError(payload: unknown): string | null {
   if (typeof payload !== 'object' || payload === null || !('error' in payload)) return null;
@@ -55,6 +56,7 @@ export const WorkspaceHrTimeManagement: React.FC<{ workspaceId: string }> = ({ w
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
   const [attendance, setAttendance] = useState<AttendanceEntry[]>([]);
   const [leaveRequests, setLeaveRequests] = useState<LeaveEntry[]>([]);
+  const [leaveTypes, setLeaveTypes] = useState<LeaveTypeOption[]>([]);
   const [month, setMonth] = useState(() => localDateString(new Date()).slice(0, 7));
   const [employeeId, setEmployeeId] = useState('');
   const [attendanceDate, setAttendanceDate] = useState(() => localDateString(new Date()));
@@ -132,6 +134,16 @@ export const WorkspaceHrTimeManagement: React.FC<{ workspaceId: string }> = ({ w
         setCanViewLeave(true);
         setCanManageLeave('canManage' in payload && payload.canManage === true);
       })());
+      requests.push((async () => {
+        const response = await fetch(`/api/workspace/hr/leave/types?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include', headers: { Accept: 'application/json' } });
+        const payload: unknown = await response.json();
+        if (!response.ok) {
+          if (response.status === 403) { setLeaveTypes([]); return; }
+          throw new Error(getResponseError(payload) || 'Unable to load leave types.');
+        }
+        if (!hasArray(payload, 'types')) throw new Error('The leave type response was invalid.');
+        setLeaveTypes((payload.types as LeaveTypeOption[]).filter((type) => type.active));
+      })());
       await Promise.all(requests);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Unable to load HR records.');
@@ -147,6 +159,10 @@ export const WorkspaceHrTimeManagement: React.FC<{ workspaceId: string }> = ({ w
   useEffect(() => {
     if (!employeeId && activeEmployees.length > 0) setEmployeeId(activeEmployees[0].id);
   }, [activeEmployees, employeeId]);
+
+  useEffect(() => {
+    if (leaveTypes.length > 0 && !leaveTypes.some((type) => type.key === leaveType)) setLeaveType(leaveTypes[0].key);
+  }, [leaveTypes, leaveType]);
 
   const submitAttendance = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -299,7 +315,7 @@ export const WorkspaceHrTimeManagement: React.FC<{ workspaceId: string }> = ({ w
               </select>
             </label>
             <div className="grid gap-3 sm:grid-cols-3">
-              <label className="text-xs text-[#94a3b8]">Type<select value={leaveType} onChange={(event) => setLeaveType(event.target.value)} className="mt-1 w-full rounded border border-[#334155] bg-[#0b1326] px-3 py-2 text-sm text-[#dae2fd]"><option value="annual">Annual</option><option value="sick">Sick</option><option value="unpaid">Unpaid</option><option value="other">Other</option></select></label>
+              <label className="text-xs text-[#94a3b8]">Type<select value={leaveType} onChange={(event) => setLeaveType(event.target.value)} className="mt-1 w-full rounded border border-[#334155] bg-[#0b1326] px-3 py-2 text-sm text-[#dae2fd]">{leaveTypes.map((type) => <option key={type.key} value={type.key}>{type.label}</option>)}</select></label>
               <label className="text-xs text-[#94a3b8]">From<input required type="date" value={leaveStartDate} onChange={(event) => setLeaveStartDate(event.target.value)} className="mt-1 w-full rounded border border-[#334155] bg-[#0b1326] px-3 py-2 text-sm text-[#dae2fd]" /></label>
               <label className="text-xs text-[#94a3b8]">To<input required type="date" min={leaveStartDate || undefined} value={leaveEndDate} onChange={(event) => setLeaveEndDate(event.target.value)} className="mt-1 w-full rounded border border-[#334155] bg-[#0b1326] px-3 py-2 text-sm text-[#dae2fd]" /></label>
             </div>

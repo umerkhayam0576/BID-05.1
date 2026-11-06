@@ -11,6 +11,8 @@ interface WorkspaceState {
   current: Workspace | null
   /** What the person may do in the current company (permission codes from the server). */
   permissions: string[]
+  /** True when the permission list could not be loaded, so screens must not read an empty list as "may do nothing". */
+  permissionsFailed: boolean
   isClient: boolean
   can(...anyOf: string[]): boolean
   select(id: string): void
@@ -29,11 +31,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
   const [currentId, setCurrentId] = useState<string | null>(null)
   const [permissions, setPermissions] = useState<string[]>([])
+  const [permissionsFailed, setPermissionsFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
   const reload = useCallback(async () => {
     setLoading(true)
+    setAttempt((n) => n + 1)
     try {
       const { memberships } = await api.get<{ memberships: Array<{ workspaceId: string; role: string }> }>('/api/workspace/memberships')
       const named = await Promise.all(memberships.map(async (m) => {
@@ -54,16 +59,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!currentId) return
     let cancelled = false
-    api.get<{ permissions?: string[] }>(`/api/workspace/context/${currentId}`).then((r) => { if (!cancelled) setPermissions(r.permissions ?? []) }).catch(() => { if (!cancelled) setPermissions([]) })
+    api.get<{ permissions?: string[] }>(`/api/workspace/context/${currentId}`).then((r) => { if (!cancelled) { setPermissions(r.permissions ?? []); setPermissionsFailed(false) } }).catch(() => { if (!cancelled) { setPermissions([]); setPermissionsFailed(true) } })
     return () => { cancelled = true }
-  }, [api, currentId])
+  }, [api, currentId, attempt])
 
   const current = workspaces.find((w) => w.id === currentId) ?? null
   const value = useMemo<WorkspaceState>(() => ({
-    loading, error, workspaces, current, permissions, isClient: current?.role === 'client',
+    loading, error, workspaces, current, permissions, permissionsFailed, isClient: current?.role === 'client',
     can: (...anyOf) => anyOf.some((p) => permissions.includes(p)),
     select: (id) => { setCurrentId(id); void setPref('workspace', id) },
     reload,
-  }), [loading, error, workspaces, current, permissions, reload])
+  }), [loading, error, workspaces, current, permissions, permissionsFailed, reload])
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

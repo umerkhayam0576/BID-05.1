@@ -33,6 +33,23 @@ describe('entities API', () => {
     expect(ids).not.toContain(globex.id)
   })
 
+  it('the personal dashboard lists every company the caller registered, not companies owned by another partner', async () => {
+    const created = await request(app).post('/api/entities').set(bearer(acme.users.owner)).send({
+      name: 'IsoAcme Second', country: 'United States', legalStructure: 'llc', industryType: 'services',
+      ownershipPercent: 100, profitSharePercent: 100,
+    })
+    expect(created.status).toBe(201)
+    const ownerList = await request(app).get('/api/entities?scope=owned').set(bearer(acme.users.owner))
+    expect(ownerList.status).toBe(200)
+    expect(ownerList.body.entities.map((entity: { id: string }) => entity.id)).toEqual(expect.arrayContaining([acme.id, created.body.entity.id]))
+    const partnerList = await request(app).get('/api/entities?scope=owned').set(bearer(acme.users.worker))
+    expect(partnerList.status).toBe(200)
+    expect(partnerList.body.entities).toEqual([])
+    // Company membership still grants workspace access; it does not add the company to a partner's personal dashboard.
+    const workspaceList = await request(app).get('/api/entities').set(bearer(acme.users.worker))
+    expect(workspaceList.body.entities.map((entity: { id: string }) => entity.id)).toContain(acme.id)
+  })
+
   it('another company cannot read details, members, or invite', async () => {
     const asAcme = bearer(acme.users.owner)
     expect((await request(app).get(`/api/entities/${globex.id}`).set(asAcme)).status).toBe(403)

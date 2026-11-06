@@ -1,3 +1,4 @@
+import { openDialLink } from '../../../utils/safeLink'
 import { useCallback, useEffect, useState } from 'react'
 import { BellRing, Phone, RefreshCw } from 'lucide-react'
 
@@ -64,7 +65,7 @@ export function LiveFollowUps({ workspaceId, scope }: { workspaceId: string; sco
 
   const dial = (leadId: string) => run(async () => {
     const result = await api<{ dialLink: string | null; notice: string }>(workspaceId, 'telephony', '/calls/dial', 'POST', { leadId })
-    if (result.dialLink) window.location.href = result.dialLink
+    openDialLink(result.dialLink)
     return result.notice
   })
   const snooze = (lead: FollowUpLead, days: number) => run(async () => {

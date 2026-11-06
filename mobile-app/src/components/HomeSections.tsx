@@ -2,6 +2,7 @@ import { router } from 'expo-router'
 import { useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { BUCKETS, fmtMoney, trendText } from '../core/home'
+import { todayLabel, type todayStatus } from '../core/people'
 import type { CurrencyFinance, Finance, HomeData } from '../core/home'
 import { colors, space } from '../theme'
 import { Body, Button, Card, Chip, Empty, Heading, Notice, Row } from '../ui'
@@ -131,5 +132,19 @@ export function MoneySection({ finance, showOpen = true }: { finance: Finance; s
       ) : null}
       {showOpen ? <Button title="Open the Money tab" kind="secondary" onPress={() => router.push('/money' as never)} /> : null}
     </>
+  )
+}
+
+/** Who is in, away or absent right now, with the people who are away named. */
+export function PeopleTodaySection({ rows, canViewAttendance, onOpen }: { rows: ReturnType<typeof todayStatus>; canViewAttendance: boolean; onOpen: () => void }) {
+  if (!canViewAttendance) return null
+  const inNow = rows.filter((r) => ['working', 'late', 'remote', 'half_day'].includes(r.today)).length
+  const away = rows.filter((r) => r.today === 'absent' || r.today === 'on_leave')
+  return (
+    <Card onPress={onOpen} label="People today">
+      <Heading>Who is in today</Heading>
+      <Body>{inNow} in · {away.length} away or absent · {rows.filter((r) => r.today === 'not_in_yet').length} not in yet</Body>
+      {away.slice(0, 5).map((r) => <Row key={r.id} style={{ justifyContent: 'space-between' }}><Body muted small>{r.name}</Body><Chip tone={r.today === 'absent' ? 'danger' : 'warn'}>{todayLabel[r.today]}</Chip></Row>)}
+    </Card>
   )
 }

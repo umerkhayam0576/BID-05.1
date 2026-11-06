@@ -11,7 +11,7 @@ export function fakeApi(routes: Record<string, (body?: Record<string, unknown>, 
     return handler(body, query)
   }
   const api = {
-    request: (path: string) => run('GET', path),
+    request: (path: string, req?: { method?: string; body?: Record<string, unknown> }) => run(req?.method ?? 'GET', path, req?.body),
     get: (path: string, query?: Record<string, unknown>) => run('GET', path, undefined, query),
     post: (path: string, body?: Record<string, unknown>) => run('POST', path, body),
     put: (path: string, body?: Record<string, unknown>) => run('PUT', path, body),

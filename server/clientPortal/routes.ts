@@ -6,7 +6,7 @@ import { resolveAuthorizationContext } from '../auth/authorization'
 import { recordAudit } from '../audit/auditLog'
 import { cleanLine, GOOGLE_ATTACHMENT_LIMIT, MICROSOFT_ATTACHMENT_LIMIT, parseMessage, sendEmail as sendFromConnectedAccount } from '../connectedApps/actions'
 import { ConnectError } from '../connectedApps/service'
-import { auditLogs, connectedAccounts, deliverableVersions, financeInvoices, financePayments, projectAccess, projectDeliverables, projects, users, workspaces } from '../db/app-schema'
+import { auditLogs, connectedAccounts, deliverableVersions, financeInvoices, financePayments, invoicePaymentLinks, projectAccess, projectDeliverables, projects, users, workspaces } from '../db/app-schema'
 import { emailConfigured, MAX_EMAIL_ATTACHMENT_BYTES, sendEmail as sendFromCompany } from '../jobs/email'
 import { rateLimit } from '../middleware/rateLimit'
 import { mediaTypeForFileName, openStoredFile } from '../projects/fileStorage'
@@ -167,6 +167,10 @@ clientAreaRoutes.get('/finance', async (req, res) => {
     }).from(financePayments)
       .where(and(eq(financePayments.workspaceId, workspaceId), inArray(financePayments.invoiceId, ids), sql`${financePayments.status} not in ('failed', 'void', 'cancelled')`))
       .orderBy(desc(financePayments.paymentDate)) : []
+    const links = ids.length ? await db.select({ invoiceId: invoicePaymentLinks.invoiceId, id: invoicePaymentLinks.id, label: invoicePaymentLinks.label, url: invoicePaymentLinks.url, amount: invoicePaymentLinks.amount })
+      .from(invoicePaymentLinks)
+      .where(and(eq(invoicePaymentLinks.workspaceId, workspaceId), inArray(invoicePaymentLinks.invoiceId, ids), eq(invoicePaymentLinks.status, 'active'), sql`${invoicePaymentLinks.url} like 'https://%'`))
+      .orderBy(desc(invoicePaymentLinks.createdAt)) : []
     const numberOf = new Map(invoices.map((i: (typeof invoices)[number]) => [i.id, i.number]))
     const today = new Date().toISOString().slice(0, 10)
     const out = invoices.map((i: (typeof invoices)[number]) => {
@@ -175,6 +179,8 @@ clientAreaRoutes.get('/finance', async (req, res) => {
         id: i.id, number: i.number, issueDate: i.issueDate, dueDate: i.dueDate, projectName: i.projectId ? nameOf.get(i.projectId) ?? null : null, currency: i.currency,
         subtotal: i.subtotal, tax: i.tax, total: i.total, paid: i.paid, balance: money(balance), status: balance === 0 && cents(i.total) > 0 ? 'paid' : i.status,
         overdue: balance > 0 && !!i.dueDate && i.dueDate < today,
+        // Where the client pays online: only while something is still owed.
+        payLinks: balance > 0 ? links.filter((l: (typeof links)[number]) => l.invoiceId === i.id).map((l: (typeof links)[number]) => ({ id: l.id, label: l.label, url: l.url, amount: l.amount })) : [],
       }
     })
     const totals = new Map<string, { invoiced: number; paid: number; outstanding: number; overdue: number }>()

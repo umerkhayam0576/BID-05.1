@@ -17,6 +17,9 @@ import { baseSecurityHeaders, serveFrontend } from './server/middleware/security
 import { payslipRoutes } from './server/hr/payslipRoutes'
 import { advanceRoutes } from './server/hr/advanceRoutes'
 import { offboardingRoutes } from './server/hr/offboardingRoutes'
+import { peopleRecordsRoutes } from './server/hr/peopleRecordsRoutes'
+import { contractorRoutes } from './server/hr/contractorRoutes'
+import { bidTrackerRoutes } from './server/sales/bids'
 import { communicationRoutes } from './server/communications/routes'
 import { groupRoutes } from './server/groups/routes'
 import { projectRoutes } from './server/projects/routes'
@@ -31,6 +34,9 @@ import { bankLinkRoutes } from './server/bankLinks/routes'
 import { connectedAppRoutes } from './server/connectedApps/routes'
 import { clientAreaRoutes } from './server/clientPortal/routes'
 import { entityDashboardRoutes } from './server/entity/dashboard'
+import { homeRoutes } from './server/home/routes'
+import { wealthRoutes } from './server/personal-finance/wealth'
+import { legalRoutes } from './server/ownership-legal/legal'
 import './server/reserve/service'
 import { qualityRoutes } from './server/quality/routes'
 import { salesRoutes } from './server/sales/routes'
@@ -60,6 +66,8 @@ import { validateStorageConfiguration } from './server/projects/fileStorage'
 
 export function createApp() {
   const app = express()
+  // Do not tell visitors which framework answers (X-Powered-By).
+  app.disable('x-powered-by')
 
   // How many reverse proxies sit in front of this server (0 or unset: none). Needed so req.ip is the visitor, not the proxy.
   const trustedProxies = Number(process.env.TRUST_PROXY ?? 0)
@@ -99,7 +107,9 @@ export function createApp() {
   app.use('/api/stripe', stripeRoutes)
   app.use('/api/entities', requireAuthentication, entityDashboardRoutes)
   app.use('/api/entities', requireAuthentication, entityRoutes)
+  app.use('/api/personal-finance', requireAuthentication, wealthRoutes)
   app.use('/api/personal-finance', requireAuthentication, personalFinanceRoutes)
+  app.use('/api/ownership-legal', requireAuthentication, legalRoutes)
   app.use('/api/ownership-legal', requireAuthentication, ownershipLegalRoutes)
 
   // All authenticated application APIs must pass through request authentication.
@@ -108,6 +118,9 @@ export function createApp() {
   app.use('/api/workspace/hr/leave', requireAuthentication, leaveRoutes)
   app.use('/api/workspace/hr/advances', requireAuthentication, advanceRoutes)
   app.use('/api/workspace/hr/offboarding', requireAuthentication, offboardingRoutes)
+  app.use('/api/workspace/hr/records', requireAuthentication, peopleRecordsRoutes)
+  app.use('/api/workspace/contractors', requireAuthentication, contractorRoutes)
+  app.use('/api/bid-tracker', requireAuthentication, bidTrackerRoutes)
   app.use('/api/workspace/hr', requireAuthentication, payslipRoutes)
   app.use('/api/workspace', requireAuthentication, workspaceRoutes)
   app.use('/api/comms', requireAuthentication, communicationRoutes)
@@ -117,6 +130,7 @@ export function createApp() {
   app.use('/api/contracts', requireAuthentication, contractRoutes)
   app.use('/api/reserve', requireAuthentication, reserveRoutes)
   app.use('/api/finance-overview', requireAuthentication, financeOverviewRoutes)
+  app.use('/api/home', requireAuthentication, homeRoutes)
   app.use('/api/reports', requireAuthentication, reportRoutes)
   app.use('/api/mobile', mobileRoutes)
   app.use('/api/bank-links', requireAuthentication, bankLinkRoutes)
@@ -187,8 +201,10 @@ export async function startServer() {
     serveFrontend(app, path.join(process.cwd(), 'dist'))
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`[server] running on http://0.0.0.0:${PORT}`)
+  // Behind a reverse proxy, set HOST=127.0.0.1 (or the private address) so the app port is not reachable from outside. Default: all interfaces.
+  const HOST = process.env.HOST?.trim() || '0.0.0.0'
+  app.listen(PORT, HOST, () => {
+    console.log(`[server] running on http://${HOST}:${PORT}`)
     startScheduler()
   })
 

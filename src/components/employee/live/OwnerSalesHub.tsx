@@ -1,3 +1,4 @@
+import { openDialLink } from '../../../utils/safeLink'
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { Phone } from 'lucide-react'
 import { LiveSales } from './LiveSales'
@@ -73,7 +74,7 @@ function Clients({ workspaceId }: { workspaceId: string }) {
       })
       const payload = await response.json().catch(() => null)
       if (!response.ok) throw new Error(payload?.error || `Request failed (${response.status})`)
-      if (payload.dialLink) window.location.href = payload.dialLink
+      openDialLink(payload.dialLink)
       setNotice(payload.notice)
     } catch (dialError) {
       setError(dialError instanceof Error ? dialError.message : 'Could not start the call')

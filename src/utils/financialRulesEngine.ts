@@ -520,67 +520,9 @@ export const DEFAULT_COMMISSION_SETTINGS: CommissionSettingsState = {
   clawbackWindowDays: 90,
   requireZeroQaErrors: true,
   percentageBasis: 'contract_value',
-  teams: [
-    {
-      id: 'team_a',
-      name: 'Team A (Commercial & Institutional)',
-      department: 'Pre-Construction',
-      useCustomRates: true,
-      salesCommissionRatePercent: 5.5,
-      recurringClientRatePercent: 3.0,
-      serviceBonusRatePercent: 2.5,
-      targetAmount: 250000,
-      currentAchievedAmount: 268500,
-      bonusPoolAmount: 5000,
-      splitType: 'equal_split',
-      members: [
-        { employeeId: 'EMP-103', employeeName: 'Syed Ahmed', role: 'Senior Civil & Structural Estimator', department: 'Pre-Construction' },
-        { employeeId: 'EMP-106', employeeName: 'Liam Scott', role: 'Junior MEP Quantity Surveyor', department: 'Pre-Construction' },
-        { employeeId: 'EMP-102', employeeName: 'Elena Rostova', role: 'Senior BIM / VDC Specialist & Lead', department: 'VDC & BIM' },
-      ],
-      notes: 'High-density commercial, institutional, and mixed-use bid deliverables.',
-    },
-    {
-      id: 'team_b',
-      name: 'Team B (Civil & Heavy Infrastructure)',
-      department: 'Pre-Construction & Engineering',
-      useCustomRates: true,
-      salesCommissionRatePercent: 6.0,
-      recurringClientRatePercent: 2.8,
-      serviceBonusRatePercent: 3.0,
-      targetAmount: 200000,
-      currentAchievedAmount: 215000,
-      bonusPoolAmount: 4000,
-      splitType: 'equal_split',
-      members: [
-        { employeeId: 'EMP-101', employeeName: 'Marcus Vance', role: 'Managing Principal & VP Pre-Con', department: 'Executive Leadership' },
-        { employeeId: 'EMP-103', employeeName: 'Syed Ahmed', role: 'Senior Civil & Structural Estimator', department: 'Pre-Construction' },
-        { employeeId: 'EMP-104', employeeName: 'David Chen', role: 'Senior MEP Systems Quantity Surveyor', department: 'Pre-Construction' },
-      ],
-      notes: 'Highways, rail, utilities, site civil earthwork, and concrete structures.',
-    },
-    {
-      id: 'team_c',
-      name: 'Team C (MEP Systems & Special Projects)',
-      department: 'Pre-Construction & Client Relations',
-      useCustomRates: false,
-      salesCommissionRatePercent: 5.0,
-      recurringClientRatePercent: 2.5,
-      serviceBonusRatePercent: 2.0,
-      targetAmount: 180000,
-      currentAchievedAmount: 165000,
-      bonusPoolAmount: 3600,
-      splitType: 'equal_split',
-      members: [
-        { employeeId: 'EMP-104', employeeName: 'David Chen', role: 'Senior MEP Systems Quantity Surveyor', department: 'Pre-Construction' },
-        { employeeId: 'EMP-106', employeeName: 'Liam Scott', role: 'Junior MEP Quantity Surveyor', department: 'Pre-Construction' },
-        { employeeId: 'EMP-105', employeeName: 'Rachel Green', role: 'Operations & Bid Coordinator', department: 'Client Relations' },
-      ],
-      notes: 'Mechanical, electrical, plumbing, lab cleanrooms, and accelerated packages.',
-    },
-  ],
+  teams: [],
   lastUpdated: new Date().toISOString().slice(0, 10),
-  updatedBy: 'Umer Khayam (CEO & Managing Partner)',
+  updatedBy: '',
   version: 1,
 };
 
@@ -671,53 +613,7 @@ export const DEFAULT_FINANCIAL_RULES_CONFIG: FinancialRulesAdjustmentConfig = {
     defaultPaymentMethod: 'credit_card',
     clawbackWindowDays: 90,
   },
-  teams: [
-    {
-      id: 'team_a',
-      name: 'Team A (Commercial & Institutional)',
-      department: 'Pre-Construction',
-      targetAmount: 250000,
-      currentAchievedAmount: 268500, // Target met ($268.5k / $250k = 107.4%)
-      bonusPoolAmount: 5000, // $5,000 bonus pool divided across 3 members = $1,666.67 each
-      splitType: 'equal_split',
-      members: [
-        { employeeId: 'EMP-103', employeeName: 'Syed Ahmed', role: 'Senior Civil & Structural Estimator', department: 'Pre-Construction' },
-        { employeeId: 'EMP-106', employeeName: 'Liam Scott', role: 'Junior MEP Quantity Surveyor', department: 'Pre-Construction' },
-        { employeeId: 'EMP-102', employeeName: 'Elena Rostova', role: 'Senior BIM / VDC Specialist & Lead', department: 'VDC & BIM' },
-      ],
-      notes: 'High-density commercial, institutional, and mixed-use bid deliverables.',
-    },
-    {
-      id: 'team_b',
-      name: 'Team B (Civil & Heavy Infrastructure)',
-      department: 'Pre-Construction & Engineering',
-      targetAmount: 200000,
-      currentAchievedAmount: 215000, // Target met ($215k / $200k = 107.5%)
-      bonusPoolAmount: 4000, // $4,000 bonus pool divided across 3 members = $1,333.33 each
-      splitType: 'equal_split',
-      members: [
-        { employeeId: 'EMP-101', employeeName: 'Marcus Vance', role: 'Managing Principal & VP Pre-Con', department: 'Executive Leadership' },
-        { employeeId: 'EMP-103', employeeName: 'Syed Ahmed', role: 'Senior Civil & Structural Estimator', department: 'Pre-Construction' },
-        { employeeId: 'EMP-104', employeeName: 'David Chen', role: 'Senior MEP Systems Quantity Surveyor', department: 'Pre-Construction' },
-      ],
-      notes: 'Highways, rail, utilities, site civil earthwork, and concrete structures.',
-    },
-    {
-      id: 'team_c',
-      name: 'Team C (MEP Systems & Special Projects)',
-      department: 'Pre-Construction & Client Relations',
-      targetAmount: 180000,
-      currentAchievedAmount: 165000, // 91.7% ($15,000 remaining to unlock pool)
-      bonusPoolAmount: 3600, // $3,600 bonus pool ($1,200 each once target met)
-      splitType: 'equal_split',
-      members: [
-        { employeeId: 'EMP-104', employeeName: 'David Chen', role: 'Senior MEP Systems Quantity Surveyor', department: 'Pre-Construction' },
-        { employeeId: 'EMP-106', employeeName: 'Liam Scott', role: 'Junior MEP Quantity Surveyor', department: 'Pre-Construction' },
-        { employeeId: 'EMP-105', employeeName: 'Rachel Green', role: 'Operations & Bid Coordinator', department: 'Client Relations' },
-      ],
-      notes: 'Mechanical, electrical, plumbing, lab cleanrooms, and accelerated packages.',
-    },
-  ],
+  teams: [],
   serviceEarlyDelivery: {
     rewardMode: 'flat_dollar', // 'flat_dollar' ($) or 'percentage' (%)
     tier24h: 500, // $500 or 1.5%
@@ -727,7 +623,7 @@ export const DEFAULT_FINANCIAL_RULES_CONFIG: FinancialRulesAdjustmentConfig = {
     percentageBasis: 'contract_value',
   },
   lastUpdated: new Date().toISOString().slice(0, 10),
-  updatedBy: 'Umer Khayam (CEO & Managing Partner)',
+  updatedBy: '',
 };
 
 /**

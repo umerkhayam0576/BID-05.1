@@ -36,7 +36,7 @@ const OWN_DATA: Array<RegExp> = [
   /^(GET|POST) \/api\/connected-apps(\/providers|\/connect|\/:id\/(disconnect|send-email|export-report))?$/,
   /^[A-Z]+ \/api\/mobile\/(auth\/(logout|step-up)|devices.*)$/,
   /^(GET|POST) \/api\/entities\/$/,
-  /^(GET|POST) \/api\/stripe\/(status|checkout)$/,
+  /^GET \/api\/stripe\/status$/,
   // These return only rows whose owner is the caller's own user id; the workspace id in the request is ignored.
   /^GET \/api\/workspace\/memberships$/,
   /^GET \/api\/groups\/$/,

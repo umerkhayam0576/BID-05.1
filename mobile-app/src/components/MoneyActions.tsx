@@ -82,7 +82,7 @@ export function InvoicesToCollect({ workspaceId, accounts, onDone }: { workspace
     setBusy(true); setError(null); setMessage(null)
     const acct = accountId || accounts.find((a) => a.currency === i.currency)?.id || ''
     try {
-      await api.post(`/api/finance/company/invoices/${encodeURIComponent(i.invoiceNumber)}/payments`, { workspaceId, amount: Number(amount), paymentMethod: method, ...(acct ? { accountId: acct } : {}), paymentDate: t })
+      await api.post(`/api/finance/company/invoices/${encodeURIComponent(i.invoiceNumber)}/payments`, { workspaceId, amount: Number(amount), paymentMethod: method, ...(acct ? { accountId: acct } : {}), paymentDate: t, partial: true })
       setMessage(`Payment on ${i.invoiceNumber} recorded.`); setPayingId(null); setAmount(''); await list.reload(); await onDone()
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not record the payment') } finally { setBusy(false) }
   }
@@ -109,11 +109,67 @@ export function InvoicesToCollect({ workspaceId, accounts, onDone }: { workspace
                 {isMoney(amount) && Number(amount) > i.balance ? <Body muted small>That is more than the {fmtMoney(i.balance, i.currency)} still owed.</Body> : null}
                 <Button title="Cancel" kind="secondary" onPress={() => setPayingId(null)} />
               </View>
-            ) : <Button title="Record a payment" kind="secondary" onPress={() => { setPayingId(i.id); setAmount(String(i.balance)); setMessage(null); setError(null) }} />}
+            ) : (
+              <View style={{ gap: space.sm }}>
+                <Button title="Record a payment" kind="secondary" onPress={() => { setPayingId(i.id); setAmount(String(i.balance)); setMessage(null); setError(null) }} />
+                <PaymentLinks workspaceId={workspaceId} invoiceNumber={i.invoiceNumber} />
+              </View>
+            )}
           </Card>
         )
       })}
     </>
+  )
+}
+
+interface PaymentLink { id: string; provider: 'stripe' | 'other'; url: string; label: string | null; amount: string | null; currency: string; status: 'active' | 'paid' | 'cancelled'; sentAt: string | null }
+interface LinkSummary { owing: string; stripeAvailable: boolean; links: PaymentLink[] }
+
+/** The links the client can pay an invoice through: make a Stripe page, or paste any gateway's link, then send it to the client. */
+function PaymentLinks({ workspaceId, invoiceNumber }: { workspaceId: string; invoiceNumber: string }) {
+  const { api } = useAuth()
+  const [open, setOpen] = useState(false)
+  const [data, setData] = useState<LinkSummary | null>(null)
+  const [url, setUrl] = useState('')
+  const [amount, setAmount] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
+  const base = `/api/finance/company/invoices/${encodeURIComponent(invoiceNumber)}/payment-links`
+  const load = async () => { try { setData(await api.get<LinkSummary>(base, { workspaceId })) } catch (e) { setError(e instanceof Error ? e.message : 'Could not load the links') } }
+  const act = async (work: () => Promise<string>) => {
+    setBusy(true); setError(null); setMessage(null)
+    try { setMessage(await work()); await load() } catch (e) { setError(e instanceof Error ? e.message : 'That did not work') } finally { setBusy(false) }
+  }
+  if (!open) return <Button title="Payment link" kind="secondary" onPress={() => { setOpen(true); void load() }} />
+  const amountOk = amount.trim() === '' || (isMoney(amount) && Number(amount) > 0)
+  return (
+    <View style={{ gap: space.sm }}>
+      <Body muted small>The client can pay with any method the link offers. The payment is recorded here by itself when the gateway reports it.</Body>
+      {message ? <Notice kind="ok">{message}</Notice> : null}
+      {error ? <Notice>{error}</Notice> : null}
+      {(data?.links ?? []).map((l) => (
+        <View key={l.id} style={{ gap: 4 }}>
+          <Row style={{ justifyContent: 'space-between' }}><Chip tone={l.status === 'active' ? 'info' : l.status === 'paid' ? 'ok' : 'danger'}>{l.status}</Chip><Body small>{l.label || (l.provider === 'stripe' ? 'Stripe page' : 'Gateway link')}{l.amount ? ` · ${fmtMoney(l.amount, l.currency)}` : ''}</Body></Row>
+          <Body muted small>{l.url}</Body>
+          {l.status === 'active' ? (
+            <Row style={{ flexWrap: 'wrap' }}>
+              <Button title="Send to client" busy={busy} onPress={() => void act(async () => { const r = await api.post<{ queued: number }>(`/api/finance/company/payment-links/${l.id}/send`, { workspaceId }); return `Sent to ${r.queued} address${r.queued === 1 ? '' : 'es'}.` })} />
+              <Button title="Switch off" kind="secondary" busy={busy} onPress={() => void act(async () => { await api.post(`/api/finance/company/payment-links/${l.id}/cancel`, { workspaceId }); return 'Link switched off.' })} />
+            </Row>
+          ) : null}
+        </View>
+      ))}
+      {data && Number(data.owing) > 0 ? (
+        <View style={{ gap: space.sm }}>
+          <Field label="Link from your payment gateway (https://…)" value={url} onChangeText={setUrl} autoCapitalize="none" keyboardType="url" />
+          <Field label={`Amount it asks for (optional, up to ${data.owing})`} keyboardType="decimal-pad" value={amount} onChangeText={setAmount} />
+          <Button title="Add this link" busy={busy} disabled={!/^https:\/\/\S+$/.test(url.trim()) || !amountOk} onPress={() => void act(async () => { await api.post(base, { workspaceId, provider: 'other', url: url.trim(), ...(amount.trim() ? { amount: amount.trim() } : {}) }); setUrl(''); setAmount(''); return 'Link added.' })} />
+          {data.stripeAvailable ? <Button title="Make a Stripe page" kind="secondary" busy={busy} disabled={!amountOk} onPress={() => void act(async () => { await api.post(base, { workspaceId, provider: 'stripe', ...(amount.trim() ? { amount: amount.trim() } : {}) }); setAmount(''); return 'Stripe page made.' })} /> : null}
+        </View>
+      ) : null}
+      <Button title="Close" kind="secondary" onPress={() => setOpen(false)} />
+    </View>
   )
 }
 

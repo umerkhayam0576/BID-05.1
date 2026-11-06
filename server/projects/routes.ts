@@ -10,7 +10,7 @@ import { companyAllowedExtensions } from './fileTypes'
 import { assertReadyForReview, assertReadyToApprove, parseDefects, qualitySettings, recordDefects, recordDelivery, recordDeliveryEvent, currentDelivery } from '../quality/gates'
 import { notifyUsers } from '../communications/routes'
 import {
-  clients, deliverableVersions, memberships, messagePolicies, projectAccess, projectDeliverables, projectMessages,
+  clients, deliverableVersions, financeInvoices, memberships, messagePolicies, projectAccess, projectDeliverables, projectMessages,
   projectTasks, projects, securityAlerts, users, workspaces,
 } from '../db/app-schema'
 import { DEFAULT_RULES, ruleLabels, scanWithRules, severityOf, type RuleToggles } from '../../src/shared/messagePolicy'
@@ -153,6 +153,11 @@ projectRoutes.post('/clients', async (req, res) => {
     if (!name) throw new HttpError(400, 'A client needs a name')
     const [client] = await db.insert(clients).values({
       workspaceId, name, company: text(req.body?.company, 160) || null, email: text(req.body?.email, 254) || null, phone: text(req.body?.phone, 60) || null, ownerUserId: ctx.userId,
+      metadata: {
+        ...(text(req.body?.agreementTier, 60) ? { agreementTier: text(req.body.agreementTier, 60) } : {}),
+        ...(text(req.body?.division, 120) ? { division: text(req.body.division, 120) } : {}),
+        ...(text(req.body?.contactTitle, 120) ? { contactTitle: text(req.body.contactTitle, 120) } : {}),
+      },
     }).returning()
     await recordAudit(req, { workspaceId, action: 'client.created', entityType: 'client', entityId: client.id, after: { name } })
     return res.status(201).json({ id: client.id })
@@ -167,6 +172,38 @@ projectRoutes.get('/clients', async (req, res) => {
       .from(clients).where(eq(clients.workspaceId, workspaceId)).orderBy(asc(clients.name))
     return res.json({ clients: rows })
   } catch (error) { return fail(res, error, 'Failed to load clients') }
+})
+
+/** Client accounts with their live numbers: open projects and what has been invoiced and paid, per currency (never mixed). */
+projectRoutes.get('/clients/accounts', async (req, res) => {
+  try {
+    const { workspaceId, ctx } = await context(req)
+    if (!ctx.permissions.includes('clients.view') && !ctx.permissions.includes('clients.manage')) throw new HttpError(403, 'Permission denied: clients.view')
+    const rows = await db.select().from(clients).where(eq(clients.workspaceId, workspaceId)).orderBy(asc(clients.name))
+    const projectRows = await db.select({ clientId: projects.clientId, name: projects.name, status: projects.status })
+      .from(projects).where(and(eq(projects.workspaceId, workspaceId), ne(projects.status, 'cancelled')))
+    const money = await db.select({
+      clientId: financeInvoices.clientId, currency: financeInvoices.currency,
+      invoiced: sql<string>`coalesce(sum(${financeInvoices.totalAmount}), 0)`, paid: sql<string>`coalesce(sum(${financeInvoices.paidAmount}), 0)`,
+      overdue: sql<number>`count(*) filter (where ${financeInvoices.dueDate} < current_date and ${financeInvoices.status} not in ('paid'))::int`,
+    }).from(financeInvoices)
+      .where(and(eq(financeInvoices.workspaceId, workspaceId), sql`${financeInvoices.status} not in ('draft', 'void', 'cancelled')`))
+      .groupBy(financeInvoices.clientId, financeInvoices.currency)
+    return res.json({
+      canManage: ctx.permissions.includes('clients.manage'),
+      accounts: rows.map((client: typeof rows[number]) => {
+        const meta = (client.metadata ?? {}) as { agreementTier?: string; division?: string; contactTitle?: string }
+        const open = projectRows.filter((p: { clientId: string | null; status: string }) => p.clientId === client.id && p.status !== 'completed')
+        return {
+          id: client.id, name: client.name, company: client.company, email: client.email, phone: client.phone, status: client.status,
+          agreementTier: meta.agreementTier ?? null, division: meta.division ?? null, contactTitle: meta.contactTitle ?? null,
+          activeProjects: open.length, activeProjectNames: open.slice(0, 3).map((p: { name: string }) => p.name),
+          money: money.filter((m: { clientId: string | null }) => m.clientId === client.id)
+            .map((m: { currency: string; invoiced: string; paid: string; overdue: number }) => ({ currency: m.currency, invoiced: Number(m.invoiced), paid: Number(m.paid), overdueInvoices: m.overdue })),
+        }
+      }),
+    })
+  } catch (error) { return fail(res, error, 'Failed to load client accounts') }
 })
 
 /* ------------------------------------------------------------------ projects */

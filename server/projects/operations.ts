@@ -10,7 +10,7 @@ import {
   projectSettings, projectTasks, projects, timeEntries, users,
 } from '../db/app-schema'
 import { fromCents, toCents } from '../commissions/engine'
-import { deadlineStatus, DEFAULT_WORK_SETTINGS, isValidTimezone, localNow } from './deadline'
+import { addWorkingDays, deadlineStatus, DEFAULT_WORK_SETTINGS, isValidTimezone, localNow } from './deadline'
 import type { WorkSettings } from './deadline'
 import { BLOCKED_EXTENSIONS, EXTENSION_PRESETS, defaultExtensions, normalizeExtensionList } from './fileStorage'
 
@@ -140,6 +140,7 @@ projectOpsRoutes.get('/settings', async (req, res) => {
     return res.json({
       startRule: row?.startRule ?? 'none', depositPercent: row?.depositPercent ?? null, ...settings, configured: Boolean(row),
       qaRequired: row?.qaRequired ?? false, notifyClientsByEmail: row?.notifyClientsByEmail ?? true, acceptanceReminderDays: row?.acceptanceReminderDays ?? null, remindClients: row?.remindClients ?? false,
+      deliveryDays: row?.deliveryDays ?? null, paymentReminderDays: row?.paymentReminderDays ?? null, smsClients: row?.smsClients ?? false,
       allowedFileExtensions: row?.allowedFileExtensions ?? null, defaultFileExtensions: defaultExtensions(), blockedFileExtensions: Array.from(BLOCKED_EXTENSIONS).sort(),
       fileTypePresets: Object.entries(EXTENSION_PRESETS).map(([id, p]) => ({ id, label: p.label, extensions: p.extensions })),
       canConfigure: ctx.permissions.includes('projects.override'),
@@ -181,6 +182,16 @@ projectOpsRoutes.put('/settings', async (req, res) => {
         acceptanceReminderDays = days
       }
     }
+    // Whole days between 1 and 365, or empty to turn it off; not sent keeps the current value.
+    const dayCount = (value: unknown, current: number | null, name: string) => {
+      if (value === undefined) return current
+      if (value === null || value === '') return null
+      const days = Number(value)
+      if (!Number.isInteger(days) || days < 1 || days > 365) throw new HttpError(400, `${name} must be a whole number of days between 1 and 365, or empty to turn it off`)
+      return days
+    }
+    const deliveryDays = dayCount(body.deliveryDays, before?.deliveryDays ?? null, 'deliveryDays')
+    const paymentReminderDays = dayCount(body.paymentReminderDays, before?.paymentReminderDays ?? null, 'paymentReminderDays')
     // File types: not sent keeps the current choice, null goes back to the standard list, a list replaces it.
     let allowedFileExtensions: string[] | null = (before?.allowedFileExtensions as string[] | null | undefined) ?? null
     if (body.allowedFileExtensions !== undefined) {
@@ -193,13 +204,13 @@ projectOpsRoutes.put('/settings', async (req, res) => {
       allowedFileExtensions,
       startRule, depositPercent, workingDays: [...workingDays].sort(), holidays: [...new Set(holidays as string[])].sort(), timezone,
       qaRequired: flag(body.qaRequired, before?.qaRequired ?? false), notifyClientsByEmail: flag(body.notifyClientsByEmail, before?.notifyClientsByEmail ?? true),
-      acceptanceReminderDays, remindClients: flag(body.remindClients, before?.remindClients ?? false), updatedByUserId: ctx.userId, updatedAt: new Date(),
+      acceptanceReminderDays, deliveryDays, paymentReminderDays, smsClients: flag(body.smsClients, before?.smsClients ?? false), remindClients: flag(body.remindClients, before?.remindClients ?? false), updatedByUserId: ctx.userId, updatedAt: new Date(),
     }
     await db.insert(projectSettings).values({ workspaceId, ...values }).onConflictDoUpdate({ target: projectSettings.workspaceId, set: values })
     await recordAudit(req, {
       workspaceId, action: 'project.settings_changed', entityType: 'project_settings',
       before: before ? { startRule: before.startRule, depositPercent: before.depositPercent, timezone: before.timezone } : undefined,
-      after: { startRule, depositPercent, fileTypes: allowedFileExtensions ?? 'standard list', workingDays: values.workingDays, holidays: values.holidays.length, timezone, qaRequired: values.qaRequired, notifyClientsByEmail: values.notifyClientsByEmail, acceptanceReminderDays, remindClients: values.remindClients },
+      after: { startRule, depositPercent, fileTypes: allowedFileExtensions ?? 'standard list', workingDays: values.workingDays, holidays: values.holidays.length, timezone, qaRequired: values.qaRequired, notifyClientsByEmail: values.notifyClientsByEmail, acceptanceReminderDays, deliveryDays, paymentReminderDays, smsClients: values.smsClients, remindClients: values.remindClients },
     })
     return res.json({ ok: true })
   } catch (error) { return fail(res, error, 'Could not save project settings') }
@@ -301,6 +312,35 @@ async function staffOnProject(projectId: string): Promise<string[]> {
 async function notifyAssignmentNeeded(workspaceId: string, project: typeof projects.$inferSelect, reason: string) {
   const managers = await db.select({ userId: projectAccess.userId }).from(projectAccess).where(and(eq(projectAccess.projectId, project.id), eq(projectAccess.accessRole, 'manager')))
   await notifyUsers(workspaceId, managers.map((m: { userId: string }) => m.userId), { type: 'job', title: 'Project needs someone assigned', body: `${project.name}: ${reason}`, entityType: 'project', entityId: project.id })
+}
+
+/**
+ * Starts a project by itself when the money that was asked for (deposit or full payment) has arrived. It never overrides a rule: if the rule is
+ * not met, or the company has no payment rule, nothing happens. The project is given its delivery date from the company's delivery time when it has none.
+ */
+export async function autoActivateProject(workspaceId: string, projectId: string, actorUserId: string): Promise<{ activated: boolean; dueDate: string | null }> {
+  const settings = await loadSettings(workspaceId)
+  const rule = settings?.startRule
+  if (rule !== 'deposit' && rule !== 'full_payment') return { activated: false, dueDate: null }
+  const outcome = await db.transaction(async (tx: any) => {
+    const [project] = await tx.select().from(projects).where(and(eq(projects.workspaceId, workspaceId), eq(projects.id, projectId))).for('update').limit(1)
+    if (!project || (project.status !== 'planning' && project.status !== 'on_hold')) return null
+    const readiness = await evaluateStartRule(workspaceId, project)
+    if (!readiness.satisfied) return null
+    const startDate = project.startDate ?? new Date().toISOString().slice(0, 10)
+    const dueDate = project.dueDate ?? (settings?.deliveryDays ? addWorkingDays(startDate, settings.deliveryDays, workSettingsFrom(settings)) : null)
+    await tx.update(projects).set({ status: 'active', startDate, dueDate, updatedAt: new Date() }).where(eq(projects.id, project.id))
+    await tx.insert(projectEvents).values({ workspaceId, projectId, eventType: 'activated', actorUserId, detail: { rule: readiness.rule, collected: readiness.collected, required: readiness.required, automatic: true, dueDate } })
+    return { project, dueDate, readiness }
+  })
+  if (!outcome) return { activated: false, dueDate: null }
+  const { recordSystemAudit } = await import('../audit/auditLog')
+  await recordSystemAudit({ workspaceId, action: 'project.activated', entityType: 'project', entityId: projectId, before: { status: outcome.project.status }, after: { status: 'active', rule: outcome.readiness.rule, automatic: true, dueDate: outcome.dueDate } })
+  if ((await staffOnProject(projectId)).length === 0) {
+    await db.insert(projectEvents).values({ workspaceId, projectId, eventType: 'queued', actorUserId, detail: { reason: 'Activated with nobody assigned' } })
+    await notifyAssignmentNeeded(workspaceId, outcome.project, 'it is active but nobody is assigned yet')
+  }
+  return { activated: true, dueDate: outcome.dueDate }
 }
 
 projectOpsRoutes.post('/:projectId/activate', async (req, res) => {

@@ -340,6 +340,63 @@ CREATE TABLE "app_bank_links" (
 	CONSTRAINT "app_bank_links_status_check" CHECK ("app_bank_links"."status" IN ('pending', 'active', 'needs_reconnect', 'disconnected'))
 );
 
+CREATE TABLE "app_bid_rfis" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"rfi_number" integer NOT NULL,
+	"title" text NOT NULL,
+	"description" text DEFAULT '' NOT NULL,
+	"client_name" text NOT NULL,
+	"project_name" text NOT NULL,
+	"assigned_to" text,
+	"priority" text DEFAULT 'medium' NOT NULL,
+	"status" text DEFAULT 'awaiting_response' NOT NULL,
+	"csi_division" text,
+	"delta_cost" numeric(14, 2) DEFAULT '0' NOT NULL,
+	"delta_tonnage" numeric(12, 2) DEFAULT '0' NOT NULL,
+	"due_date" date,
+	"linked_bid_id" uuid,
+	"resolved_note" text,
+	"resolved_at" timestamp with time zone,
+	"delta_applied_at" timestamp with time zone,
+	"created_by_user_id" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_bid_rfis_workspace_number_unique" UNIQUE("workspace_id","rfi_number"),
+	CONSTRAINT "app_bid_rfis_title_check" CHECK (length(trim("app_bid_rfis"."title")) between 1 and 200),
+	CONSTRAINT "app_bid_rfis_priority_check" CHECK ("app_bid_rfis"."priority" in ('critical', 'high', 'medium', 'low')),
+	CONSTRAINT "app_bid_rfis_status_check" CHECK ("app_bid_rfis"."status" in ('awaiting_response', 'draft_ready', 'under_review', 'resolved'))
+);
+
+CREATE TABLE "app_bids" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"bid_number" integer NOT NULL,
+	"title" text NOT NULL,
+	"division_scope" text,
+	"client_name" text NOT NULL,
+	"amount" numeric(14, 2) NOT NULL,
+	"currency" text DEFAULT 'USD' NOT NULL,
+	"due_date" date,
+	"status" text DEFAULT 'active' NOT NULL,
+	"win_percent" integer DEFAULT 50 NOT NULL,
+	"takeoff_progress" integer DEFAULT 0 NOT NULL,
+	"rfi_blocker" text,
+	"spec_validated" boolean DEFAULT false NOT NULL,
+	"estimator" text,
+	"notes" text,
+	"created_by_user_id" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_bids_workspace_number_unique" UNIQUE("workspace_id","bid_number"),
+	CONSTRAINT "app_bids_id_workspace_unique" UNIQUE("id","workspace_id"),
+	CONSTRAINT "app_bids_title_check" CHECK (length(trim("app_bids"."title")) between 1 and 200),
+	CONSTRAINT "app_bids_amount_check" CHECK ("app_bids"."amount" >= 0),
+	CONSTRAINT "app_bids_status_check" CHECK ("app_bids"."status" in ('active', 'submitted', 'under_review', 'awarded', 'lost')),
+	CONSTRAINT "app_bids_win_check" CHECK ("app_bids"."win_percent" between 0 and 100),
+	CONSTRAINT "app_bids_takeoff_check" CHECK ("app_bids"."takeoff_progress" between 0 and 100)
+);
+
 CREATE TABLE "app_budget_changes" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"workspace_id" uuid NOT NULL,
@@ -723,6 +780,53 @@ CREATE TABLE "app_connected_accounts" (
 	CONSTRAINT "app_connected_accounts_status_check" CHECK ("app_connected_accounts"."status" IN ('active', 'needs_reconnect', 'disconnected'))
 );
 
+CREATE TABLE "app_contractor_invoices" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"contractor_id" uuid NOT NULL,
+	"project_id" uuid,
+	"invoice_number" text,
+	"description" text DEFAULT '' NOT NULL,
+	"hours" numeric(10, 2) DEFAULT '0' NOT NULL,
+	"amount" numeric(14, 2) NOT NULL,
+	"currency" text NOT NULL,
+	"invoice_date" date NOT NULL,
+	"status" text DEFAULT 'submitted' NOT NULL,
+	"approved_by_user_id" text,
+	"paid_at" timestamp with time zone,
+	"created_by_user_id" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_contractor_invoices_amount_check" CHECK ("app_contractor_invoices"."amount" > 0),
+	CONSTRAINT "app_contractor_invoices_hours_check" CHECK ("app_contractor_invoices"."hours" >= 0),
+	CONSTRAINT "app_contractor_invoices_status_check" CHECK ("app_contractor_invoices"."status" in ('submitted', 'approved', 'paid', 'rejected'))
+);
+
+CREATE TABLE "app_contractors" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"name" text NOT NULL,
+	"discipline" text DEFAULT '' NOT NULL,
+	"active_project" text,
+	"email" text,
+	"phone" text,
+	"hourly_rate" numeric(14, 2) DEFAULT '0' NOT NULL,
+	"currency" text DEFAULT 'USD' NOT NULL,
+	"tax_form_status" text DEFAULT 'missing' NOT NULL,
+	"tax_form_expires_on" date,
+	"status" text DEFAULT 'active' NOT NULL,
+	"notes" text,
+	"created_by_user_id" text NOT NULL,
+	"updated_by_user_id" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_contractors_id_workspace_unique" UNIQUE("id","workspace_id"),
+	CONSTRAINT "app_contractors_name_check" CHECK (length(trim("app_contractors"."name")) between 1 and 160),
+	CONSTRAINT "app_contractors_rate_check" CHECK ("app_contractors"."hourly_rate" >= 0),
+	CONSTRAINT "app_contractors_tax_form_check" CHECK ("app_contractors"."tax_form_status" in ('missing', 'received', 'expired')),
+	CONSTRAINT "app_contractors_status_check" CHECK ("app_contractors"."status" in ('active', 'ended'))
+);
+
 CREATE TABLE "app_contracts" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"workspace_id" uuid NOT NULL,
@@ -1046,6 +1150,7 @@ CREATE TABLE "app_finance_payments" (
 	"status" text DEFAULT 'pending' NOT NULL,
 	"recorded_by_user_id" text NOT NULL,
 	"notes" text,
+	"external_ref" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
@@ -1186,7 +1291,6 @@ CREATE TABLE "app_hr_leave_policies" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "app_hr_leave_policies_type_unique" UNIQUE("workspace_id","leave_type"),
-	CONSTRAINT "app_hr_leave_policies_type_check" CHECK ("app_hr_leave_policies"."leave_type" IN ('annual', 'sick', 'unpaid', 'other')),
 	CONSTRAINT "app_hr_leave_policies_allowance_check" CHECK ("app_hr_leave_policies"."annual_allowance_days" IS NULL OR ("app_hr_leave_policies"."annual_allowance_days" >= 0 AND "app_hr_leave_policies"."annual_allowance_days" <= 366)),
 	CONSTRAINT "app_hr_leave_policies_carry_check" CHECK ("app_hr_leave_policies"."carry_over_max_days" >= 0 AND "app_hr_leave_policies"."carry_over_max_days" <= 366)
 );
@@ -1206,7 +1310,6 @@ CREATE TABLE "app_hr_leave_requests" (
 	"created_by_user_id" text NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "app_hr_leave_requests_dates_check" CHECK ("app_hr_leave_requests"."end_date" >= "app_hr_leave_requests"."start_date"),
-	CONSTRAINT "app_hr_leave_requests_type_check" CHECK ("app_hr_leave_requests"."leave_type" IN ('annual', 'sick', 'unpaid', 'other')),
 	CONSTRAINT "app_hr_leave_requests_status_check" CHECK ("app_hr_leave_requests"."status" IN ('pending', 'approved', 'declined', 'cancelled'))
 );
 
@@ -1277,6 +1380,61 @@ CREATE TABLE "app_hr_payroll_runs" (
 	CONSTRAINT "app_hr_payroll_runs_currency_check" CHECK ("app_hr_payroll_runs"."currency" ~ '^[A-Z]{3}$'),
 	CONSTRAINT "app_hr_payroll_runs_status_check" CHECK ("app_hr_payroll_runs"."status" IN ('draft', 'approved', 'paid', 'cancelled')),
 	CONSTRAINT "app_hr_payroll_runs_total_check" CHECK ("app_hr_payroll_runs"."total_gross" > 0)
+);
+
+CREATE TABLE "app_hr_people_record_files" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"record_id" uuid NOT NULL,
+	"version_number" integer NOT NULL,
+	"file_path" text NOT NULL,
+	"file_name" text NOT NULL,
+	"mime_type" text NOT NULL,
+	"file_size" integer NOT NULL,
+	"sha256" text NOT NULL,
+	"uploaded_by_user_id" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_hr_people_record_files_record_version_unique" UNIQUE("record_id","version_number"),
+	CONSTRAINT "app_hr_people_record_files_size_check" CHECK ("app_hr_people_record_files"."file_size" > 0)
+);
+
+CREATE TABLE "app_hr_people_records" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"employee_id" uuid,
+	"parent_id" uuid,
+	"record_type" text NOT NULL,
+	"title" text NOT NULL,
+	"status" text NOT NULL,
+	"due_date" date,
+	"details" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"created_by_user_id" text NOT NULL,
+	"updated_by_user_id" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_hr_people_records_id_workspace_unique" UNIQUE("id","workspace_id"),
+	CONSTRAINT "app_hr_people_records_type_check" CHECK ("app_hr_people_records"."record_type" in ('requisition', 'candidate', 'onboarding_task', 'probation', 'performance_review', 'training', 'certification', 'employment_document', 'equipment', 'hr_case')),
+	CONSTRAINT "app_hr_people_records_title_check" CHECK (length(trim("app_hr_people_records"."title")) between 1 and 160),
+	CONSTRAINT "app_hr_people_records_status_check" CHECK ("app_hr_people_records"."status" in ('open', 'on_hold', 'filled', 'cancelled', 'applied', 'screening', 'interview', 'offer', 'hired', 'rejected', 'pending', 'in_progress', 'completed', 'waived', 'scheduled', 'passed', 'extended', 'failed', 'draft', 'planned', 'active', 'expired', 'revoked', 'current', 'archived', 'assigned', 'returned', 'lost', 'investigating', 'resolved', 'closed'))
+);
+
+CREATE TABLE "app_invoice_payment_links" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"invoice_id" uuid NOT NULL,
+	"provider" text NOT NULL,
+	"url" text NOT NULL,
+	"label" text,
+	"amount" numeric(14, 2),
+	"currency" text NOT NULL,
+	"external_ref" text,
+	"status" text DEFAULT 'active' NOT NULL,
+	"sent_at" timestamp with time zone,
+	"created_by_user_id" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_invoice_payment_links_provider_check" CHECK ("app_invoice_payment_links"."provider" in ('stripe', 'other')),
+	CONSTRAINT "app_invoice_payment_links_status_check" CHECK ("app_invoice_payment_links"."status" in ('active', 'paid', 'cancelled'))
 );
 
 CREATE TABLE "app_jobs" (
@@ -1377,6 +1535,7 @@ CREATE TABLE "app_legal_documents" (
 	"workspace_id" uuid NOT NULL,
 	"title" text NOT NULL,
 	"document_type" text NOT NULL,
+	"counterparty" text,
 	"status" text DEFAULT 'draft' NOT NULL,
 	"effective_date" date,
 	"expiration_date" date,
@@ -1423,6 +1582,17 @@ CREATE TABLE "app_message_policies" (
 	"alert_recipient_user_ids" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"updated_by_user_id" text,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "app_mfa_challenges" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"user_id" uuid NOT NULL,
+	"token_hash" text NOT NULL,
+	"attempts" integer DEFAULT 0 NOT NULL,
+	"expires_at" timestamp with time zone NOT NULL,
+	"used_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_mfa_challenges_token_hash_unique" UNIQUE("token_hash")
 );
 
 CREATE TABLE "app_mobile_devices" (
@@ -1651,6 +1821,8 @@ CREATE TABLE "app_personal_accounts" (
 	"currency" text DEFAULT 'USD' NOT NULL,
 	"opening_balance" numeric(14, 2) DEFAULT '0' NOT NULL,
 	"status" text DEFAULT 'active' NOT NULL,
+	"provider" text,
+	"institution_name" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
@@ -1778,6 +1950,22 @@ CREATE TABLE "app_personal_transactions" (
 	CONSTRAINT "app_personal_transactions_source_date_unique" UNIQUE("user_id","source_type","source_id","transaction_date")
 );
 
+CREATE TABLE "app_personal_wealth_events" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"user_id" uuid NOT NULL,
+	"workspace_id" uuid,
+	"kind" text NOT NULL,
+	"amount" numeric(14, 2) NOT NULL,
+	"currency" text NOT NULL,
+	"event_date" date NOT NULL,
+	"account_id" uuid,
+	"reference" text,
+	"notes" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_personal_wealth_events_kind_check" CHECK ("app_personal_wealth_events"."kind" in ('capital_contribution', 'loan_repayment')),
+	CONSTRAINT "app_personal_wealth_events_amount_check" CHECK ("app_personal_wealth_events"."amount" > 0)
+);
+
 CREATE TABLE "app_project_access" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"workspace_id" uuid NOT NULL,
@@ -1874,6 +2062,9 @@ CREATE TABLE "app_project_settings" (
 	"qa_required" boolean DEFAULT false NOT NULL,
 	"notify_clients_by_email" boolean DEFAULT true NOT NULL,
 	"acceptance_reminder_days" integer,
+	"delivery_days" integer,
+	"payment_reminder_days" integer,
+	"sms_clients" boolean DEFAULT false NOT NULL,
 	"remind_clients" boolean DEFAULT false NOT NULL,
 	"allowed_file_extensions" jsonb,
 	"terminology" jsonb,
@@ -2323,6 +2514,17 @@ CREATE TABLE "app_user_credentials" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
+CREATE TABLE "app_user_mfa" (
+	"user_id" uuid PRIMARY KEY NOT NULL,
+	"secret_enc" text NOT NULL,
+	"enabled_at" timestamp with time zone,
+	"last_used_step" integer DEFAULT 0 NOT NULL,
+	"failed_attempts" integer DEFAULT 0 NOT NULL,
+	"locked_until" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
 CREATE TABLE "app_user_profiles" (
 	"user_id" uuid PRIMARY KEY NOT NULL,
 	"phone" text,
@@ -2340,6 +2542,14 @@ CREATE TABLE "app_user_profiles" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "app_user_profiles_personal_finance_id_unique" UNIQUE("personal_finance_id")
+);
+
+CREATE TABLE "app_user_recovery_codes" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"user_id" uuid NOT NULL,
+	"code_hash" text NOT NULL,
+	"used_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
 CREATE TABLE "app_user_roles" (
@@ -2403,6 +2613,7 @@ CREATE TABLE "app_workspaces" (
 	"country" text,
 	"tax_id" text,
 	"currency" text DEFAULT 'USD' NOT NULL,
+	"metadata" jsonb DEFAULT '{}'::jsonb NOT NULL,
 	"created_by_user_id" text,
 	"status" text DEFAULT 'active' NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -2410,8 +2621,10 @@ CREATE TABLE "app_workspaces" (
 	CONSTRAINT "app_workspaces_slug_unique" UNIQUE("slug")
 );
 
+ALTER TABLE "app_bid_rfis" ADD CONSTRAINT "app_bid_rfis_linked_bid_fk" FOREIGN KEY ("linked_bid_id") REFERENCES "public"."app_bids"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "app_chat_members" ADD CONSTRAINT "app_chat_members_chat_fk" FOREIGN KEY ("chat_id") REFERENCES "public"."app_chats"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "app_chat_messages" ADD CONSTRAINT "app_chat_messages_chat_fk" FOREIGN KEY ("chat_id") REFERENCES "public"."app_chats"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "app_contractor_invoices" ADD CONSTRAINT "app_contractor_invoices_workspace_contractor_fk" FOREIGN KEY ("contractor_id","workspace_id") REFERENCES "public"."app_contractors"("id","workspace_id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "app_deliverable_versions" ADD CONSTRAINT "app_deliverable_versions_deliverable_fk" FOREIGN KEY ("deliverable_id") REFERENCES "public"."app_project_deliverables"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "app_employee_compensation" ADD CONSTRAINT "app_employee_compensation_workspace_employee_fk" FOREIGN KEY ("employee_id","workspace_id") REFERENCES "public"."app_employees"("id","workspace_id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "app_group_companies" ADD CONSTRAINT "app_group_companies_group_fk" FOREIGN KEY ("group_id") REFERENCES "public"."app_groups"("id") ON DELETE cascade ON UPDATE no action;
@@ -2422,6 +2635,8 @@ ALTER TABLE "app_hr_leave_requests" ADD CONSTRAINT "app_hr_leave_requests_worksp
 ALTER TABLE "app_hr_offboardings" ADD CONSTRAINT "app_hr_offboardings_workspace_employee_fk" FOREIGN KEY ("employee_id","workspace_id") REFERENCES "public"."app_employees"("id","workspace_id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "app_hr_payroll_items" ADD CONSTRAINT "app_hr_payroll_items_workspace_run_fk" FOREIGN KEY ("payroll_run_id","workspace_id") REFERENCES "public"."app_hr_payroll_runs"("id","workspace_id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "app_hr_payroll_items" ADD CONSTRAINT "app_hr_payroll_items_workspace_employee_fk" FOREIGN KEY ("employee_id","workspace_id") REFERENCES "public"."app_employees"("id","workspace_id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "app_hr_people_record_files" ADD CONSTRAINT "app_hr_people_record_files_workspace_record_fk" FOREIGN KEY ("record_id","workspace_id") REFERENCES "public"."app_hr_people_records"("id","workspace_id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "app_hr_people_records" ADD CONSTRAINT "app_hr_people_records_workspace_employee_fk" FOREIGN KEY ("employee_id","workspace_id") REFERENCES "public"."app_employees"("id","workspace_id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "app_mobile_sessions" ADD CONSTRAINT "app_mobile_sessions_device_fk" FOREIGN KEY ("device_id") REFERENCES "public"."app_mobile_devices"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "app_project_deliverables" ADD CONSTRAINT "app_project_deliverables_project_fk" FOREIGN KEY ("project_id") REFERENCES "public"."app_projects"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "app_project_messages" ADD CONSTRAINT "app_project_messages_project_fk" FOREIGN KEY ("project_id") REFERENCES "public"."app_projects"("id") ON DELETE cascade ON UPDATE no action;
@@ -2439,6 +2654,8 @@ CREATE INDEX "app_approval_requests_state_idx" ON "app_approval_requests" USING 
 CREATE INDEX "app_approval_requests_requester_idx" ON "app_approval_requests" USING btree ("workspace_id","requester_user_id");
 CREATE INDEX "app_approval_requests_linked_idx" ON "app_approval_requests" USING btree ("workspace_id","linked_entity_type","linked_entity_id");
 CREATE INDEX "app_bank_links_workspace_idx" ON "app_bank_links" USING btree ("workspace_id","status");
+CREATE INDEX "app_bid_rfis_workspace_idx" ON "app_bid_rfis" USING btree ("workspace_id","status");
+CREATE INDEX "app_bids_workspace_idx" ON "app_bids" USING btree ("workspace_id","status");
 CREATE INDEX "app_budget_changes_budget_idx" ON "app_budget_changes" USING btree ("workspace_id","budget_id","status");
 CREATE INDEX "app_budgets_workspace_idx" ON "app_budgets" USING btree ("workspace_id","status","currency");
 CREATE INDEX "app_charity_mandates_workspace_idx" ON "app_charity_mandates" USING btree ("workspace_id","status");
@@ -2454,6 +2671,9 @@ CREATE INDEX "app_commissions_status_idx" ON "app_commissions" USING btree ("wor
 CREATE INDEX "app_company_loan_installments_loan_idx" ON "app_company_loan_installments" USING btree ("workspace_id","loan_id","status","due_date");
 CREATE INDEX "app_company_loan_restructures_loan_idx" ON "app_company_loan_restructures" USING btree ("workspace_id","loan_id","status");
 CREATE INDEX "app_connected_accounts_user_idx" ON "app_connected_accounts" USING btree ("workspace_id","user_id");
+CREATE INDEX "app_contractor_invoices_workspace_idx" ON "app_contractor_invoices" USING btree ("workspace_id","status","invoice_date");
+CREATE INDEX "app_contractor_invoices_contractor_idx" ON "app_contractor_invoices" USING btree ("contractor_id","invoice_date");
+CREATE INDEX "app_contractors_workspace_idx" ON "app_contractors" USING btree ("workspace_id","status");
 CREATE INDEX "app_contracts_workspace_idx" ON "app_contracts" USING btree ("workspace_id","status");
 CREATE INDEX "app_deliverable_defects_deliverable_idx" ON "app_deliverable_defects" USING btree ("workspace_id","deliverable_id","status");
 CREATE INDEX "app_deliveries_deliverable_idx" ON "app_deliveries" USING btree ("workspace_id","deliverable_id","published_at");
@@ -2462,6 +2682,7 @@ CREATE INDEX "app_distributions_workspace_idx" ON "app_distributions" USING btre
 CREATE UNIQUE INDEX "app_entity_invitations_pending_unique" ON "app_entity_invitations" USING btree ("workspace_id",lower("email")) WHERE "app_entity_invitations"."status" = 'pending';
 CREATE INDEX "app_entity_valuations_workspace_idx" ON "app_entity_valuations" USING btree ("workspace_id","as_of");
 CREATE INDEX "app_expense_receipts_expense_idx" ON "app_expense_receipts" USING btree ("workspace_id","expense_id");
+CREATE UNIQUE INDEX "app_finance_payments_external_ref_unique" ON "app_finance_payments" USING btree ("workspace_id","external_ref") WHERE "app_finance_payments"."external_ref" is not null;
 CREATE INDEX "app_group_companies_workspace_idx" ON "app_group_companies" USING btree ("workspace_id");
 CREATE INDEX "app_group_members_user_idx" ON "app_group_members" USING btree ("user_id");
 CREATE INDEX "app_hr_advances_workspace_idx" ON "app_hr_advances" USING btree ("workspace_id","status");
@@ -2469,6 +2690,11 @@ CREATE UNIQUE INDEX "app_hr_advances_one_open_unique" ON "app_hr_advances" USING
 CREATE INDEX "app_hr_offboardings_workspace_idx" ON "app_hr_offboardings" USING btree ("workspace_id","status");
 CREATE UNIQUE INDEX "app_hr_offboardings_one_open_unique" ON "app_hr_offboardings" USING btree ("employee_id") WHERE "app_hr_offboardings"."status" = 'initiated';
 CREATE INDEX "app_hr_payroll_deductions_advance_idx" ON "app_hr_payroll_deductions" USING btree ("advance_id");
+CREATE INDEX "app_hr_people_record_files_record_idx" ON "app_hr_people_record_files" USING btree ("record_id","created_at");
+CREATE INDEX "app_hr_people_records_workspace_type_idx" ON "app_hr_people_records" USING btree ("workspace_id","record_type","created_at");
+CREATE INDEX "app_hr_people_records_employee_idx" ON "app_hr_people_records" USING btree ("employee_id","created_at");
+CREATE INDEX "app_invoice_payment_links_invoice_idx" ON "app_invoice_payment_links" USING btree ("workspace_id","invoice_id");
+CREATE INDEX "app_invoice_payment_links_ref_idx" ON "app_invoice_payment_links" USING btree ("external_ref");
 CREATE INDEX "app_jobs_due_idx" ON "app_jobs" USING btree ("status","run_at");
 CREATE INDEX "app_jobs_workspace_idx" ON "app_jobs" USING btree ("workspace_id","status");
 CREATE INDEX "app_journal_entries_source_idx" ON "app_journal_entries" USING btree ("workspace_id","source_type","source_id");
@@ -2481,6 +2707,7 @@ CREATE INDEX "app_payment_connections_workspace_idx" ON "app_payment_connections
 CREATE INDEX "app_payment_movements_workspace_idx" ON "app_payment_movements" USING btree ("workspace_id","match_state","occurred_at");
 CREATE INDEX "app_payment_requests_workspace_idx" ON "app_payment_requests" USING btree ("workspace_id","status","currency");
 CREATE INDEX "app_payment_requests_budget_idx" ON "app_payment_requests" USING btree ("budget_id","status");
+CREATE INDEX "app_personal_wealth_events_user_idx" ON "app_personal_wealth_events" USING btree ("user_id","event_date");
 CREATE INDEX "app_project_deliverables_project_idx" ON "app_project_deliverables" USING btree ("workspace_id","project_id");
 CREATE INDEX "app_project_events_project_idx" ON "app_project_events" USING btree ("workspace_id","project_id","created_at");
 CREATE INDEX "app_project_messages_project_time_idx" ON "app_project_messages" USING btree ("project_id","created_at");
@@ -2508,4 +2735,5 @@ CREATE INDEX "app_telephony_connections_workspace_idx" ON "app_telephony_connect
 CREATE UNIQUE INDEX "app_time_entries_one_active_idx" ON "app_time_entries" USING btree ("workspace_id","user_id") WHERE "app_time_entries"."status" in ('running', 'paused');
 CREATE INDEX "app_time_entries_user_idx" ON "app_time_entries" USING btree ("workspace_id","user_id","started_at");
 CREATE INDEX "app_time_entries_project_idx" ON "app_time_entries" USING btree ("workspace_id","project_id");
+CREATE INDEX "app_user_recovery_codes_user_idx" ON "app_user_recovery_codes" USING btree ("user_id");
 CREATE INDEX "app_workspace_invitations_client_idx" ON "app_workspace_invitations" USING btree ("workspace_id","client_id");

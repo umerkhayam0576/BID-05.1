@@ -5,8 +5,8 @@ import { db } from '../db'
 const AREAS: Array<{ area: string; prefixes: string[]; any: string[]; client?: boolean }> = [
   { area: 'projects', prefixes: ['project', 'task', 'deliverable', 'rfi', 'contract', 'qa', 'service', 'client', 'delivery'], any: ['projects.view', 'projects.manage'], client: true },
   { area: 'finance', prefixes: ['invoice', 'payment', 'budget', 'loan', 'expense', 'journal', 'ledger', 'reserve', 'bank', 'distribution', 'charity', 'advance', 'finance'], any: ['finance.view', 'finance.manage'] },
-  { area: 'people', prefixes: ['employee', 'leave', 'attendance', 'payroll', 'time', 'compensation', 'offboarding', 'invitation', 'department', 'hr', 'role'], any: ['hr.employees.view', 'hr.employees.manage', 'people.view', 'people.manage'] },
-  { area: 'sales', prefixes: ['sales', 'telephony', 'commission', 'lead', 'quote'], any: ['sales.view', 'sales.manage', 'clients.view', 'clients.manage'] },
+  { area: 'people', prefixes: ['employee', 'leave', 'attendance', 'payroll', 'time', 'compensation', 'offboarding', 'invitation', 'department', 'hr', 'role', 'contractor'], any: ['hr.employees.view', 'hr.employees.manage', 'people.view', 'people.manage'] },
+  { area: 'sales', prefixes: ['sales', 'telephony', 'commission', 'lead', 'quote', 'bid'], any: ['sales.view', 'sales.manage', 'clients.view', 'clients.manage'] },
   { area: 'approvals', prefixes: ['approval'], any: ['approvals.request', 'governance.manage'] },
 ]
 

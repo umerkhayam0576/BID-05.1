@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { TwoStepSettings } from '../auth/TwoStepSettings'
 
 type Profile = {
   phone: string | null
@@ -152,10 +153,20 @@ export const ProfileSettingsModal: React.FC<{ isOpen: boolean; onClose: () => vo
     } finally { setSaving(false) }
   }
 
+  // Ends every sign-in of this person (other browsers and the phone app too), then returns to the sign-in page.
+
+  const signOutEverywhere = async () => {
+
+    if (!window.confirm('Sign out everywhere, including this browser and the phone app?')) return
+
+    try { await fetch('/api/auth/logout-all', { method: 'POST', credentials: 'include' }) } finally { window.location.reload() }
+
+  }
+
   const changePassword = async () => {
     setMessage(''); setError('')
     if (newPassword !== confirmPassword) { setError('New passwords do not match.'); return }
-    if (newPassword.length < 8) { setError('New password must be at least 8 characters.'); return }
+    if (newPassword.length < 10) { setError('New password must be at least 10 characters.'); return }
     setSaving(true)
     try {
       const res = await fetch('/api/auth/change-password', {
@@ -270,10 +281,12 @@ export const ProfileSettingsModal: React.FC<{ isOpen: boolean; onClose: () => vo
 
           {tab === 'security' && (
             <div className="max-w-xl space-y-4">
+              <TwoStepSettings />
               <div><label className={label}>Current password</label><input className={input} type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} /></div>
               <div><label className={label}>New password</label><input className={input} type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} /></div>
               <div><label className={label}>Confirm new password</label><input className={input} type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} /></div>
-              <p className="text-[11px] text-[#86948a]">Use at least 8 characters. Changing your password signs out other active sessions.</p>
+              <p className="text-[11px] text-[#86948a]">Use at least 10 characters. Changing your password signs out other active sessions.</p>
+              <button type="button" onClick={signOutEverywhere} className="mr-2 px-4 py-2 rounded-md border border-[#2d3449] text-[#dae2fd] text-xs font-semibold hover:bg-[#171f33]">Sign out of all devices</button>
               <button type="button" disabled={saving} onClick={changePassword} className="px-4 py-2 rounded-md bg-[#ff7886] text-[#2b0710] text-xs font-semibold disabled:opacity-50">{saving ? 'Updating...' : 'Change password'}</button>
             </div>
           )}

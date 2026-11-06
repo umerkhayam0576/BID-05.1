@@ -19,14 +19,14 @@ const KNOWN_INVOICE_ERRORS = ['Invoice not found', 'This invoice already', 'Paym
 
 /* ------------------------------------------------------------------------------- ingestion */
 
-export interface IngestResult { created: number; duplicates: number; updated: number; createdIds: string[] }
+export interface IngestResult { created: number; duplicates: number; updated: number; createdIds: string[]; updatedIds: string[] }
 
 /**
  * Stores movements, once each. The same external id twice changes nothing, except that a movement still waiting (pending) and not yet handled
  * may move forward to its final status. Everything happens in one transaction: a statement is stored whole or not at all.
  */
 export async function ingestMovements(connection: ConnectionRow, movements: NormalizedMovement[], source: 'webhook' | 'import' | 'manual', importBatchId: string | null = null, actorUserId: string | null = null): Promise<IngestResult> {
-  const result: IngestResult = { created: 0, duplicates: 0, updated: 0, createdIds: [] }
+  const result: IngestResult = { created: 0, duplicates: 0, updated: 0, createdIds: [], updatedIds: [] }
   const fresh: NormalizedMovement[] = []
   await db.transaction(async (tx: any) => {
     for (const m of movements) {
@@ -41,6 +41,7 @@ export async function ingestMovements(connection: ConnectionRow, movements: Norm
       if (existing && existing.status === 'pending' && m.status !== 'pending' && existing.matchState === 'unmatched') {
         await tx.update(paymentMovements).set({ status: m.status, amount: m.amount, feeAmount: m.feeAmount, updatedAt: new Date() }).where(eq(paymentMovements.id, existing.id))
         result.updated++
+        result.updatedIds.push(existing.id)
       } else result.duplicates++
     }
     await tx.update(paymentConnections).set({ lastEventAt: new Date(), lastError: null, updatedAt: new Date() }).where(eq(paymentConnections.id, connection.id))
@@ -76,6 +77,8 @@ export interface PostInput {
   invoiceNumber?: string | null
   paymentRequestId?: string | null
   note?: string | null
+  /** The movement may be less than what the invoice still owes (a deposit or an instalment). */
+  allowPartial?: boolean
 }
 
 const methodForInvoice = (method: string | null): 'credit_card' | 'ach_debit' | 'wire_transfer' => {
@@ -141,7 +144,7 @@ export async function postMovement(input: PostInput): Promise<{ movement: Moveme
       try {
         recorded = await recordInvoicePaymentTx(tx, {
           workspaceId: movement.workspaceId, userId: input.userId, invoiceNumber, amount: movement.amount, paymentMethod: methodForInvoice(movement.method), requestedAccountId: account.id,
-          paymentDate: today(movement.occurredAt), feeOverride: (movement.details as { feeReported?: boolean }).feeReported ? Number(movement.feeAmount) : undefined,
+          paymentDate: today(movement.occurredAt), partial: input.allowPartial === true, externalRef: `${movement.provider}:${movement.externalId}`, feeOverride: (movement.details as { feeReported?: boolean }).feeReported ? Number(movement.feeAmount) : undefined,
         })
       } catch (error) {
         if (error instanceof Error && KNOWN_INVOICE_ERRORS.some((m) => error.message.startsWith(m))) throw new FeedError(409, error.message)

@@ -8,7 +8,7 @@ import { getAuthenticatedUserId, getMembership, requireWorkspaceMembership, requ
 import { hashSessionToken, normalizeEmail } from '../auth/service'
 import { resolveAuthorizationContext, assertPermission } from '../auth/authorization'
 import { recordAudit, verifyAuditChain } from '../audit/auditLog'
-import { assertLeaveAvailable, LeaveBalanceError } from '../hr/leaveBalances'
+import { assertLeaveAvailable, balanceFor, LeaveBalanceError } from '../hr/leaveBalances'
 import { payPayrollRun, PayrollPostingError } from '../hr/payrollPosting'
 import { remainingToSchedule } from '../hr/advances'
 import { attendanceRecords, auditLogs, clients, departments, employeeCompensation, employees, hrAdvances, hrOffboardings, hrAttendance, hrLeaveRequests, hrPayrollDeductions, hrPayrollItems, hrPayrollRuns, memberships, notifications, projects, projectAccess, reminders, salesActivities, salesLeads, workspaceInvitations, users, roles, permissions, rolePermissions, userRoles } from '../db/app-schema'
@@ -148,6 +148,132 @@ workspaceRoutes.get('/employees', async (req, res) => {
       ? 403
       : 500
     return res.status(status).json({ error: error?.message || 'Failed to fetch workspace employees' })
+  }
+})
+
+/** Monthly and yearly gross for a pay record; hourly pay has no fixed figure. */
+function grossFigures(amount: number, frequency: string): { monthly: number | null; annual: number | null } {
+  const perYear: Record<string, number> = { monthly: 12, annual: 1, weekly: 52, biweekly: 26, semimonthly: 24 }
+  const periods = perYear[frequency]
+  if (!periods) return { monthly: null, annual: null }
+  const annual = amount * periods
+  return { monthly: annual / 12, annual }
+}
+
+/** The people directory: each employee with department name, hire date, latest pay (only for those who may see pay) and annual-leave balance. */
+workspaceRoutes.get('/employees/directory', async (req, res) => {
+  try {
+    const workspaceId = typeof req.query.workspaceId === 'string' ? req.query.workspaceId.trim() : ''
+    if (!workspaceId) return res.status(400).json({ error: 'workspaceId is required' })
+    const context = await resolveAuthorizationContext(req, workspaceId)
+    assertPermission(context, 'hr.employees.view')
+    const canViewCompensation = context.permissions.includes('hr.salary.view')
+
+    const rows = await db.select({
+      id: employees.id, employeeNumber: employees.employeeNumber, name: employees.name, title: employees.title, department: employees.department,
+      email: employees.email, status: employees.status, userId: employees.userId, createdAt: employees.createdAt,
+    }).from(employees).where(eq(employees.workspaceId, workspaceId)).orderBy(employees.name)
+    const departmentRows = await db.select({ id: departments.id, name: departments.name }).from(departments).where(eq(departments.workspaceId, workspaceId)).orderBy(departments.name)
+    const departmentName = new Map<string, string>(departmentRows.map((d: { id: string; name: string }) => [d.id, d.name]))
+
+    const latestPay = new Map<string, { gross: string; currency: string; payFrequency: string; effectiveMonth: string }>()
+    if (canViewCompensation && rows.length) {
+      const pay = await db.select({
+        employeeId: employeeCompensation.employeeId, gross: employeeCompensation.grossAmount, currency: employeeCompensation.currency,
+        payFrequency: employeeCompensation.payFrequency, effectiveMonth: employeeCompensation.effectiveMonth,
+      }).from(employeeCompensation).where(eq(employeeCompensation.workspaceId, workspaceId)).orderBy(desc(employeeCompensation.effectiveMonth))
+      for (const p of pay as Array<{ employeeId: string; gross: string; currency: string; payFrequency: string; effectiveMonth: string }>) {
+        if (!latestPay.has(p.employeeId)) latestPay.set(p.employeeId, p)
+      }
+    }
+
+    const year = new Date().getUTCFullYear()
+    const directory = await Promise.all(rows.map(async (r: { id: string; employeeNumber: string | null; name: string; title: string | null; department: string | null; email: string | null; status: string; userId: string | null; createdAt: Date }) => {
+      const pay = latestPay.get(r.id)
+      const figures = pay ? grossFigures(Number(pay.gross), pay.payFrequency) : null
+      let leaveDaysAvailable: number | null = null
+      try {
+        const balance = await balanceFor(workspaceId, r.id, 'annual', year)
+        leaveDaysAvailable = balance.tracked && balance.available !== null ? Number(balance.available) : null
+      } catch { leaveDaysAvailable = null }
+      return {
+        id: r.id, employeeNumber: r.employeeNumber, name: r.name, title: r.title, departmentId: r.department,
+        departmentName: r.department ? departmentName.get(r.department) ?? null : null,
+        email: r.email, status: r.status, hasLogin: !!r.userId, hireDate: r.createdAt.toISOString().slice(0, 10),
+        pay: pay ? { currency: pay.currency, payFrequency: pay.payFrequency, gross: Number(pay.gross), monthlyGross: figures?.monthly ?? null, annualGross: figures?.annual ?? null, effectiveMonth: pay.effectiveMonth } : null,
+        leaveDaysAvailable,
+      }
+    }))
+
+    return res.json({
+      employees: directory, departments: departmentRows, canManage: context.permissions.includes('hr.employees.manage'),
+      canViewCompensation, canManageCompensation: context.permissions.includes('hr.salary.manage'),
+    })
+  } catch (error: any) {
+    return res.status(authzErrorStatus(error)).json({ error: error?.message || 'Failed to load the staff directory' })
+  }
+})
+
+/** Enrols a person who has no login yet. If they later accept an invitation with the same email, the invitation fills in this same record. */
+workspaceRoutes.post('/employees', async (req, res) => {
+  try {
+    const workspaceId = typeof req.body?.workspaceId === 'string' ? req.body.workspaceId.trim() : ''
+    if (!workspaceId) return res.status(400).json({ error: 'workspaceId is required' })
+    const context = await resolveAuthorizationContext(req, workspaceId)
+    assertPermission(context, 'hr.employees.manage')
+
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : ''
+    if (!name) return res.status(400).json({ error: 'Employee name is required' })
+    if (name.length > 200) return res.status(400).json({ error: 'Employee name is too long' })
+    const title = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 200) : ''
+    const email = typeof req.body?.email === 'string' && req.body.email.trim() ? normalizeEmail(req.body.email) : ''
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'That email address does not look right' })
+    const employeeNumber = typeof req.body?.employeeNumber === 'string' ? req.body.employeeNumber.trim().slice(0, 100) : ''
+
+    let departmentId: string | null = null
+    if (typeof req.body?.department === 'string' && req.body.department.trim()) {
+      const [department] = await db.select({ id: departments.id }).from(departments)
+        .where(and(eq(departments.id, req.body.department.trim()), eq(departments.workspaceId, workspaceId))).limit(1)
+      if (!department) return res.status(400).json({ error: 'Department is not part of this workspace' })
+      departmentId = department.id
+    }
+
+    // Pay is optional here, but if it is given it is checked in full first, so nothing half-saved is left behind.
+    const hasPay = req.body?.grossAmount !== undefined && req.body.grossAmount !== null && req.body.grossAmount !== ''
+    let pay: { amount: string; currency: string; frequency: string; month: string } | null = null
+    if (hasPay) {
+      assertPermission(context, 'hr.salary.manage')
+      const amount = String(req.body.grossAmount).trim()
+      if (!/^\d{1,12}(\.\d{1,2})?$/.test(amount) || Number(amount) <= 0) return res.status(400).json({ error: 'Gross compensation must be a positive amount with up to two decimal places' })
+      const currency = typeof req.body?.currency === 'string' ? req.body.currency.trim().toUpperCase() : ''
+      if (!/^[A-Z]{3}$/.test(currency)) return res.status(400).json({ error: 'Currency must be a three-letter code' })
+      const frequency = typeof req.body?.payFrequency === 'string' ? req.body.payFrequency.trim().toLowerCase() : 'monthly'
+      if (!['hourly', 'weekly', 'biweekly', 'semimonthly', 'monthly', 'annual'].includes(frequency)) return res.status(400).json({ error: 'Invalid pay frequency' })
+      const month = typeof req.body?.effectiveMonth === 'string' && req.body.effectiveMonth.trim() ? req.body.effectiveMonth.trim() : new Date().toISOString().slice(0, 7)
+      if (!monthBounds(month)) return res.status(400).json({ error: 'effectiveMonth must be in YYYY-MM format' })
+      pay = { amount, currency, frequency, month }
+    }
+
+    if (email) {
+      const [existing] = await db.select({ id: employees.id }).from(employees).where(and(eq(employees.workspaceId, workspaceId), sql`lower(${employees.email}) = ${email}`)).limit(1)
+      if (existing) return res.status(409).json({ error: 'Someone with that email is already on the team' })
+    }
+
+    const created = await db.transaction(async (tx: any) => {
+      const [employee] = await tx.insert(employees).values({
+        workspaceId, name, title: title || null, email: email || null, department: departmentId, employeeNumber: employeeNumber || null, status: 'active',
+      }).returning({ id: employees.id })
+      if (pay) {
+        await tx.insert(employeeCompensation).values({
+          workspaceId, employeeId: employee.id, effectiveMonth: `${pay.month}-01`, grossAmount: pay.amount, currency: pay.currency, payFrequency: pay.frequency, createdByUserId: context.userId,
+        })
+      }
+      return employee
+    })
+    await recordAudit(req, { workspaceId, action: 'employee.created', entityType: 'employee', entityId: created.id, after: { name, title, department: departmentId, withPay: !!pay } })
+    return res.status(201).json({ id: created.id })
+  } catch (error: any) {
+    return res.status(authzErrorStatus(error)).json({ error: error?.message || 'Failed to add the employee' })
   }
 })
 
@@ -612,9 +738,6 @@ workspaceRoutes.post('/hr/me/leave-requests', async (req, res) => {
     if (!isValidDateOnly(startDate) || !isValidDateOnly(endDate) || endDate < startDate) {
       return res.status(400).json({ error: 'Leave dates must be valid and endDate cannot be before startDate' })
     }
-    if (!['annual', 'sick', 'unpaid', 'other'].includes(leaveType)) {
-      return res.status(400).json({ error: 'Invalid leave type' })
-    }
 
     const context = await resolveAuthorizationContext(req, workspaceId)
     assertPermission(context, 'hr.leave.self_manage')
@@ -671,7 +794,6 @@ workspaceRoutes.post('/hr/leave-requests', async (req, res) => {
     if (!isValidDateOnly(startDate) || !isValidDateOnly(endDate) || endDate < startDate) {
       return res.status(400).json({ error: 'Leave dates must be valid and endDate cannot be before startDate' })
     }
-    if (!['annual', 'sick', 'unpaid', 'other'].includes(leaveType)) return res.status(400).json({ error: 'Invalid leave type' })
 
     const context = await resolveAuthorizationContext(req, workspaceId)
     assertPermission(context, 'hr.leave.manage')

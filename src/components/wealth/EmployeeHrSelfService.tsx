@@ -36,6 +36,7 @@ interface LeaveBalance {
   pending: string
   available: string | null
 }
+interface LeaveTypeOption { key: string; label: string; active: boolean }
 
 interface Payslip {
   id: string
@@ -86,6 +87,7 @@ export function EmployeeHrSelfService({ workspaceId, readOnlyPreview }: Employee
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const [leaveType, setLeaveType] = useState('annual')
+  const [leaveTypes, setLeaveTypes] = useState<LeaveTypeOption[]>([])
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
   const [reason, setReason] = useState('')
@@ -103,6 +105,11 @@ export function EmployeeHrSelfService({ workspaceId, readOnlyPreview }: Employee
       const result = await response.json().catch(() => null)
       if (!response.ok) throw new Error(result?.error || `Failed to load HR records (${response.status})`)
       setData(result as SelfServiceData)
+      const typesResponse = await fetch(`/api/workspace/hr/leave/types?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' })
+      const typesResult = await typesResponse.json().catch(() => null)
+      if (typesResponse.ok && Array.isArray(typesResult?.types)) setLeaveTypes(typesResult.types as LeaveTypeOption[])
+      else if ((result as SelfServiceData).canRequestLeave) throw new Error(typesResult?.error || 'Could not load company leave types.')
+      else setLeaveTypes([])
       // Balances are optional: a person who may not view leave, or has no policy, simply sees none.
       const balanceResponse = await fetch(`/api/workspace/hr/leave/balances/me?workspaceId=${encodeURIComponent(workspaceId)}&year=${month.slice(0, 4)}`, { credentials: 'include' })
       const balanceResult = await balanceResponse.json().catch(() => null)
@@ -120,6 +127,13 @@ export function EmployeeHrSelfService({ workspaceId, readOnlyPreview }: Employee
   useEffect(() => {
     void loadData()
   }, [loadData])
+
+  useEffect(() => {
+    const active = leaveTypes.filter((type) => type.active)
+    if (active.length > 0 && !active.some((type) => type.key === leaveType)) setLeaveType(active[0].key)
+  }, [leaveTypes, leaveType])
+
+  const leaveLabel = (key: string) => leaveTypes.find((type) => type.key === key)?.label ?? key.replaceAll('_', ' ')
 
   async function clock(action: 'in' | 'out') {
     setError('')
@@ -274,7 +288,7 @@ export function EmployeeHrSelfService({ workspaceId, readOnlyPreview }: Employee
                   {balances.map((balance) => (
                     <li key={balance.leaveType} className="rounded-lg border border-slate-100 p-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-medium capitalize text-slate-800">{balance.leaveType} leave</span>
+                        <span className="font-medium text-slate-800">{leaveLabel(balance.leaveType)} leave</span>
                         <span className="text-sm font-semibold text-slate-900">{balance.available} days available</span>
                       </div>
                       <p className="mt-1 text-xs text-slate-500">
@@ -330,7 +344,7 @@ export function EmployeeHrSelfService({ workspaceId, readOnlyPreview }: Employee
                   {data.leaveRequests.map((request) => (
                     <li key={request.id} className="rounded-lg border border-slate-100 p-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-medium capitalize text-slate-800">{request.leaveType} leave</span>
+                        <span className="font-medium text-slate-800">{leaveLabel(request.leaveType)} leave</span>
                         <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs capitalize text-slate-600">{request.status}</span>
                       </div>
                       <p className="mt-1 text-sm text-slate-500">{formatDate(request.startDate)} – {formatDate(request.endDate)}</p>
@@ -351,10 +365,7 @@ export function EmployeeHrSelfService({ workspaceId, readOnlyPreview }: Employee
                   <label className="text-sm text-slate-600">
                     Type
                     <select value={leaveType} onChange={(event) => setLeaveType(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2">
-                      <option value="annual">Annual</option>
-                      <option value="sick">Sick</option>
-                      <option value="unpaid">Unpaid</option>
-                      <option value="other">Other</option>
+                      {leaveTypes.filter((type) => type.active).map((type) => <option key={type.key} value={type.key}>{type.label}</option>)}
                     </select>
                   </label>
                   <label className="text-sm text-slate-600">

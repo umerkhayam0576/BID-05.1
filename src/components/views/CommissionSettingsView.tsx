@@ -38,12 +38,15 @@ import {
   resetCommissionSettings,
 } from '../../utils/financialRulesEngine';
 import { NavTabId } from '../Sidebar';
+import { LiveCommissions } from '../employee/live/LiveCommissions';
 
 interface CommissionSettingsViewProps {
   rules: CommissionSettingsState;
   onSaveRules: (updatedRules: CommissionSettingsState) => void;
   employees: EmployeeItem[];
   onNavigateTab?: (tab: NavTabId) => void;
+  /** The company workspace whose commissions are managed here; without one the real section says to open one. */
+  workspaceId?: string | null;
 }
 
 export const CommissionSettingsView: React.FC<CommissionSettingsViewProps> = ({
@@ -51,6 +54,7 @@ export const CommissionSettingsView: React.FC<CommissionSettingsViewProps> = ({
   onSaveRules,
   employees,
   onNavigateTab,
+  workspaceId = null,
 }) => {
   // Local mutable state initialized from persisted rules prop
   const [formState, setFormState] = useState<CommissionSettingsState>(rules);
@@ -101,7 +105,7 @@ export const CommissionSettingsView: React.FC<CommissionSettingsViewProps> = ({
     };
     onSaveRules(updated);
     setHasUnsavedChanges(false);
-    setSaveSuccessNotice('Commission & incentive rules persisted successfully! All active project calculations and payroll pipelines updated.');
+    setSaveSuccessNotice('Planning rules saved in this browser. They do not change the commissions the company actually pays.');
     setTimeout(() => {
       setSaveSuccessNotice(null);
     }, 4500);
@@ -451,8 +455,8 @@ export const CommissionSettingsView: React.FC<CommissionSettingsViewProps> = ({
           </div>
           <h1 className="text-xl lg:text-2xl font-bold tracking-tight text-white flex items-center gap-2.5">
             <span>Commission & Incentive Settings</span>
-            <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-[#4edea3]/10 border border-[#4edea3]/30 text-[#4edea3] font-semibold">
-              v{formState.version || 1}.0 Active
+            <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-[#f0b44d]/10 border border-[#f0b44d]/30 text-[#f0d79b] font-semibold">
+              Planning rules v{formState.version || 1}
             </span>
           </h1>
           <p className="text-xs text-[#86948a] mt-1 max-w-2xl">
@@ -482,7 +486,7 @@ export const CommissionSettingsView: React.FC<CommissionSettingsViewProps> = ({
             className="flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold rounded-md bg-[#4edea3] hover:bg-[#43c792] text-[#003824] shadow-[0_0_15px_rgba(78,222,163,0.25)] transition-all cursor-pointer font-sans"
           >
             <Save className="w-3.5 h-3.5" />
-            <span>Save & Persist Rules</span>
+            <span>Save Planning Rules</span>
           </button>
         </div>
       </div>
@@ -494,6 +498,21 @@ export const CommissionSettingsView: React.FC<CommissionSettingsViewProps> = ({
           <span className="font-medium">{saveSuccessNotice}</span>
         </div>
       )}
+
+      {/* The real commissions: policies in force, commissions earned from collected payments, approvals and payouts */}
+      <div id="real-commissions" className="bg-[#131b2e] border border-[#222a3d] rounded-lg p-5 space-y-3">
+        <div>
+          <h2 className="text-sm font-bold text-white">Commission Policies & Payouts</h2>
+          <p className="text-[11px] text-[#86948a]">The real commissions on your company records: the rate in force, what each person has earned from collected payments, and approvals and payouts.</p>
+        </div>
+        {workspaceId
+          ? <LiveCommissions workspaceId={workspaceId} />
+          : <div className="rounded border border-[#222a3d] bg-[#0b1326] p-3 text-xs text-[#86948a]">Open a company workspace to manage its commissions.</div>}
+      </div>
+
+      <div role="note" aria-label="Planning notice" className="rounded-lg border border-[#f0b44d]/30 bg-[#f0b44d]/10 px-4 py-2.5 text-xs text-[#f0d79b]">
+        <strong>Planning sandbox.</strong> Everything below is for working out &quot;what if&quot; rates and team targets. It is saved in this browser only and does not change the commissions above or what anyone is paid.
+      </div>
 
       {/* KPI Metrics Bar */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -550,7 +569,7 @@ export const CommissionSettingsView: React.FC<CommissionSettingsViewProps> = ({
             </span>
           </div>
           <div className="text-[11px] text-[#86948a] mt-1">
-            Commercial, Civil & Infrastructure, MEP
+            Planning teams you set up here
           </div>
         </div>
       </div>

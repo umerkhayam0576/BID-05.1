@@ -1,42 +1,51 @@
 import React, { useState } from 'react';
 import { X, FileQuestion, Plus, Paperclip } from 'lucide-react';
-import { RfiItem, RfiPriority } from '../types';
+import { BidItem, RfiItem, RfiPriority } from '../types';
+import { OptionOrOther } from './OptionOrOther';
 
 interface NewRfiModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSubmit: (rfi: RfiItem) => void;
+  clientOptions?: string[];
+  leadOptions?: string[];
+  bids?: BidItem[];
 }
 
 export const NewRfiModal: React.FC<NewRfiModalProps> = ({
   isOpen,
   onClose,
   onSubmit,
+  clientOptions = [],
+  leadOptions = [],
+  bids = [],
 }) => {
   const [title, setTitle] = useState('');
-  const [client, setClient] = useState('Turner Construction');
-  const [project, setProject] = useState('Metro Heights Tower');
+  const [client, setClient] = useState('');
+  const [project, setProject] = useState('');
   const [priority, setPriority] = useState<RfiPriority>('HIGH');
   const [csiDivision, setCsiDivision] = useState('03 20 00 Concrete Reinforcing');
-  const [assignedLeadName, setAssignedLeadName] = useState('Marcus Vance');
+  const [assignedLeadName, setAssignedLeadName] = useState('');
   const [description, setDescription] = useState('');
   const [deltaCost, setDeltaCost] = useState('');
+  const [deltaTons, setDeltaTons] = useState('');
+  const [linkedBidId, setLinkedBidId] = useState('');
 
   if (!isOpen) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) return;
+    if (!title.trim() || !client.trim() || !project.trim()) return;
 
     const idNumber = Math.floor(100 + Math.random() * 900);
     const newRfi: RfiItem = {
       id: `RFI-2024-${idNumber}`,
       submittedTime: 'Submitted Just now',
       title: title.trim(),
-      description: description.trim() || 'Technical clarification submitted for pre-construction estimating.',
+      description: description.trim(),
       fullQuery: description.trim(),
-      client,
-      project,
+      client: client.trim(),
+      project: project.trim(),
       assignedLead: {
         name: assignedLeadName,
         initials: assignedLeadName.split(' ').map((n) => n[0]).join('').substring(0, 2).toUpperCase(),
@@ -48,7 +57,8 @@ export const NewRfiModal: React.FC<NewRfiModalProps> = ({
       priority,
       csiDivision,
       deltaCost: deltaCost ? parseFloat(deltaCost) : 0,
-      deltaTonnage: 0,
+      deltaTonnage: deltaTons ? parseFloat(deltaTons) : 0,
+      linkedBidId: linkedBidId || undefined,
     };
 
     onSubmit(newRfi);
@@ -104,22 +114,7 @@ export const NewRfiModal: React.FC<NewRfiModalProps> = ({
               <label className="block text-xs font-mono uppercase text-[#86948a] font-semibold mb-1">
                 Client General Contractor
               </label>
-              <select
-                value={client}
-                onChange={(e) => {
-                  setClient(e.target.value);
-                  if (e.target.value === 'Turner Construction') setProject('Metro Heights Tower');
-                  if (e.target.value === 'Skanska USA') setProject('Biotech Innovation Lab');
-                  if (e.target.value === 'Balfour Beatty') setProject('Harbor Logistics Hub');
-                  if (e.target.value === 'Clark Construction') setProject('Apex Life Science Campus');
-                }}
-                className="w-full h-9 bg-[#0b1326] border border-[#222a3d] focus:border-[#4edea3] rounded-md px-3 text-xs text-[#dae2fd] outline-none"
-              >
-                <option value="Turner Construction">Turner Construction</option>
-                <option value="Skanska USA">Skanska USA</option>
-                <option value="Balfour Beatty">Balfour Beatty</option>
-                <option value="Clark Construction">Clark Construction</option>
-              </select>
+              <OptionOrOther value={client} onChange={setClient} options={clientOptions} noun="Client" />
             </div>
 
             <div>
@@ -177,15 +172,7 @@ export const NewRfiModal: React.FC<NewRfiModalProps> = ({
               <label className="block text-xs font-mono uppercase text-[#86948a] font-semibold mb-1">
                 Assigned Lead
               </label>
-              <select
-                value={assignedLeadName}
-                onChange={(e) => setAssignedLeadName(e.target.value)}
-                className="w-full h-9 bg-[#0b1326] border border-[#222a3d] focus:border-[#4edea3] rounded-md px-3 text-xs text-[#dae2fd] outline-none"
-              >
-                <option value="Marcus Vance">Marcus Vance (Managing Principal)</option>
-                <option value="David Chen">David Chen (Senior MEP Estimator)</option>
-                <option value="Umer">Umer (Lead Steel Estimator)</option>
-              </select>
+              <OptionOrOther value={assignedLeadName} onChange={setAssignedLeadName} options={leadOptions} noun="Lead" />
             </div>
 
             <div>
@@ -198,6 +185,36 @@ export const NewRfiModal: React.FC<NewRfiModalProps> = ({
                 value={deltaCost}
                 onChange={(e) => setDeltaCost(e.target.value)}
                 className="w-full h-9 bg-[#0b1326] border border-[#222a3d] focus:border-[#4edea3] rounded-md px-3 text-xs font-mono text-[#dae2fd] outline-none"
+              />
+            </div>
+          </div>
+
+          {/* Link to a bid and steel tonnage */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-mono uppercase text-[#86948a] font-semibold mb-1">
+                Linked Bid (optional)
+              </label>
+              <select
+                value={linkedBidId}
+                onChange={(e) => setLinkedBidId(e.target.value)}
+                className="w-full h-9 bg-[#0b1326] border border-[#222a3d] focus:border-[#4edea3] rounded-md px-3 text-xs text-[#dae2fd] outline-none"
+              >
+                <option value="">Not linked to a bid</option>
+                {bids.map((b) => <option key={b.id} value={b.id}>{b.id} · {b.title}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-mono uppercase text-[#86948a] font-semibold mb-1">
+                Steel Tonnage Change (MT, optional)
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={deltaTons}
+                onChange={(e) => setDeltaTons(e.target.value)}
+                className="w-full h-9 bg-[#0b1326] border border-[#222a3d] focus:border-[#4edea3] rounded-md px-3 text-xs text-[#dae2fd] outline-none font-mono"
               />
             </div>
           </div>

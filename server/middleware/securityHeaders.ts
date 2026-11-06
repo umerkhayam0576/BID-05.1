@@ -14,7 +14,7 @@ export const baseSecurityHeaders: RequestHandler = (_req, res, next) => {
   res.header('X-Frame-Options', 'DENY')
   res.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()')
   res.header('Cross-Origin-Opener-Policy', 'same-origin')
-  if (process.env.NODE_ENV === 'production') res.header('Strict-Transport-Security', 'max-age=15552000; includeSubDomains')
+  if (process.env.NODE_ENV === 'production') res.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
   next()
 }
 
@@ -54,6 +54,8 @@ export function serveFrontend(app: Express, distPath: string) {
   const indexPath = path.join(distPath, 'index.html')
   if (!existsSync(indexPath)) throw new Error(`The front end has not been built: ${indexPath} is missing`)
   const policy = contentSecurityPolicy(readFileSync(indexPath, 'utf8'))
+  // Defence in depth: whatever ends up in the public folder, source maps and the server bundle are never sent to a visitor.
+  app.use((req, res, next) => (/\.map$|(^|\/)server\.cjs/i.test(req.path) ? res.status(404).end() : next()))
   app.use(express.static(distPath, { setHeaders: (res, filePath) => { if (filePath.endsWith('.html')) res.setHeader('Content-Security-Policy', policy) } }))
   app.get(/^\/(?!api\/).*/, (_req, res) => {
     res.setHeader('Content-Security-Policy', policy)

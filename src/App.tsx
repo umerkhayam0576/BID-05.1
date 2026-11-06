@@ -3,12 +3,15 @@ import { Plus, Wallet } from 'lucide-react';
 import { clearStudioData, usePersistedState } from './utils/studioStorage';
 import { LiveStudio } from './components/studio/LiveStudio';
 import {
-  INITIAL_METRICS,
-  INITIAL_RFIS,
-  INITIAL_BIDS,
-  INITIAL_CLIENTS,
 } from './data/initialData';
 import { RfiItem, BidItem, ClientItem, MetricSummary, RfiStatus } from './types';
+import { useBidTracker, type DeltaImpact } from './components/bids/bidApi';
+import { useClientAccounts, type NewClientInput } from './components/clients/clientApi';
+import { useCashMovements } from './components/cash/cashApi';
+import { useStaffDirectory } from './components/people/peopleApi';
+import type { OverviewData } from './components/views/OperationsOverviewView';
+import { useSummary } from './components/employee/live/liveApi';
+import { DeltaTakeoffModal } from './components/DeltaTakeoffModal';
 import { TopNav } from './components/TopNav';
 import { Sidebar, NavTabId } from './components/Sidebar';
 import { KpiMetricsRow } from './components/KpiMetricsRow';
@@ -21,6 +24,7 @@ import { ProjectTrackingOperations } from './components/ProjectTrackingOperation
 import type { OutsourcedProjectAssignment } from './components/OutsourcedProjectModal';
 import { WorkflowAutomationHub } from './components/workflow/WorkflowAutomationHub';
 import { LoginScreen } from './components/auth/LoginScreen';
+import { TwoStepGate } from './components/auth/TwoStepGate';
 import { InvitationOnboarding } from './components/auth/InvitationOnboarding';
 
 // Dedicated Module Views
@@ -54,14 +58,9 @@ import { StudioView } from './components/StudioView';
 
 // Enterprise ERP Initial System Data
 import {
-  INITIAL_CASH_TRANSACTIONS,
-  INITIAL_EMPLOYEES,
-  INITIAL_PAYROLL_RUNS,
   INITIAL_LOANS,
   INITIAL_LOAN_PAYMENTS,
   INITIAL_PARTNERS,
-  INITIAL_PARTNER_PAYOUTS,
-  INITIAL_EMERGENCY_FUND,
   INITIAL_CONNECTED_ACCOUNTS,
   INITIAL_TRANSFER_REQUESTS,
 } from './data/systemData';
@@ -69,12 +68,9 @@ import { INITIAL_COMPANY_REMINDERS } from './data/reminderData';
 import {
   CashTransaction,
   EmployeeItem,
-  PayrollRunItem,
   LoanItem,
   LoanPaymentRecord,
   PartnerItem,
-  PartnerPayoutRecord,
-  EmergencyFundState,
   CommissionSettingsState,
   CompanyReminderItem,
   ConnectedBankAccount,
@@ -86,7 +82,6 @@ import {
 } from './utils/financialRulesEngine';
 
 // Modals
-import { DeltaTakeoffModal } from './components/DeltaTakeoffModal';
 import { NewRfiModal } from './components/NewRfiModal';
 import { NewBidModal } from './components/NewBidModal';
 import { NewClientModal } from './components/NewClientModal';
@@ -112,22 +107,12 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
   // State
   const [activeTab, setActiveTab] = useState<NavTabId>('workflow-automation');
   // The Studio runs on sample data. What is added here is kept in this browser only (see utils/studioStorage.ts) and cleared on sign-out.
-  const [metrics, setMetrics] = usePersistedState<MetricSummary>('metrics', INITIAL_METRICS);
-  const [rfis, setRfis] = usePersistedState<RfiItem[]>('rfis', INITIAL_RFIS);
-  const [bids, setBids] = usePersistedState<BidItem[]>('bids', INITIAL_BIDS);
-  const [clients, setClients] = usePersistedState<ClientItem[]>('clients', INITIAL_CLIENTS);
-  const [deltaApplied, setDeltaApplied] = useState(false);
 
   // Complete Enterprise ERP States
-  const [transactions, setTransactions] = usePersistedState<CashTransaction[]>('transactions', INITIAL_CASH_TRANSACTIONS);
-  const [employees, setEmployees] = usePersistedState<EmployeeItem[]>('employees', INITIAL_EMPLOYEES);
-  const [payrollRuns, setPayrollRuns] = usePersistedState<PayrollRunItem[]>('payrollRuns', INITIAL_PAYROLL_RUNS);
   const [outsourcedAssignments, setOutsourcedAssignments] = usePersistedState<OutsourcedProjectAssignment[]>('outsourcedAssignments', []);
   const [loans, setLoans] = usePersistedState<LoanItem[]>('loans', INITIAL_LOANS);
   const [loanPayments, setLoanPayments] = usePersistedState<LoanPaymentRecord[]>('loanPayments', INITIAL_LOAN_PAYMENTS);
   const [partners, setPartners] = usePersistedState<PartnerItem[]>('partners', INITIAL_PARTNERS);
-  const [partnerPayouts, setPartnerPayouts] = usePersistedState<PartnerPayoutRecord[]>('partnerPayouts', INITIAL_PARTNER_PAYOUTS);
-  const [emergencyFund, setEmergencyFund] = usePersistedState<EmergencyFundState>('emergencyFund', INITIAL_EMERGENCY_FUND);
 
   // Connected Institutional Accounts (Wise, Payoneer, Mercury) & Approval State
   const [connectedAccounts, setConnectedAccounts] = useState<ConnectedBankAccount[]>(() => {
@@ -299,22 +284,8 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
       })
     );
 
-    // 3. Mirror as corporate Cash Transaction outflow in Treasury
-    const newTxn: CashTransaction = {
-      id: executionTxnId,
-      date: new Date().toISOString().slice(0, 10),
-      description: `${req.accountName}: ${req.purpose}`,
-      category: req.transactionType === 'partner_draw' ? 'Partner Distribution' : 'Operating Overhead',
-      counterparty: req.recipientName,
-      type: 'outflow',
-      amount: req.amount,
-      status: 'cleared',
-      paymentMethod: `${req.provider.toUpperCase()} Transfer (${req.recipientDetails})`,
-      account: req.accountName,
-      referenceNumber: `AUTH-${req.id}`,
-    };
-
-    setTransactions((prev) => [newTxn, ...prev]);
+    // 3. The sample bank transfer no longer invents a cash movement on the company's records.
+    refreshCash();
   };
 
   const handleRefreshBalances = () => {
@@ -334,10 +305,6 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
     setReminders((prev) => [newReminder, ...prev]);
   };
 
-  const urgentReminderCount = useMemo(() => {
-    return reminders.filter((r) => r.priority === 'URGENT' && r.status !== 'completed').length;
-  }, [reminders]);
-
   // Commission & Incentive Rules State (Persisted)
   const [commissionRules, setCommissionRules] = useState<CommissionSettingsState>(() => getCommissionSettings());
 
@@ -347,7 +314,6 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
   };
 
   // Modals state
-  const [isDeltaModalOpen, setIsDeltaModalOpen] = useState(false);
   const [isNewRfiOpen, setIsNewRfiOpen] = useState(false);
   const [isNewBidOpen, setIsNewBidOpen] = useState(false);
   const [isNewClientOpen, setIsNewClientOpen] = useState(false);
@@ -361,7 +327,6 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
   const [selectedClient, setSelectedClient] = useState<ClientItem | null>(null);
 
   // Toast / notification count
-  const [notificationCount, setNotificationCount] = useState(2);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
   // Resolve the employee's dedicated portal before rendering any corporate workspace UI.
@@ -369,6 +334,80 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
   const [employeePortalRole, setEmployeePortalRole] = useState<PortalRole | null | undefined>(undefined);
   const [employeeWorkspaceId, setEmployeeWorkspaceId] = useState<string | null>(null);
   const [companyWorkspaceId, setCompanyWorkspaceId] = useState<string | null>(null);
+  const tracker = useBidTracker(companyWorkspaceId);
+  const clientAccounts = useClientAccounts(companyWorkspaceId);
+  const clients = clientAccounts.clients;
+  const staff = useStaffDirectory(companyWorkspaceId);
+  // The bell and the reminders badge count the company's real unread notices and open reminders.
+  const summary = useSummary(companyWorkspaceId);
+  const urgentReminderCount = summary.data?.openReminders ?? 0;
+  // The cockpit's figures come from the same real records the other screens load.
+  const overviewData: OverviewData = {
+    hasWorkspace: !!companyWorkspaceId,
+    companyName: summary.data?.workspace?.name ?? '',
+    pipeline: tracker.summary.pipeline,
+    bidsTracked: tracker.summary.bidsTracked,
+    openRfis: tracker.summary.openRfis,
+    overdueRfis: tracker.summary.overdueRfis,
+    averageRfiTurnHours: tracker.summary.averageRfiTurnHours,
+    winRatePercent: tracker.summary.winRatePercent,
+    pipelineMomPercent: tracker.summary.pipelineMomPercent,
+    people: staff.employees.length,
+    activePeople: staff.employees.filter((e) => e.status === 'Active').length,
+    clients: clients.length,
+    overdueInvoices: clientAccounts.totals.overdueInvoices,
+    openReminders: urgentReminderCount,
+    holdPoints: [
+      ...tracker.rfis.filter((r) => r.status !== 'RESOLVED' && r.priority === 'CRITICAL').map((r) => ({ id: r.id, title: `${r.id}: ${r.title}`, detail: `${r.client} · ${r.project}`, tab: 'rfis-bids' as NavTabId })),
+      ...tracker.bids.filter((b) => b.rfiBlocker).map((b) => ({ id: `bid-${b.id}`, title: `${b.id}: ${b.title}`, detail: `Bid held up: ${b.rfiBlocker}`, tab: 'rfis-bids' as NavTabId })),
+    ],
+  };
+
+  const employees = staff.employees;
+  const cash = useCashMovements(companyWorkspaceId);
+  // The cash ledger is the company's real records. Modules that still run on sample data only ask it to refresh: they no longer invent cash movements.
+  const refreshCash = () => { void cash.reload(); };
+  const { rfis, bids } = tracker;
+  const [trackerError, setTrackerError] = useState('');
+  const [isDeltaModalOpen, setIsDeltaModalOpen] = useState(false);
+  const [deltaTarget, setDeltaTarget] = useState<DeltaImpact | null>(null);
+  // The first RFI that is linked to a bid, carries a cost change, and has not been added to that bid yet.
+  const pendingImpact = useMemo<DeltaImpact | null>(() => {
+    const rfi = rfis.find((r) => r.linkedBidId && !r.deltaApplied && r.status !== 'RESOLVED' && r.deltaCost);
+    const bid = rfi ? bids.find((b) => b.id === rfi.linkedBidId) : undefined;
+    if (!rfi || !bid) return null;
+    return { rfiId: rfi.id, bidId: bid.id, bidTitle: bid.title, bidAmount: bid.amount, currency: bid.currency ?? 'USD', deltaCost: rfi.deltaCost ?? 0, deltaTonnage: rfi.deltaTonnage ?? 0 };
+  }, [rfis, bids]);
+  const openDeltaModal = () => { setDeltaTarget(pendingImpact); setIsDeltaModalOpen(true); };
+  const clientOptions = useMemo(() => [...new Set([...bids.map((b) => b.client), ...rfis.map((r) => r.client)].filter(Boolean))], [bids, rfis]);
+  const leadOptions = useMemo(() => [...new Set([...bids.map((b) => b.estimator ?? ''), ...rfis.map((r) => (r.assignedLead.name === 'Unassigned' ? '' : r.assignedLead.name))].filter(Boolean))], [bids, rfis]);
+  const metrics = useMemo<MetricSummary>(() => {
+    const s = tracker.summary;
+    const top = s.pipeline[0];
+    return {
+      pipelineTotal: top ? top.total : 0,
+      pipelineMom: s.pipelineMomPercent,
+      submittedEstimatesCount: s.submittedCount,
+      activeClientsCount: s.activeClients,
+      tier1Count: 0,
+      masterContractsCount: s.masterContracts,
+      retainedPercent: null,
+      openRfiCount: s.openRfis,
+      slaMaxHours: null,
+      avgTurnHours: s.averageRfiTurnHours,
+      overdueRiskCount: s.overdueRfis,
+      winRatePercent: s.winRatePercent,
+      winRateBenchmarkDelta: null,
+      bidsTrackedCount: s.bidsTracked,
+    };
+  }, [tracker.summary]);
+  const trackerAction = async (action: () => Promise<unknown>) => {
+    setTrackerError('');
+    try { await action(); } catch (error) { setTrackerError(error instanceof Error ? error.message : 'That did not work'); }
+  };
+  // Keep an open detail panel in step with the latest saved copy.
+  useEffect(() => { setSelectedRfi((current) => (current ? rfis.find((r) => r.id === current.id) ?? null : current)); }, [rfis]);
+  useEffect(() => { setSelectedBid((current) => (current ? bids.find((b) => b.id === current.id) ?? null : current)); }, [bids]);
   // A user whose only memberships are client accounts gets the client portal, never the company shell.
   const [clientWorkspaceId, setClientWorkspaceId] = useState<string | null>(null);
   const employeeOnly = employeePortalRole !== null && employeePortalRole !== undefined;
@@ -438,120 +477,25 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
   }
 
   // Handlers
-  const handleApplyDelta = (bidId: string, deltaAmount: number, deltaTons: number) => {
-    setDeltaApplied(true);
+  const handleApplyToBid = (rfiId: string) => void trackerAction(() => tracker.applyRfiToBid(rfiId));
+  // The delta screen reports which bid it is applying; the RFI it belongs to is the one that was opened.
+  const handleApplyDelta = () => { if (deltaTarget) handleApplyToBid(deltaTarget.rfiId); };
+  const handleSetBidStatus = (bidId: string, status: BidItem['status']) => void trackerAction(() => tracker.setBidStatus(bidId, status));
 
-    // Update bid
-    setBids((prev) =>
-      prev.map((b) => {
-        if (b.id === bidId) {
-          return {
-            ...b,
-            amount: b.amount + deltaAmount,
-            rfiBlocker: undefined,
-            specValidated: true,
-            takeoffProgress: 100,
-            winProbability: {
-              ...b.winProbability,
-              percent: 65,
-              label: '65% Strong',
-              level: 'Strong',
-            },
-          };
-        }
-        return b;
-      })
-    );
+  const handleCreateRfi = (newRfi: RfiItem) => void trackerAction(() => tracker.createRfi({
+    title: newRfi.title, clientName: newRfi.client, projectName: newRfi.project, description: newRfi.fullQuery,
+    priority: newRfi.priority, csiDivision: newRfi.csiDivision, assignedTo: newRfi.assignedLead.name === 'Unassigned' ? undefined : newRfi.assignedLead.name,
+    deltaCost: newRfi.deltaCost || undefined, deltaTonnage: newRfi.deltaTonnage || undefined, linkedBidId: newRfi.linkedBidId,
+  }));
 
-    // Update metrics
-    setMetrics((prev) => ({
-      ...prev,
-      pipelineTotal: prev.pipelineTotal + deltaAmount,
-      openRfiCount: Math.max(0, prev.openRfiCount - 1),
-    }));
+  const handleCreateBid = (newBid: BidItem) => void trackerAction(() => tracker.createBid({
+    title: newBid.title, clientName: newBid.client, amount: newBid.amount, estimator: newBid.estimator, winPercent: newBid.winProbability.percent,
+    ...(/^\d{4}-\d{2}-\d{2}$/.test(newBid.dueDate) ? { dueDate: newBid.dueDate } : {}),
+  }));
 
-    // Update RFI state
-    setRfis((prev) =>
-      prev.map((r) => {
-        if (r.id === 'RFI-2024-089') {
-          return {
-            ...r,
-            status: 'RESOLVED',
-            statusLabel: 'RESOLVED IN BID',
-            resolvedNote: 'Schedule revision applied to #BID-8849',
-          };
-        }
-        return r;
-      })
-    );
-  };
+  const handleCreateClient = (newClient: NewClientInput) => clientAccounts.addClient(newClient);
 
-  const handleCreateRfi = (newRfi: RfiItem) => {
-    setRfis((prev) => [newRfi, ...prev]);
-    setMetrics((prev) => ({
-      ...prev,
-      openRfiCount: prev.openRfiCount + 1,
-    }));
-  };
-
-  const handleCreateBid = (newBid: BidItem) => {
-    setBids((prev) => [newBid, ...prev]);
-    setMetrics((prev) => ({
-      ...prev,
-      pipelineTotal: prev.pipelineTotal + newBid.amount,
-      submittedEstimatesCount: prev.submittedEstimatesCount + 1,
-      bidsTrackedCount: prev.bidsTrackedCount + 1,
-    }));
-  };
-
-  const handleCreateClient = (newClient: ClientItem) => {
-    setClients((prev) => [newClient, ...prev]);
-    setMetrics((prev) => ({
-      ...prev,
-      activeClientsCount: prev.activeClientsCount + 1,
-      tier1Count: prev.tier1Count + 1,
-    }));
-  };
-
-  const handleUpdateRfiStatus = (rfiId: string, newStatus: RfiStatus, note?: string) => {
-    setRfis((prev) =>
-      prev.map((r) => {
-        if (r.id === rfiId) {
-          let label = 'AWAITING RESPONSE';
-          if (newStatus === 'DRAFT_READY') label = 'DRAFT RESPONSE READY';
-          if (newStatus === 'UNDER_REVIEW') label = 'UNDER REVIEW';
-          if (newStatus === 'RESOLVED') label = 'RESOLVED IN BID';
-          return {
-            ...r,
-            status: newStatus,
-            statusLabel: label,
-            resolvedNote: note || r.resolvedNote,
-          };
-        }
-        return r;
-      })
-    );
-
-    if (selectedRfi?.id === rfiId) {
-      setSelectedRfi((prev) =>
-        prev
-          ? {
-            ...prev,
-            status: newStatus,
-            statusLabel:
-              newStatus === 'RESOLVED'
-                ? 'RESOLVED IN BID'
-                : newStatus === 'DRAFT_READY'
-                  ? 'DRAFT RESPONSE READY'
-                  : newStatus === 'UNDER_REVIEW'
-                    ? 'UNDER REVIEW'
-                    : 'AWAITING RESPONSE',
-            resolvedNote: note || prev.resolvedNote,
-          }
-          : null
-      );
-    }
-  };
+  const handleUpdateRfiStatus = (rfiId: string, newStatus: RfiStatus, note?: string) => void trackerAction(() => tracker.updateRfiStatus(rfiId, newStatus, note));
 
   const handleExportCsv = () => {
     const headers = 'RFI ID,Subject,Client,Project,Priority,Status,CSI Division,Delta Cost ($)\n';
@@ -572,18 +516,8 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
   };
 
   // Enterprise ERP Handlers
-  const handleCreateTransaction = (newTxn: CashTransaction) => {
-    setTransactions((prev) => [newTxn, ...prev]);
-  };
-
-  const handleAddEmployee = (newEmp: EmployeeItem) => {
-    setEmployees((prev) => [newEmp, ...prev]);
-  };
-
-  const handleRunPayroll = (newRun: PayrollRunItem, outflowTxn: CashTransaction) => {
-    setPayrollRuns((prev) => prev.some((run) => run.id === newRun.id || (run.period === newRun.period && run.payDate === newRun.payDate)) ? prev : [newRun, ...prev]);
-    setTransactions((prev) => prev.some((transaction) => transaction.id === outflowTxn.id || transaction.referenceNumber === outflowTxn.referenceNumber) ? prev : [outflowTxn, ...prev]);
-  };
+  // Used by screens that record money themselves (invoice payments already post to the company records): this only refreshes the ledger.
+  const handleCreateTransaction = (_newTxn?: CashTransaction) => { refreshCash(); };
 
   const handleRecordLoanPayment = (
     payment: LoanPaymentRecord,
@@ -592,50 +526,11 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
   ) => {
     setLoanPayments((prev) => prev.some((item) => item.id === payment.id) ? prev : [payment, ...prev]);
     setLoans((prev) => prev.map((l) => (l.id === updatedLoan.id ? updatedLoan : l)));
-    setTransactions((prev) => prev.some((item) => item.id === transaction.id || item.referenceNumber === transaction.referenceNumber) ? prev : [transaction, ...prev]);
+    refreshCash();
   };
 
   const handleAddLoan = (newLoan: LoanItem) => {
     setLoans((prev) => [newLoan, ...prev]);
-  };
-
-  const handleExecutePartnerPayout = (
-    payout: PartnerPayoutRecord,
-    updatedPartner: PartnerItem,
-    outflowTxn: CashTransaction
-  ) => {
-    setPartnerPayouts((prev) => {
-      let uniqueId = payout.id;
-      if (prev.some((p) => p.id === uniqueId)) {
-        let maxNum = 5;
-        for (const p of prev) {
-          const match = p.id.match(/DIST-2024-(\d+)/i);
-          if (match) {
-            const parsed = parseInt(match[1], 10);
-            if (!isNaN(parsed) && parsed > maxNum) {
-              maxNum = parsed;
-            }
-          }
-        }
-        uniqueId = `DIST-2024-${String(maxNum + 1).padStart(2, '0')}`;
-      }
-      const record = uniqueId === payout.id ? payout : { ...payout, id: uniqueId };
-      return [record, ...prev];
-    });
-    setPartners((prev) => prev.map((p) => (p.id === updatedPartner.id ? updatedPartner : p)));
-    setTransactions((prev) => [outflowTxn, ...prev]);
-  };
-
-  const handleUpdatePartner = (updatedPartner: PartnerItem) => {
-    setPartners((prev) => prev.map((p) => (p.id === updatedPartner.id ? updatedPartner : p)));
-  };
-
-  const handleUpdateEmergencyFund = (
-    updatedFund: EmergencyFundState,
-    txn: CashTransaction
-  ) => {
-    setEmergencyFund(updatedFund);
-    setTransactions((prev) => [txn, ...prev]);
   };
 
   // Handle tab change
@@ -675,7 +570,9 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
 
         onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
 
-        notificationCount={notificationCount}
+        workspaceId={companyWorkspaceId}
+        userName={summary.data?.me.name ?? ''}
+        userRole={summary.data?.me.role ?? ''}
         onToggleMobileMenu={() => setIsMobileSidebarOpen((prev) => !prev)}
         onNavigateToReminders={() => handleSelectTab('company-reminders')}
         urgentReminderCount={urgentReminderCount}
@@ -687,7 +584,7 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
         <Sidebar
           activeTab={activeTab}
           onSelectTab={handleSelectTab}
-          openRfiCount={metrics.openRfiCount}
+          openRfiCount={tracker.summary.openRfis}
           urgentReminderCount={urgentReminderCount}
           onSwitchWorkspace={(ws) => {
             setActiveWorkspace(ws);
@@ -725,13 +622,17 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
               onAddReminder={handleAddReminder}
               onNavigateTab={handleSelectTab}
               onRecordCashOutflow={handleCreateTransaction}
+              workspaceId={companyWorkspaceId}
+              myUserId={summary.data?.me.userId ?? ""}
+              canBroadcast={summary.data?.canBroadcast ?? false}
+              onRemindersChanged={() => void summary.reload()}
             />
           ) : activeTab === 'employee-portal' ? (
             <EmployeePortalView onLogout={onLogout} workspaceId={companyWorkspaceId} />
           ) : activeTab === 'studio' ? (
             <StudioView />
           ) : activeTab === 'workflow-automation' ? (
-            <WorkflowAutomationHub />
+            <WorkflowAutomationHub workspaceId={companyWorkspaceId} />
           ) : activeTab === 'client-portal' ? (
             <ClientPortalView
               rfis={rfis}
@@ -747,16 +648,21 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
               onOpenNewRfi={() => setIsNewRfiOpen(true)}
               onOpenNewBid={() => setIsNewBidOpen(true)}
               onOpenNewClient={() => setIsNewClientOpen(true)}
+              data={overviewData}
             />
           ) : activeTab === 'inflow-outflow' ? (
             <InflowOutflowView
-              transactions={transactions}
-              onAddTransaction={handleCreateTransaction}
+              transactions={cash.transactions}
+              accounts={cash.accounts}
+              hasWorkspace={!!companyWorkspaceId}
+              loading={cash.loading}
+              error={cash.error}
+              onRecordMovement={cash.record}
               onNavigateTab={handleSelectTab}
-              connectedAccounts={connectedAccounts}
             />
           ) : activeTab === 'projects' ? (
             <ProjectTrackingOperations
+              workspaceId={companyWorkspaceId}
               onOpenNewTakeoff={() => setIsNewBidOpen(true)}
               onNavigateTab={handleSelectTab}
               onOutsourcedAssignment={(assignment) => setOutsourcedAssignments((current) => current.some((item) => item.id === assignment.id) ? current : [assignment, ...current])}
@@ -764,9 +670,7 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
           ) : activeTab === 'finance' ? (
             <CompanyFinanceGlView
               workspaceId={companyWorkspaceId}
-              outsourcedAssignments={outsourcedAssignments}
-              payrollRuns={payrollRuns}
-              connectedAccounts={connectedAccounts}
+              movements={cash.transactions}
               onNavigateTab={handleSelectTab}
               onSwitchToPersonalFinance={() => {
                 setActiveWorkspace('personal-finance');
@@ -775,6 +679,7 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
             />
           ) : activeTab === 'connected-banks' ? (
             <ConnectedBanksView
+              workspaceId={companyWorkspaceId}
               accounts={connectedAccounts}
               transferRequests={transferRequests}
               partners={partners}
@@ -795,14 +700,20 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
           ) : activeTab === 'hr-directory' ? (
             <EmployeeHrView
               employees={employees}
-              onAddEmployee={handleAddEmployee}
+              departments={staff.departments}
+              canManage={staff.canManage}
+              canManagePay={staff.canManageCompensation}
+              canViewPay={staff.canViewCompensation}
+              hasWorkspace={!!companyWorkspaceId}
+              loading={staff.loading}
+              error={staff.error}
+              onAddEmployee={staff.addPerson}
               onNavigateToPayroll={() => handleSelectTab('payroll')}
             />
           ) : activeTab === 'payroll' ? (
             <SalaryPayrollView
               employees={employees}
-              payrollRuns={payrollRuns}
-              onRunPayroll={handleRunPayroll}
+              workspaceId={companyWorkspaceId}
               onNavigateToHr={() => handleSelectTab('hr-directory')}
               onNavigateToCommissionSettings={() => handleSelectTab('commission-settings')}
             />
@@ -811,6 +722,7 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
               rules={commissionRules}
               onSaveRules={handleSaveCommissionRules}
               employees={employees}
+              workspaceId={companyWorkspaceId}
               onNavigateTab={handleSelectTab}
             />
           ) : (activeTab === 'loans' || activeTab === 'company-loans') ? (
@@ -826,27 +738,22 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
               }}
             />
           ) : activeTab === 'partners' ? (
-            <PartnerManagementView
-              partners={partners}
-              payouts={partnerPayouts}
-              onExecutePayout={handleExecutePartnerPayout}
-              onUpdatePartner={handleUpdatePartner}
-              connectedAccounts={connectedAccounts}
-              transferRequests={transferRequests}
-              onNavigateTab={handleSelectTab}
-            />
+            <PartnerManagementView workspaceId={companyWorkspaceId} onNavigateTab={handleSelectTab} />
           ) : activeTab === 'emergency-fund' ? (
-            <EmergencyFundView
-              fundState={emergencyFund}
-              onUpdateFundState={handleUpdateEmergencyFund}
-            />
+            <EmergencyFundView workspaceId={companyWorkspaceId} />
           ) : activeTab === 'contractors' ? (
-            <ContractorsView />
+            <ContractorsView workspaceId={companyWorkspaceId} />
           ) : activeTab === 'time' ? (
-            <TimeAttendanceView />
+            <TimeAttendanceView workspaceId={companyWorkspaceId} myUserId={summary.data?.me.userId ?? ""} canReview={summary.data?.canManageProjects ?? false} />
           ) : activeTab === 'clients' ? (
             <ClientsAccountsView
               clients={clients}
+              hasWorkspace={!!companyWorkspaceId}
+              canManage={clientAccounts.canManage}
+              loading={clientAccounts.loading}
+              error={clientAccounts.error}
+              overdueInvoices={clientAccounts.totals.overdueInvoices}
+              winRatePercent={tracker.summary.winRatePercent}
               onSelectClient={(client) => setSelectedClient(client)}
               onOpenNewClient={() => setIsNewClientOpen(true)}
             />
@@ -862,13 +769,13 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
               onRecordPaymentInflow={handleCreateTransaction}
             />
           ) : activeTab === 'messages' ? (
-            <MessagesChannelsView />
+            <MessagesChannelsView workspaceId={companyWorkspaceId} myUserId={summary.data?.me.userId ?? ""} />
           ) : activeTab === 'documents' ? (
-            <DocumentsContractsView />
+            <DocumentsContractsView workspaceId={companyWorkspaceId} />
           ) : activeTab === 'cap-table' ? (
-            <CapTableView />
+            <CapTableView workspaceId={companyWorkspaceId} />
           ) : activeTab === 'audit' ? (
-            <AuditSettingsView />
+            <AuditSettingsView workspaceId={companyWorkspaceId} />
           ) : (
             <>
               {/* Breadcrumb & Screen Header */}
@@ -934,6 +841,12 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
                 </div>
               </div>
 
+              {trackerError && (
+                <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-2 text-xs text-red-300">{trackerError}</div>
+              )}
+              {tracker.error && !tracker.loading && (
+                <div role="alert" className="rounded-lg border border-[#e0b44a]/30 bg-[#e0b44a]/10 px-4 py-2 text-xs text-[#e0b44a]">{tracker.error}</div>
+              )}
               {/* Top KPI Metrics Row (4 Cards) */}
               <KpiMetricsRow
                 metrics={metrics}
@@ -948,7 +861,8 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
                   <RfiResolutionMatrix
                     rfis={rfis}
                     onSelectRfi={(rfi) => setSelectedRfi(rfi)}
-                    onOpenDeltaModal={() => setIsDeltaModalOpen(true)}
+                    onOpenDeltaModal={openDeltaModal}
+                    impact={pendingImpact}
                     onExportPdf={() => setIsExportPdfOpen(true)}
                     onExportCsv={handleExportCsv}
                     onUpdateStatus={handleUpdateRfiStatus}
@@ -975,6 +889,7 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
               {/* Bottom Accuracy Guarantee Strip */}
               <AccuracyGuaranteeStrip
                 onOpenAuditLog={() => setIsAuditLogOpen(true)}
+                onRefresh={() => tracker.reload()}
               />
             </>
           )}
@@ -987,7 +902,8 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
         isOpen={isDeltaModalOpen}
         onClose={() => setIsDeltaModalOpen(false)}
         onApplyDelta={handleApplyDelta}
-        isApplied={deltaApplied}
+        isApplied={!!deltaTarget && !!rfis.find((r) => r.id === deltaTarget.rfiId)?.deltaApplied}
+        impact={deltaTarget}
       />
 
       {/* 2. New Architectural RFI Modal */}
@@ -995,6 +911,9 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
         isOpen={isNewRfiOpen}
         onClose={() => setIsNewRfiOpen(false)}
         onSubmit={handleCreateRfi}
+        bids={bids}
+        clientOptions={clientOptions}
+        leadOptions={leadOptions}
       />
 
       {/* 3. New Proposal / Bid Modal */}
@@ -1002,6 +921,8 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
         isOpen={isNewBidOpen}
         onClose={() => setIsNewBidOpen(false)}
         onSubmit={handleCreateBid}
+        clientOptions={clientOptions}
+        estimatorOptions={leadOptions}
       />
 
       {/* 4. New Client Account Modal */}
@@ -1016,14 +937,16 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
         rfi={selectedRfi}
         onClose={() => setSelectedRfi(null)}
         onUpdateStatus={handleUpdateRfiStatus}
-        onOpenDeltaModal={() => setIsDeltaModalOpen(true)}
+        onOpenDeltaModal={openDeltaModal}
+        onApplyToBid={tracker.canManage ? handleApplyToBid : undefined}
       />
 
       {/* 6. Bid Detail Drawer */}
       <BidDetailModal
         bid={selectedBid}
         onClose={() => setSelectedBid(null)}
-        onOpenDeltaModal={() => setIsDeltaModalOpen(true)}
+        onOpenDeltaModal={openDeltaModal}
+        onSetStatus={tracker.canManage ? handleSetBidStatus : undefined}
       />
 
       {/* 7. Client Detail Interface - Handled in main canvas via CompanyDetailView */}
@@ -1039,6 +962,7 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
       <AuditLogModal
         isOpen={isAuditLogOpen}
         onClose={() => setIsAuditLogOpen(false)}
+        workspaceId={companyWorkspaceId}
       />
 
       {/* 10. Command Palette (Cmd+K) */}
@@ -1053,7 +977,8 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
         onSelectClient={(client) => setSelectedClient(client)}
         onOpenNewRfi={() => setIsNewRfiOpen(true)}
         onOpenNewBid={() => setIsNewBidOpen(true)}
-        onOpenDeltaModal={() => setIsDeltaModalOpen(true)}
+        onOpenDeltaModal={openDeltaModal}
+        impactRfiId={pendingImpact?.rfiId}
       />
     </div>
   );
@@ -1079,5 +1004,5 @@ export default function App() {
     return <LoginScreen onAuthenticated={setAuthUser} />;
   }
 
-  return <AuthenticatedApp onLogout={handleLogout} />;
+  return <TwoStepGate onLogout={handleLogout}><AuthenticatedApp onLogout={handleLogout} /></TwoStepGate>;
 }

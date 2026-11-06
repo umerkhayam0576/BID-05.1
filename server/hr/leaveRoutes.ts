@@ -1,12 +1,11 @@
 import { Router } from 'express'
 import type { Request, Response } from 'express'
-import { and, asc, eq } from 'drizzle-orm'
+import { and, asc, eq, sql } from 'drizzle-orm'
 import { db } from '../db'
 import { assertPermission, resolveAuthorizationContext } from '../auth/authorization'
 import { recordAudit } from '../audit/auditLog'
-import { employees, hrLeavePolicies } from '../db/app-schema'
-import { balanceFor, LEAVE_TYPES, LeaveBalanceError } from './leaveBalances'
-import type { LeaveType } from './leaveBalances'
+import { employees, hrLeavePolicies, workspaces } from '../db/app-schema'
+import { balanceFor, leaveTypesForWorkspace, LeaveBalanceError } from './leaveBalances'
 
 /** Leave policies and balances. Mounted at /api/workspace/hr/leave. */
 export const leaveRoutes = Router()
@@ -46,7 +45,48 @@ const allowanceValue = (value: unknown, label: string, allowNull: boolean): stri
   return Number(text).toFixed(2)
 }
 
-// The policy for every leave type; a type with no row is not tracked.
+leaveRoutes.get('/types', async (req, res) => {
+  try {
+    const { workspaceId, ctx } = await context(req)
+    if (!['hr.leave.view', 'hr.leave.manage', 'hr.leave.self_view', 'hr.leave.self_request'].some((permission) => ctx.permissions.includes(permission))) {
+      throw new LeaveBalanceError(403, 'Permission denied: hr.leave.self_request')
+    }
+    return res.json({ canManage: ctx.permissions.includes('hr.leave.manage'), types: await leaveTypesForWorkspace(workspaceId) })
+  } catch (error) { return fail(res, error, 'Could not load leave types') }
+})
+
+leaveRoutes.put('/types', async (req, res) => {
+  try {
+    const { workspaceId, ctx } = await context(req)
+    assertPermission(ctx, 'hr.leave.manage')
+    const raw = req.body?.types
+    if (!Array.isArray(raw) || raw.length < 1 || raw.length > 30) throw new LeaveBalanceError(400, 'Provide between 1 and 30 leave types')
+    const types = raw.map((item: unknown) => {
+      if (!item || typeof item !== 'object') throw new LeaveBalanceError(400, 'Invalid leave type')
+      const value = item as Record<string, unknown>
+      const key = typeof value.key === 'string' ? value.key.trim() : ''
+      const label = typeof value.label === 'string' ? value.label.trim() : ''
+      if (!/^[a-z][a-z0-9_]{0,39}$/.test(key)) throw new LeaveBalanceError(400, 'Leave type keys must use lowercase letters, numbers, and underscores')
+      if (!label || label.length > 60) throw new LeaveBalanceError(400, 'Leave type names must be between 1 and 60 characters')
+      if (typeof value.active !== 'boolean') throw new LeaveBalanceError(400, 'Each leave type must include an active setting')
+      return { key, label, active: value.active }
+    })
+    if (new Set(types.map((type) => type.key)).size !== types.length) throw new LeaveBalanceError(400, 'Leave type keys must be unique')
+    if (new Set(types.map((type) => type.label.toLowerCase())).size !== types.length) throw new LeaveBalanceError(400, 'Leave type names must be unique')
+    if (!types.some((type) => type.active)) throw new LeaveBalanceError(400, 'Keep at least one leave type active')
+    const before = await leaveTypesForWorkspace(workspaceId)
+    if (before.some((old) => !types.some((next) => next.key === old.key))) throw new LeaveBalanceError(400, 'Existing leave types cannot be removed; deactivate them to preserve history')
+    const [workspace] = await db.select({ metadata: workspaces.metadata }).from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1)
+    if (!workspace) throw new LeaveBalanceError(404, 'Workspace not found')
+    await db.update(workspaces).set({
+      metadata: sql`jsonb_set(coalesce(${workspaces.metadata}, '{}'::jsonb), '{hrLeaveTypes}', ${JSON.stringify(types)}::jsonb, true)`,
+    }).where(eq(workspaces.id, workspaceId))
+    await recordAudit(req, { workspaceId, action: 'leave.types_updated', entityType: 'workspace', entityId: workspaceId, before, after: types })
+    return res.json({ types })
+  } catch (error) { return fail(res, error, 'Could not save leave types') }
+})
+
+// A policy exists for every configured leave type; a type with no allowance is not tracked.
 leaveRoutes.get('/policies', async (req, res) => {
   try {
     const { workspaceId, ctx } = await context(req)
@@ -54,9 +94,9 @@ leaveRoutes.get('/policies', async (req, res) => {
     const rows = await db.select().from(hrLeavePolicies).where(eq(hrLeavePolicies.workspaceId, workspaceId))
     return res.json({
       canManage: ctx.permissions.includes('hr.leave.manage'),
-      policies: LEAVE_TYPES.map((leaveType) => {
+      policies: (await leaveTypesForWorkspace(workspaceId)).map(({ key: leaveType, label, active }) => {
         const row = rows.find((r: { leaveType: string }) => r.leaveType === leaveType)
-        return { leaveType, tracked: Boolean(row && row.annualAllowanceDays !== null), annualAllowanceDays: row?.annualAllowanceDays ?? null, carryOverMaxDays: row?.carryOverMaxDays ?? '0.00' }
+        return { leaveType, label, active, tracked: Boolean(row && row.annualAllowanceDays !== null), annualAllowanceDays: row?.annualAllowanceDays ?? null, carryOverMaxDays: row?.carryOverMaxDays ?? '0.00' }
       }),
     })
   } catch (error) { return fail(res, error, 'Could not load leave policies') }
@@ -68,7 +108,7 @@ leaveRoutes.put('/policies/:leaveType', async (req, res) => {
     const { workspaceId, ctx } = await context(req)
     assertPermission(ctx, 'hr.leave.manage')
     const leaveType = String(req.params.leaveType)
-    if (!(LEAVE_TYPES as readonly string[]).includes(leaveType)) throw new LeaveBalanceError(404, 'Unknown leave type')
+    if (!(await leaveTypesForWorkspace(workspaceId)).some((type) => type.key === leaveType)) throw new LeaveBalanceError(404, 'Unknown leave type')
     const annualAllowanceDays = allowanceValue(req.body?.annualAllowanceDays, 'annualAllowanceDays', true)
     const carryOverMaxDays = allowanceValue(req.body?.carryOverMaxDays ?? '0', 'carryOverMaxDays', false)!
     if (annualAllowanceDays === null && Number(carryOverMaxDays) > 0) throw new LeaveBalanceError(400, 'Carry-over needs an annual allowance')
@@ -81,7 +121,7 @@ leaveRoutes.put('/policies/:leaveType', async (req, res) => {
 })
 
 async function balancesFor(workspaceId: string, employeeId: string, year: number) {
-  return Promise.all(LEAVE_TYPES.map((t) => balanceFor(workspaceId, employeeId, t as LeaveType, year)))
+  return Promise.all((await leaveTypesForWorkspace(workspaceId)).map((t) => balanceFor(workspaceId, employeeId, t.key, year)))
 }
 
 leaveRoutes.get('/balances/me', async (req, res) => {

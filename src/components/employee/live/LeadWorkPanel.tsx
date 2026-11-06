@@ -1,3 +1,4 @@
+import { openDialLink } from '../../../utils/safeLink'
 import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { ChevronDown, ChevronUp, Phone, PhoneCall, UserCog } from 'lucide-react'
@@ -122,7 +123,7 @@ export function LeadWorkPanel({ workspaceId, lead, leads, canManage, canAssign, 
 
   const dial = () => run(async () => {
     const result = await request<{ dialLink: string | null; notice: string }>(workspaceId, 'telephony', '/calls/dial', 'POST', { leadId: lead.id })
-    if (result.dialLink) window.location.href = result.dialLink
+    openDialLink(result.dialLink)
     return result.notice
   })
 

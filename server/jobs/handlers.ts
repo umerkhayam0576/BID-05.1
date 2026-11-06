@@ -10,6 +10,8 @@ import { decryptSecret } from '../telephony/crypto'
 import { runExecution } from '../approvals/engine'
 import { pushToUsers } from '../mobile/push'
 import { deliveryPlan } from '../communications/preferences'
+import { sendSms, smsConfigured, toE164 } from './sms'
+import { userProfiles } from '../db/app-schema'
 
 /**
  * Job handlers.
@@ -150,7 +152,7 @@ export function registerJobHandlers() {
   registerHandler('client_notify', async (job) => {
     const p = job.payload as {
       recipientUserIds?: string[]; projectId?: string; inApp?: boolean; email?: boolean; type?: string; title?: string; body?: string
-      entityType?: string; entityId?: string; emailSubject?: string; emailText?: string; deliveryId?: string; eventType?: string
+      entityType?: string; entityId?: string; emailSubject?: string; emailText?: string; emailFooter?: string; deliveryId?: string; eventType?: string
       attach?: { deliverableId: string; version: number }
     }
     if (!job.workspaceId || !p.projectId || !p.recipientUserIds?.length) throw Object.assign(new Error('A client notification needs a workspace, a project and recipients'), { fatal: true })
@@ -178,7 +180,7 @@ export function registerJobHandlers() {
       for (const userId of plan.email) {
         const [user] = await db.select({ email: users.email }).from(users).where(eq(users.id, userId)).limit(1)
         if (!user?.email || !isDeliverableAddress(user.email)) throw new BlockedError('A client contact has no valid email address on file')
-        await sendEmail({ to: user.email, subject: p.emailSubject ?? 'An update on your project', text: `${p.emailText ?? ''}\n\n${attachments.length ? 'The delivered file is attached. You can also open it, accept it or ask for changes in your project portal' : 'Sign in to your project portal to see and download it'}: ${base}\nWe never send passwords by email.`, attachments })
+        await sendEmail({ to: user.email, subject: p.emailSubject ?? 'An update on your project', text: `${p.emailText ?? ''}\n\n${p.emailFooter ?? (attachments.length ? 'The delivered file is attached. You can also open it, accept it or ask for changes in your project portal' : 'Sign in to your project portal to see and download it')}: ${base}\nWe never send passwords by email.`, attachments })
         // Recorded only after the mail server accepted it. "Sent" is not "seen".
         if (p.deliveryId) await db.insert(deliveryEvents).values({ workspaceId: job.workspaceId, deliveryId: p.deliveryId, eventType: p.eventType ?? 'email_sent', actorUserId: userId, detail: { channel: 'email' } })
       }
@@ -190,6 +192,29 @@ export function registerJobHandlers() {
     const requestId = (job.payload as { requestId?: string }).requestId
     if (!requestId) throw Object.assign(new Error('An approval job needs a request id'), { fatal: true })
     await runExecution(requestId)
+  })
+
+  // One text message to one active member of the company (a client contact or a colleague). A person with no phone number on file is skipped:
+  // there is nothing to retry. A server without text-message settings blocks the job until an administrator adds them.
+  registerHandler('sms', async (job) => {
+    const payload = job.payload as { userId: string; text: string }
+    if (!job.workspaceId) throw Object.assign(new Error('A text message job needs a workspace'), { fatal: true })
+    const [member] = await db.select({ userId: memberships.userId }).from(memberships)
+      .where(and(eq(memberships.workspaceId, job.workspaceId), eq(memberships.status, 'active'), eq(memberships.userId, payload.userId))).limit(1)
+    if (!member) return
+    const [profile] = await db.select({ phone: userProfiles.phone }).from(userProfiles).where(eq(userProfiles.userId, payload.userId)).limit(1)
+    const phone = toE164(profile?.phone)
+    if (!phone) return
+    if (!smsConfigured()) throw new BlockedError('Text messages are not configured on the server (TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_FROM)')
+    await sendSms(phone, payload.text)
+  })
+
+  // A plain email to an address (a payment link to a client). Nothing is sent until email is configured; then the job is re-queued.
+  registerHandler('plain_email', async (job) => {
+    const payload = job.payload as { to: string; subject: string; text: string }
+    if (!emailConfigured()) throw new BlockedError('Email is not configured on the server (SMTP_HOST and SMTP_FROM)')
+    if (!isDeliverableAddress(payload.to)) throw Object.assign(new Error('The address is not valid'), { fatal: true })
+    await sendEmail({ to: payload.to, subject: payload.subject, text: payload.text })
   })
 
   registerHandler('email', async (job) => {

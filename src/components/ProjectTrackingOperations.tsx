@@ -44,6 +44,7 @@ import {
   INITIAL_ARCHIVED_DELIVERABLES,
 } from '../data/projectTrackingData';
 import { ProjectInspectModal } from './ProjectInspectModal';
+import { OwnerProjectOps } from './projects/OwnerProjectOps';
 import { NewTakeoffPackageModal } from './NewTakeoffPackageModal';
 import { EscalateRfiModal } from './EscalateRfiModal';
 import { ResourceCapacityPlanningModule } from './ResourceCapacityPlanningModule';
@@ -53,6 +54,8 @@ import { DeliveryPreviewModal } from './DeliveryPreviewModal';
 import { MonthPrecisionFilter, formatMonthKeyToLabel, formatMonthKeyToShort } from './common/MonthPrecisionFilter';
 
 interface ProjectTrackingOperationsProps {
+  /** The company workspace whose real projects are managed at the top; without one the user is told to open one. */
+  workspaceId?: string | null;
   onOpenNewTakeoff?: () => void;
   onNavigateTab?: (tabId: NavTabId) => void;
   onOutsourcedAssignment?: (assignment: OutsourcedProjectAssignment) => void;
@@ -151,6 +154,7 @@ export const getDeadlineBadge = (project: ProjectTrackItem) => {
 };
 
 export const ProjectTrackingOperations: React.FC<ProjectTrackingOperationsProps> = ({
+  workspaceId = null,
   onOpenNewTakeoff,
   onNavigateTab,
   onOutsourcedAssignment,
@@ -622,7 +626,7 @@ export const ProjectTrackingOperations: React.FC<ProjectTrackingOperationsProps>
               OPERATIONS LEDGER
             </span>
             <span className="text-[#3c4a42]">•</span>
-            <span className="text-[#86948a]">LIVE PRODUCTION QUEUE</span>
+            <span className="text-[#86948a]">TAKEOFF TRACKER (SAMPLE)</span>
             <span className="text-[#3c4a42]">•</span>
             <span className="text-[#adc6ff]">ISO 9001:2015 VERIFIED</span>
           </div>
@@ -666,6 +670,21 @@ export const ProjectTrackingOperations: React.FC<ProjectTrackingOperationsProps>
   <span>Outsource Project</span>
   </button>
         </div>
+      </div>
+
+      {/* The real projects: tasks, deliverables, review and delivery */}
+      <div id="real-projects" className="bg-[#131b2e] border border-[#222a3d] rounded-xl p-5 space-y-3">
+        <div>
+          <h2 className="text-sm font-bold text-white">Projects &amp; Deliverables</h2>
+          <p className="text-[11px] text-[#86948a]">Your company's real projects: tasks, deliverables, review and delivery to the client.</p>
+        </div>
+        {workspaceId
+          ? <OwnerProjectOps workspaceId={workspaceId} />
+          : <div className="rounded border border-[#222a3d] bg-[#0b1326] p-3 text-xs text-[#86948a]">Open a company workspace to manage its projects.</div>}
+      </div>
+
+      <div role="note" aria-label="Takeoff tracker notice" className="rounded-lg border border-[#f0b44d]/30 bg-[#f0b44d]/10 px-4 py-2.5 text-xs text-[#f0d79b]">
+        <strong>Takeoff tracker (sample).</strong> The takeoff packages, estimator workload and delivered archive below are example data kept in this browser, to show how a takeoff pipeline could be tracked. They are not your projects, and changes made here are not saved to your company records.
       </div>
 
       {/* Month-Wise Pipeline & Delivery Operations Banner */}
@@ -731,7 +750,7 @@ export const ProjectTrackingOperations: React.FC<ProjectTrackingOperationsProps>
               Active In-Flight
             </span>
             <span className="px-1.5 py-0.5 bg-[#4edea3]/10 text-[#4edea3] font-mono text-[10px] rounded font-bold">
-              LIVE PACE
+              SAMPLE
             </span>
           </div>
           <div className="flex items-baseline gap-2 mb-1">

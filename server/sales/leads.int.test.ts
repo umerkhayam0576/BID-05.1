@@ -13,6 +13,7 @@ const api = {
   get: (who: string, path: string, tenant: TestTenant = co) => request(app).get(`/api/sales${path}${path.includes('?') ? '&' : '?'}workspaceId=${tenant.id}`).set(as(who, tenant)),
   post: (who: string, path: string, body: Record<string, unknown> = {}, tenant: TestTenant = co) => request(app).post(`/api/sales${path}`).set(as(who, tenant)).send({ workspaceId: tenant.id, ...body }),
   patch: (who: string, path: string, body: Record<string, unknown> = {}, tenant: TestTenant = co) => request(app).patch(`/api/sales${path}`).set(as(who, tenant)).send({ workspaceId: tenant.id, ...body }),
+  put: (who: string, path: string, body: Record<string, unknown> = {}, tenant: TestTenant = co) => request(app).put(`/api/sales${path}`).set(as(who, tenant)).send({ workspaceId: tenant.id, ...body }),
 }
 const audit = async () => ((await request(app).get(`/api/workspace/audit-logs?workspaceId=${co.id}&limit=200`).set(as('owner'))).body.logs as Array<{ action: string }>).map((l) => l.action)
 const notes = async (who: string) => ((await request(app).get(`/api/comms/notifications?workspaceId=${co.id}`).set(as(who))).body.notifications as Array<{ type: string; body: string }>)
@@ -58,6 +59,39 @@ describe('lead contact details', () => {
     const lead = await newLead('sales', { companyName: 'Plain Co', clientName: 'Someone' })
     expect(lead.email).toBeNull()
     expect(lead.phone).toBeNull()
+  })
+})
+
+describe('company-configurable sales stages', () => {
+  it('lets managers rename, order, and add stages while preserving final outcomes', async () => {
+    const initial = await api.get('owner', '/stages')
+    expect(initial.status).toBe(200)
+    expect(initial.body.stages.map((stage: { key: string }) => stage.key)).toEqual(['new', 'qualified', 'discovery', 'proposal', 'negotiation', 'won', 'lost'])
+    expect((await api.put('ann', '/stages', { stages: initial.body.stages })).status).toBe(403)
+
+    const stages = [
+      { key: 'new', label: 'Incoming' },
+      { key: 'discovery', label: 'Needs analysis' },
+      { key: 'review', label: 'Internal review' },
+      { key: 'proposal', label: 'Estimate sent' },
+      { key: 'negotiation', label: 'Negotiating' },
+      { key: 'won', label: 'Won' },
+      { key: 'lost', label: 'Lost' },
+    ]
+    const saved = await api.put('owner', '/stages', { stages })
+    expect(saved.status).toBe(200)
+    expect(saved.body.stages).toEqual(stages)
+
+    const lead = await newLead('sales', { companyName: 'Custom stage lead', clientName: 'C', stage: 'review' })
+    expect((await api.get('sales', '/leads?stage=review')).body.leads.map((item: { id: string }) => item.id)).toContain(lead.id)
+    expect((await api.get('sales', '/leads?stage=qualified')).status).toBe(400)
+    const removedInUse = stages.filter((stage) => stage.key !== 'review')
+    expect((await api.put('owner', '/stages', { stages: removedInUse })).status).toBe(409)
+    expect((await api.put('owner', '/stages', { stages: stages.filter((stage) => stage.key !== 'won') })).status).toBe(400)
+
+    const otherStages = await api.get('boss', '/stages', other)
+    expect(otherStages.body.stages.some((stage: { key: string }) => stage.key === 'review')).toBe(false)
+    expect((await audit()).filter((action) => action === 'sales.stages_updated')).toHaveLength(1)
   })
 })
 

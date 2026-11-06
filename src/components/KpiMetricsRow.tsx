@@ -21,6 +21,7 @@ export const KpiMetricsRow: React.FC<KpiMetricsRowProps> = ({
   onFilterRfiOpen,
   onViewPipeline,
 }) => {
+  const dash = (value: number | null, suffix = '') => (value === null ? '—' : `${value}${suffix}`);
   const formatCurrency = (val: number) => {
     return new Intl.NumberFormat('en-US', {
       style: 'currency',
@@ -58,7 +59,7 @@ export const KpiMetricsRow: React.FC<KpiMetricsRowProps> = ({
         <div className="flex items-center justify-between pt-2 border-t border-[#222a3d]/70 text-xs">
           <div className="flex items-center gap-1 text-[#4edea3] font-mono font-medium text-[11px]">
             <TrendingUp className="w-3 h-3" />
-            <span>+{metrics.pipelineMom}% MoM</span>
+            <span>{metrics.pipelineMom === null ? '— MoM' : `${metrics.pipelineMom >= 0 ? '+' : ''}${metrics.pipelineMom}% MoM`}</span>
           </div>
           <span className="text-[11px] text-[#86948a]">
             in {metrics.submittedEstimatesCount} submitted estimates
@@ -93,12 +94,12 @@ export const KpiMetricsRow: React.FC<KpiMetricsRowProps> = ({
               Tier-1 GCs & Devs
             </span>
             <span className="text-[10px] text-[#86948a]">
-              {metrics.masterContractsCount} under master contract
+              {dash(metrics.masterContractsCount)} under master contract
             </span>
           </div>
           <div className="flex items-center gap-1.5 text-[11px] text-[#4edea3]">
             <span className="w-1.5 h-1.5 rounded-full bg-[#4edea3]" />
-            <span className="font-mono">{metrics.retainedPercent}% Retained FY24</span>
+            <span className="font-mono">{metrics.retainedPercent === null ? 'Retention not tracked' : `${metrics.retainedPercent}% Retained FY24`}</span>
           </div>
         </div>
       </div>
@@ -129,10 +130,10 @@ export const KpiMetricsRow: React.FC<KpiMetricsRowProps> = ({
           <div className="flex items-center justify-between text-xs">
             <div className="inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#ff7886]/10 text-[#ffb4ab] border border-[#ff7886]/20">
               <Clock className="w-3 h-3 text-[#ff7886]" />
-              <span>SLA: {metrics.slaMaxHours}h MAX</span>
+              <span>{metrics.slaMaxHours === null ? 'SLA: not set' : `SLA: ${metrics.slaMaxHours}h MAX`}</span>
             </div>
             <span className="text-[11px] text-[#86948a]">
-              Avg turn: {metrics.avgTurnHours} hrs
+              Avg turn: {metrics.avgTurnHours === null ? '—' : `${metrics.avgTurnHours} hrs`}
             </span>
           </div>
           <div className="flex items-center justify-between text-[11px] pt-0.5">
@@ -160,7 +161,7 @@ export const KpiMetricsRow: React.FC<KpiMetricsRowProps> = ({
 
         <div className="my-1.5 flex items-baseline gap-2">
           <span className="text-2xl font-bold font-mono tracking-tight text-[#dae2fd]">
-            {metrics.winRatePercent}%
+            {dash(metrics.winRatePercent, '%')}
           </span>
           <span className="text-xs text-[#bbcabf] font-medium">Awarded</span>
         </div>
@@ -169,7 +170,7 @@ export const KpiMetricsRow: React.FC<KpiMetricsRowProps> = ({
           <div className="flex items-center justify-between text-xs">
             <div className="flex items-center gap-1 text-[#4edea3] font-mono text-[11px]">
               <TrendingUp className="w-3 h-3" />
-              <span>+{metrics.winRateBenchmarkDelta}% vs benchmark</span>
+              <span>{metrics.winRateBenchmarkDelta === null ? 'No benchmark set' : `${metrics.winRateBenchmarkDelta >= 0 ? '+' : ''}${metrics.winRateBenchmarkDelta}% vs benchmark`}</span>
             </div>
             <span className="text-[11px] text-[#86948a]">
               {metrics.bidsTrackedCount} bids tracked
@@ -180,7 +181,7 @@ export const KpiMetricsRow: React.FC<KpiMetricsRowProps> = ({
           <div className="w-full bg-[#131b2e] h-1.5 rounded-full overflow-hidden relative">
             <div
               className="bg-gradient-to-r from-[#3b82f6] to-[#4edea3] h-full rounded-full transition-all duration-500"
-              style={{ width: `${metrics.winRatePercent}%` }}
+              style={{ width: `${metrics.winRatePercent ?? 0}%` }}
             />
             {/* Benchmark marker at 38% */}
             <div

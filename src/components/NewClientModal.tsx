@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { X, Building2, Plus } from 'lucide-react';
-import { ClientItem } from '../types';
+import type { NewClientInput } from './clients/clientApi';
 
 interface NewClientModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (client: ClientItem) => void;
+  onSubmit: (client: NewClientInput) => void | Promise<void>;
 }
 
 export const NewClientModal: React.FC<NewClientModalProps> = ({
@@ -16,7 +16,8 @@ export const NewClientModal: React.FC<NewClientModalProps> = ({
   const [name, setName] = useState('');
   const [division, setDivision] = useState('Commercial & Mixed-Use');
   const [agreementTier, setAgreementTier] = useState('MASTER AGREEMENT');
-  const [lifetimeValue, setLifetimeValue] = useState('1500000');
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState('');
   const [contactName, setContactName] = useState('');
   const [contactTitle, setContactTitle] = useState('Pre-Construction Director');
   const [contactEmail, setContactEmail] = useState('');
@@ -24,44 +25,23 @@ export const NewClientModal: React.FC<NewClientModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
-
-    const words = name.trim().split(' ');
-    const initials = words.length > 1
-      ? `${words[0][0]}${words[1][0]}`.toUpperCase()
-      : name.slice(0, 2).toUpperCase();
-
-    const contactInitials = contactName
-      ? contactName.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase()
-      : 'PM';
-
-    const val = parseFloat(lifetimeValue) || 1000000;
-
-    const newClient: ClientItem = {
-      id: `client-${Date.now()}`,
-      initials,
-      name: name.trim(),
-      agreementTier,
-      division,
-      lifetimeValue: val,
-      activeProjectsCount: 1,
-      activeProjectsLabel: '1 Active Package',
-      invoicedAmount: Math.round(val * 0.2),
-      paidAmount: Math.round(val * 0.2),
-      paidPercent: 100,
-      contact: {
-        initials: contactInitials,
-        name: contactName.trim() || 'Chief Estimator',
-        title: contactTitle,
-        email: contactEmail.trim(),
-        phone: contactPhone.trim(),
-      },
-    };
-
-    onSubmit(newClient);
-    onClose();
+    if (!name.trim() || saving) return;
+    setSaving(true);
+    setProblem('');
+    try {
+      await onSubmit({
+        company: name.trim(), contactName: contactName.trim() || undefined, email: contactEmail.trim() || undefined, phone: contactPhone.trim() || undefined,
+        agreementTier, division: division.trim() || undefined, contactTitle: contactTitle.trim() || undefined,
+      });
+      setName(''); setContactName(''); setContactEmail(''); setContactPhone('');
+      onClose();
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : 'The client could not be saved');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -135,18 +115,6 @@ export const NewClientModal: React.FC<NewClientModalProps> = ({
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-mono uppercase text-[#86948a] font-semibold mb-1">
-              Estimated Lifetime Contract Value ($)
-            </label>
-            <input
-              type="number"
-              value={lifetimeValue}
-              onChange={(e) => setLifetimeValue(e.target.value)}
-              className="w-full h-9 bg-[#0b1326] border border-[#222a3d] focus:border-[#4edea3] rounded-md px-3 text-xs font-mono text-[#dae2fd] outline-none"
-            />
-          </div>
-
           {/* Contact Details */}
           <div className="pt-2 border-t border-[#222a3d] space-y-3">
             <span className="text-[10px] font-mono uppercase tracking-wider text-[#86948a] font-semibold block">
@@ -201,6 +169,8 @@ export const NewClientModal: React.FC<NewClientModalProps> = ({
             </div>
           </div>
 
+          {problem && <div role="alert" className="rounded border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">{problem}</div>}
+
           {/* Actions */}
           <div className="pt-2 border-t border-[#222a3d] flex items-center justify-end gap-2">
             <button
@@ -212,10 +182,11 @@ export const NewClientModal: React.FC<NewClientModalProps> = ({
             </button>
             <button
               type="submit"
+              disabled={saving}
               className="px-4 py-2 bg-[#4edea3] hover:bg-[#40cf95] active:scale-[0.98] text-[#003824] rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Save Client Profile</span>
+              <span>{saving ? 'Saving…' : 'Save Client Profile'}</span>
             </button>
           </div>
         </form>

@@ -112,6 +112,21 @@ Email is optional. Set `SMTP_HOST`, `SMTP_FROM` and, if your provider needs a lo
 
 Watch System Health after deployment: "Background scheduler: running" should be green within a minute of start, and "Nothing is failing" under background jobs. Existing databases need the new tables: run `database/leads_telephony_upgrade.sql` (idempotent) after a backup.
 
+## Virus scanning of uploads
+
+Every uploaded file (deliverables, receipts, HR and legal documents, profile photos) is checked by ClamAV before it is kept. In production the server will not start without `CLAMAV_HOST` (set `VIRUS_SCAN=off` to accept the risk).
+
+Run a daemon next to the app, reachable only from it (never from the internet):
+
+```
+docker run -d --name clamav --restart unless-stopped -p 127.0.0.1:3310:3310 clamav/clamav:stable
+```
+
+- Set `CLAMAV_HOST=127.0.0.1` (or the container's private name) and `CLAMAV_PORT=3310`.
+- Raise `StreamMaxLength` in clamd.conf to at least `DELIVERABLE_MAX_FILE_BYTES`; larger files are otherwise refused as "could not be checked".
+- Let it update its signatures (the image runs freshclam). Give it about 2 GB of memory.
+- If the scanner is down, uploads are refused with a clear message rather than saved unchecked. Watch for that in monitoring.
+
 ## 6. Deployment and rollback
 
 ### Build and start
@@ -119,8 +134,8 @@ Watch System Health after deployment: "Background scheduler: running" should be 
 | Step | Command | Status |
 |---|---|---|
 | Install exactly what the lock file says | `npm ci` | standard |
-| Build the web app and the server | `npm run build` (writes `dist/`, including `dist/server.cjs`) | **verified** |
-| Start in production | `NODE_ENV=production node dist/server.cjs` (or `npm start`) | **verified** in a rehearsal: the built server started against a fresh disposable database, answered `/api/health/ready`, served the page with its security headers, refused signed-out API calls, and ignored the legacy `x-user-id` header |
+| Build the web app and the server | `npm run build` (the web app goes to `dist/`, which is served to the public; the server and its source map go to `server-build/`, which is never served) | **verified** |
+| Start in production | `NODE_ENV=production node server-build/server.cjs` (or `npm start`) | **verified** in a rehearsal: the built server started against a fresh disposable database, answered `/api/health/ready`, served the page with its security headers, refused signed-out API calls, and ignored the legacy `x-user-id` header |
 
 The server serves the built web app itself. Put a reverse proxy in front for HTTPS. It must pass the `Host` header through and send `X-Forwarded-For`. Set `TRUST_PROXY=1` (the number of proxies in front of the server) so the sign-in rate limits and logs see each visitor's address instead of the proxy's; leave it unset when nothing sits in front. Set it correctly: with too large a number a visitor could forge their address, and with none every visitor shares one rate-limit bucket. This setting has not been tried behind a real proxy. Run **one** instance with the scheduler on (`SCHEDULER_ENABLED=true`); extra web instances should set `SCHEDULER_ENABLED=false`, and note that the rate limits are counted per instance.
 

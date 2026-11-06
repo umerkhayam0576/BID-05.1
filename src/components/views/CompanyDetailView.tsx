@@ -122,12 +122,9 @@ export const CompanyDetailView: React.FC<CompanyDetailViewProps> = ({
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#4edea3]/10 text-[#4edea3] border border-[#4edea3]/30 uppercase font-bold tracking-wider">
                   {client.agreementTier}
                 </span>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#3b82f6]/10 text-[#adc6ff] border border-[#3b82f6]/30 uppercase font-semibold">
-                  Net 30 Verified
-                </span>
               </div>
               <p className="text-xs sm:text-sm text-[#86948a]">
-                {client.division} • Account ID: {client.id} • Standing: Pristine
+                {client.division} • Account ID: {client.id}
               </p>
             </div>
           </div>
@@ -275,7 +272,7 @@ export const CompanyDetailView: React.FC<CompanyDetailViewProps> = ({
               : 'text-[#86948a] hover:text-white'
           }`}
         >
-          Contracts & Compliance (MSA)
+          Contracts & Compliance
         </button>
       </div>
 
@@ -291,16 +288,16 @@ export const CompanyDetailView: React.FC<CompanyDetailViewProps> = ({
               </h2>
               <div className="space-y-3 text-xs text-[#dae2fd] leading-relaxed">
                 <p>
-                  <strong>{client.name}</strong> is an enterprise Tier-1 partner operating under an executed Master Service Agreement (MSA). Bid Exact LLC delivers comprehensive quantity takeoff modeling, CSI division budget estimates, and real-time clash resolution for their regional commercial pre-construction teams.
+                  <strong>{client.name}</strong> is a client account of your company. The figures on this page come from your own bids, RFIs, projects and invoices for this client.
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
                   <div className="p-3 bg-[#0b1326] rounded border border-[#222a3d]">
-                    <span className="text-[10px] font-mono text-[#86948a] block">MSA Term Period</span>
-                    <span className="font-semibold text-white">Jan 2024 – Dec 2026 (Active)</span>
+                    <span className="text-[10px] font-mono text-[#86948a] block">Active Projects</span>
+                    <span className="font-semibold text-white">{client.activeProjectsLabel}</span>
                   </div>
                   <div className="p-3 bg-[#0b1326] rounded border border-[#222a3d]">
-                    <span className="text-[10px] font-mono text-[#86948a] block">Standard Payment Terms</span>
-                    <span className="font-semibold text-[#4edea3]">Net 30 Days (Direct ACH)</span>
+                    <span className="text-[10px] font-mono text-[#86948a] block">Collected So Far</span>
+                    <span className="font-semibold text-[#4edea3]">{client.invoicedAmount > 0 ? `${client.paidPercent}% of invoiced` : 'Nothing invoiced yet'}</span>
                   </div>
                 </div>
               </div>
@@ -517,11 +514,11 @@ export const CompanyDetailView: React.FC<CompanyDetailViewProps> = ({
             </div>
             <div className="p-3 bg-[#0b1326] rounded border border-[#222a3d]">
               <span className="text-[#86948a] block text-[10px] uppercase">Current Overdue</span>
-              <span className="text-lg font-bold text-[#4edea3]">$0.00</span>
+              <span className={`text-lg font-bold ${(client.overdueInvoices ?? 0) > 0 ? 'text-[#ffb4ab]' : 'text-[#4edea3]'}`}>{client.overdueInvoices ?? 0} {(client.overdueInvoices ?? 0) === 1 ? 'invoice' : 'invoices'}</span>
             </div>
           </div>
           <p className="text-xs text-[#86948a]">
-            All invoices issued under MSA terms Net 30. Payment track record: 100% timely settlement.
+            {client.invoicedAmount > 0 ? `${client.paidPercent}% of what has been invoiced to this client has been collected.` : 'No invoice has been issued to this client yet.'}
           </p>
         </div>
       )}
@@ -532,26 +529,9 @@ export const CompanyDetailView: React.FC<CompanyDetailViewProps> = ({
           <h3 className="text-sm font-bold text-white uppercase font-mono">
             Legal & Compliance Documents
           </h3>
-          <div className="space-y-3 text-xs font-mono">
-            <div className="p-3 bg-[#0b1326] rounded border border-[#222a3d] flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <FileCheck className="w-4 h-4 text-[#4edea3]" />
-                <span className="text-white font-sans font-medium">Master Service Agreement (MSA) - Executed</span>
-              </div>
-              <span className="text-[10px] text-[#4edea3] bg-[#4edea3]/10 px-2 py-0.5 rounded border border-[#4edea3]/20">
-                ACTIVE
-              </span>
-            </div>
-
-            <div className="p-3 bg-[#0b1326] rounded border border-[#222a3d] flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-[#4edea3]" />
-                <span className="text-white font-sans font-medium">Commercial Insurance & $5M E&O Endorsement</span>
-              </div>
-              <span className="text-[10px] text-[#4edea3] bg-[#4edea3]/10 px-2 py-0.5 rounded border border-[#4edea3]/20">
-                VALID 2025
-              </span>
-            </div>
+          <div className="p-3 bg-[#0b1326] rounded border border-[#222a3d] flex items-center gap-2 text-xs">
+            <FileCheck className="w-4 h-4 text-[#4edea3]" />
+            <span className="text-[#bbcabf] font-sans">Agreements, contracts and compliance documents are kept under Documents &amp; Contracts. None are listed here automatically, so nothing on this page claims a contract or insurance is in force.</span>
           </div>
         </div>
       )}

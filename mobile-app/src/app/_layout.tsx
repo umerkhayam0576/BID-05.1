@@ -3,7 +3,7 @@ import { StatusBar } from 'expo-status-bar'
 import { usePreventScreenCapture } from 'expo-screen-capture'
 import * as SplashScreen from 'expo-splash-screen'
 import { useEffect } from 'react'
-import { View } from 'react-native'
+import { Platform, View } from 'react-native'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { LockScreen, PrivacyCover } from '../components/LockScreen'
 import { AuthProvider, useAuth } from '../state/auth'
@@ -52,6 +52,19 @@ function Shell() {
           <Stack.Screen name="files" />
           <Stack.Screen name="my-money" />
           <Stack.Screen name="time" />
+          <Stack.Screen name="people" />
+          <Stack.Screen name="sales" />
+          <Stack.Screen name="payroll" />
+          <Stack.Screen name="lending" />
+          <Stack.Screen name="company" />
+          <Stack.Screen name="legal" />
+          <Stack.Screen name="hr-records" />
+          <Stack.Screen name="offboarding" />
+          <Stack.Screen name="contractors" />
+          <Stack.Screen name="bids" />
+          <Stack.Screen name="admin" />
+          <Stack.Screen name="clients" />
+          <Stack.Screen name="team" />
           <Stack.Screen name="leave" />
           <Stack.Screen name="expenses" />
           <Stack.Screen name="reminders" />
@@ -70,6 +83,7 @@ function Shell() {
 
 /** While signed in, the phone will not let the screen be captured or recorded (screenshots show a blank on Android, and are blocked on iOS). */
 function ProtectScreen() {
-  usePreventScreenCapture('bidexact')
+  // Platform.OS never changes while the app runs, so the hook is always called or never called. The browser preview has no screen capture to block.
+  if (Platform.OS !== 'web') usePreventScreenCapture('bidexact')
   return null
 }

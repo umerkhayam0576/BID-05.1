@@ -10,6 +10,7 @@ const as = (who: string, t: TestTenant = co) => bearer(t.users[who])
 const base = '/api/workspace/hr/leave'
 const getJson = (who: string, path: string, t: TestTenant = co) => request(app).get(`${base}${path}${path.includes('?') ? '&' : '?'}workspaceId=${t.id}`).set(as(who, t))
 const setPolicy = (type: string, body: object, who = 'hr') => request(app).put(`${base}/policies/${type}`).set(as(who)).send({ workspaceId: co.id, ...body })
+const saveTypes = (who: string, types: Array<{ key: string; label: string; active: boolean }>) => request(app).put(`${base}/types`).set(as(who)).send({ workspaceId: co.id, types })
 const requestLeave = (who: string, startDate: string, endDate: string, leaveType = 'annual') =>
   request(app).post('/api/workspace/hr/me/leave-requests').set(as(who)).send({ workspaceId: co.id, leaveType, startDate, endDate })
 const decideLeave = (id: string, status: string) => request(app).patch(`/api/workspace/hr/leave-requests/${id}`).set(as('hr')).send({ workspaceId: co.id, status })
@@ -61,6 +62,38 @@ describe('leave policies', () => {
     expect((audit.body.logs as Array<{ action: string }>).some((l) => l.action === 'leave.policy_changed')).toBe(true)
     expect((await setPolicy('sick', { annualAllowanceDays: null })).status).toBe(200)
     expect((await getJson('hr', '/policies')).body.policies.find((p: { leaveType: string }) => p.leaveType === 'sick').tracked).toBe(false)
+  })
+})
+
+describe('configurable leave types', () => {
+  it('lets HR add, rename, and archive company types while preserving past requests', async () => {
+    const initial = await getJson('hr', '/types')
+    expect(initial.status).toBe(200)
+    expect(initial.body.types.map((type: { key: string }) => type.key)).toEqual(['annual', 'sick', 'unpaid', 'other'])
+    expect((await saveTypes('ann', initial.body.types)).status).toBe(403)
+
+    const types = [...initial.body.types, { key: 'family_care', label: 'Family care', active: true }]
+    expect((await saveTypes('hr', types)).status).toBe(200)
+    expect((await setPolicy('family_care', { annualAllowanceDays: 10 })).status).toBe(200)
+    const pending = await requestLeave('ann', ...WEEK1, 'family_care')
+    expect(pending.status).toBe(201)
+
+    const archived = types.map((type) => type.key === 'family_care' ? { ...type, label: 'Care leave', active: false } : type)
+    expect((await saveTypes('hr', archived)).status).toBe(200)
+    expect((await requestLeave('ann', ...WEEK2, 'family_care')).status).toBe(400)
+    expect((await decideLeave(pending.body.leaveRequestId, 'approved')).status).toBe(200)
+    const policies = await getJson('hr', '/policies')
+    expect(policies.body.policies.find((policy: { leaveType: string }) => policy.leaveType === 'family_care')).toMatchObject({ label: 'Care leave', active: false })
+    const balances = await getJson('ann', '/balances/me?year=2030')
+    expect(balances.status).toBe(200)
+    expect(balances.body.balances.find((balance: { leaveType: string }) => balance.leaveType === 'family_care')).toMatchObject({ used: '5.00', tracked: true })
+    expect((await getJson('hr2', '/types', other)).body.types.some((type: { key: string }) => type.key === 'family_care')).toBe(false)
+  })
+
+  it('keeps configured keys and at least one active type', async () => {
+    const current = (await getJson('hr', '/types')).body.types
+    expect((await saveTypes('hr', current.filter((type: { key: string }) => type.key !== 'annual'))).status).toBe(400)
+    expect((await saveTypes('hr', current.map((type: { key: string; label: string; active: boolean }) => ({ ...type, active: false })))).status).toBe(400)
   })
 })
 
@@ -167,7 +200,7 @@ describe('reading balances', () => {
     expect(all.body.employees.length).toBeGreaterThanOrEqual(6)
     const one = await getJson('hr', `/balances?year=2030&employeeId=${co.users.bob.employeeId}`)
     expect(one.body.employees).toHaveLength(1)
-    expect(one.body.employees[0].balances).toHaveLength(4)
+    expect(one.body.employees[0].balances).toHaveLength((await getJson('hr', '/types')).body.types.length)
     expect((await request(app).get(`${base}/balances?workspaceId=${co.id}&employeeId=${co.users.bob.employeeId}`).set(as('hr2', other))).status).toBe(403)
     expect((await request(app).get(`${base}/balances?workspaceId=${other.id}&employeeId=${co.users.bob.employeeId}`).set(as('hr2', other))).status).toBe(404)
     expect((await getJson('hr', '/balances?employeeId=not-an-id')).status).toBe(404)

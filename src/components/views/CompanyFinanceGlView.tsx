@@ -2,8 +2,7 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { CompanyDataImportPanel } from './CompanyDataImportPanel';
 import { AddCompanyExpenseModal, type CompanyExpense } from './AddCompanyExpenseModal';
 import { MonthPrecisionFilter, formatMonthKeyToLabel } from '../common/MonthPrecisionFilter';
-import type { PayrollRunItem, ConnectedBankAccount } from '../../types';
-import type { OutsourcedProjectAssignment } from '../OutsourcedProjectModal';
+import type { CashTransaction, ConnectedBankAccount } from '../../types';
 import { SecretKeysIntegrationsPanel } from '../integrations/SecretKeysIntegrationsPanel';
 import {
   Landmark,
@@ -26,8 +25,8 @@ import {
 
 interface CompanyFinanceGlViewProps {
   onSwitchToPersonalFinance: () => void;
-  payrollRuns: PayrollRunItem[];
-  outsourcedAssignments: OutsourcedProjectAssignment[];
+  /** The company's real posted cash movements (money in and out of its accounts), shown beside its expense claims. */
+  movements?: CashTransaction[];
   workspaceId: string | null;
   connectedAccounts?: ConnectedBankAccount[];
   onNavigateTab?: (tab: any) => void;
@@ -115,79 +114,9 @@ interface GlTransaction {
   status: 'Reconciled' | 'Pending';
 }
 
-const INITIAL_TRANSACTIONS: GlTransaction[] = [
-  {
-    id: 'GL-9842',
-    date: '2024-08-18',
-    description: 'Turner Construction - Metro Heights Progress Billing #3',
-    category: 'Revenue - Estimating Takeoff',
-    account: 'Operating Checking ••8491',
-    type: 'credit',
-    amount: 142000,
-    currency: 'USD',
-    status: 'Reconciled',
-  },
-  {
-    id: 'GL-9841',
-    date: '2024-08-16',
-    description: 'Clark Construction - St. Jude Expansion Initial Deposit',
-    category: 'Revenue - 3D BIM Services',
-    account: 'Operating Checking ••8491',
-    type: 'credit',
-    amount: 88500,
-    currency: 'USD',
-    status: 'Reconciled',
-  },
-  {
-    id: 'GL-9840',
-    date: '2024-08-15',
-    description: 'Payroll Run #16 - Bi-weekly Direct Deposits',
-    category: 'Operating Expense - Payroll W-2',
-    account: 'Payroll Reserve ••2041',
-    type: 'debit',
-    amount: 64250,
-    currency: 'USD',
-    status: 'Reconciled',
-  },
-  {
-    id: 'GL-9839',
-    date: '2024-08-12',
-    description: 'Autodesk Enterprise Flex Tokens - Revit & Navisworks',
-    category: 'Software & Technology',
-    account: 'Corporate Amex ••4102',
-    type: 'debit',
-    amount: 14500,
-    currency: 'USD',
-    status: 'Reconciled',
-  },
-  {
-    id: 'GL-9838',
-    date: '2024-08-10',
-    description: 'Skanska USA - Biotech Lab Milestone Sign-off',
-    category: 'Revenue - Peer Review Audit',
-    account: 'Operating Checking ••8491',
-    type: 'credit',
-    amount: 62000,
-    currency: 'USD',
-    status: 'Reconciled',
-  },
-  {
-    id: 'GL-9837',
-    date: '2024-08-08',
-    description: 'Independent Structural Consultant - David Chen P.E.',
-    category: 'Contractor 1099 Expense',
-    account: 'Operating Checking ••8491',
-    type: 'debit',
-    amount: 11200,
-    currency: 'USD',
-    status: 'Pending',
-  },
-];
-
 export const CompanyFinanceGlView: React.FC<CompanyFinanceGlViewProps> = ({
   onSwitchToPersonalFinance,
-  payrollRuns,
-  outsourcedAssignments,
+  movements = [],
   workspaceId,
   connectedAccounts = [],
   onNavigateTab,
@@ -302,33 +231,18 @@ export const CompanyFinanceGlView: React.FC<CompanyFinanceGlViewProps> = ({
     setExpenseLoadError('');
   };
 
-  const payrollExpenses = payrollRuns.map((run): GlTransaction => ({
-    id: `PAYROLL-EXP-${run.id}`,
-    date: run.payDate,
-    description: `Payroll batch ${run.period} (${run.employeeCount} employees)`,
-    category: 'Payroll Expense',
-    account: 'Payroll Reserve ••2041',
-    type: 'debit',
-    amount: run.totalGross + run.totalTaxesWithheld,
-    currency: 'USD',
-    status: run.status === 'Paid' ? 'Reconciled' : 'Pending',
-  }));
-
-  const outsourcedExpenses = outsourcedAssignments.map((assignment): GlTransaction => ({
-    id: `OUTSOURCE-EXP-${assignment.id}`,
-    date: assignment.startDate,
-    description: `${assignment.provider} - ${assignment.project}`,
-    category: 'Outsourced Project Services',
-    account: 'Operating Checking ••8491',
-    type: 'debit',
-    amount: assignment.budget,
-    currency: assignment.currency || 'USD',
-    status: assignment.status === 'Approved' ? 'Pending' : 'Pending',
-  }));
-
   const ledgerTransactions = useMemo(() => [
-    ...payrollExpenses,
-    ...outsourcedExpenses,
+    ...movements.map((m): GlTransaction => ({
+      id: m.id,
+      date: m.date,
+      description: m.counterparty && m.counterparty !== '—' ? `${m.counterparty} - ${m.description}` : m.description,
+      category: m.category,
+      account: m.account,
+      type: m.type === 'inflow' ? 'credit' : 'debit',
+      amount: m.amount,
+      currency: m.currency ?? 'USD',
+      status: 'Reconciled',
+    })),
     ...expenses.map((expense): GlTransaction => ({
       id: expense.id,
       date: expense.date,
@@ -340,8 +254,7 @@ export const CompanyFinanceGlView: React.FC<CompanyFinanceGlViewProps> = ({
       currency: expense.currency || 'PKR',
       status: expense.paymentStatus === 'Paid' ? 'Reconciled' : 'Pending',
     })),
-    ...INITIAL_TRANSACTIONS,
-  ], [payrollExpenses, outsourcedExpenses, expenses]);
+  ], [movements, expenses]);
 
   // Extract all distinct YYYY-MM from transactions
   const availableMonths = useMemo(() => {
@@ -465,7 +378,7 @@ export const CompanyFinanceGlView: React.FC<CompanyFinanceGlViewProps> = ({
           </button>
           <button
             onClick={() => {
-              const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(INITIAL_TRANSACTIONS, null, 2));
+              const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(ledgerTransactions, null, 2));
               const downloadAnchor = document.createElement('a');
               downloadAnchor.setAttribute("href", dataStr);
               downloadAnchor.setAttribute("download", "bid_exact_general_ledger.json");

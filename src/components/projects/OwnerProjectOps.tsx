@@ -300,7 +300,7 @@ interface QaTemplate { id: string; name: string; description: string | null; act
 
 function QualityTab({ workspaceId }: { workspaceId: string }) {
   const [templates, setTemplates] = useState<QaTemplate[]>([])
-  const [settings, setSettings] = useState<(Settings & { qaRequired: boolean; notifyClientsByEmail: boolean; acceptanceReminderDays: number | null; remindClients: boolean }) | null>(null)
+  const [settings, setSettings] = useState<(Settings & { qaRequired: boolean; notifyClientsByEmail: boolean; acceptanceReminderDays: number | null; remindClients: boolean; deliveryDays: number | null; paymentReminderDays: number | null; smsClients: boolean }) | null>(null)
   const [form, setForm] = useState({ name: '', items: '' })
   const load = useCallback(async () => {
     setTemplates((await projectsApi<{ templates: QaTemplate[] }>(workspaceId, '/qa-templates')).templates)
@@ -337,6 +337,18 @@ function QualityTab({ workspaceId }: { workspaceId: string }) {
           <span>days (leave empty for never). Nothing is ever accepted automatically.</span>
         </div>
         <label className="flex items-start gap-2 text-xs text-[#bbcabf]"><input type="checkbox" disabled={!settings.canConfigure || settings.acceptanceReminderDays === null} checked={settings.remindClients} onChange={(e) => void savePolicy({ remindClients: e.target.checked }, 'Saved.')} /><span><span className="text-white">Also remind the client.</span> Off by default.</span></label>
+        <h3 className="text-sm font-semibold text-white pt-2 border-t border-[#222a3d]">Payment, delivery time and texts</h3>
+        <div className="flex flex-wrap items-center gap-2 text-xs text-[#bbcabf]">
+          <span className="text-white">Give a project</span>
+          <input aria-label="Delivery days" type="number" min="1" max="365" disabled={!settings.canConfigure} className={`${field} w-20`} defaultValue={settings.deliveryDays ?? ''} onBlur={(e) => { const v = e.target.value.trim(); if ((v === '' ? null : Number(v)) !== settings.deliveryDays) void savePolicy({ deliveryDays: v === '' ? null : Number(v) }, v === '' ? 'No automatic delivery date.' : 'Saved.') }} />
+          <span>working days to deliver once it starts, when it has no due date of its own (empty for none). A project that waits for its deposit starts by itself when the deposit arrives.</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-xs text-[#bbcabf]">
+          <span className="text-white">After delivery, remind a client who still owes money every</span>
+          <input aria-label="Payment reminder days" type="number" min="1" max="365" disabled={!settings.canConfigure} className={`${field} w-20`} defaultValue={settings.paymentReminderDays ?? ''} onBlur={(e) => { const v = e.target.value.trim(); if ((v === '' ? null : Number(v)) !== settings.paymentReminderDays) void savePolicy({ paymentReminderDays: v === '' ? null : Number(v) }, v === '' ? 'Payment reminders switched off.' : 'Saved.') }} />
+          <span>days until the invoice is paid (empty for never). A client who has paid in full only gets the delivery notice.</span>
+        </div>
+        <label className="flex items-start gap-2 text-xs text-[#bbcabf]"><input type="checkbox" disabled={!settings.canConfigure} checked={settings.smsClients} onChange={(e) => void savePolicy({ smsClients: e.target.checked }, 'Saved.')} /><span><span className="text-white">Also text clients</span> when their work is delivered, when a payment is received, and with payment reminders. Needs the client's phone number on file and text-message settings on the server.</span></label>
         {!settings.canConfigure && <p className="text-xs text-[#f0b44d]">You can view these settings; changing them needs the project configuration permission.</p>}
       </section>
       <section className={`${card} space-y-3`}>

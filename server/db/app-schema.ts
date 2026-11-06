@@ -54,6 +54,44 @@ export const userSessions = pgTable('app_user_sessions', {
 }, (table) => ({
   tokenHashUnique: unique('app_user_sessions_token_hash_unique').on(table.tokenHash),
 }))
+// Two-step sign-in. The authenticator secret is stored encrypted (AES-256-GCM); it is "pending" until the first code is confirmed (enabled_at is null).
+export const userMfa = pgTable('app_user_mfa', {
+  userId: uuid('user_id').primaryKey(),
+  secretEnc: text('secret_enc').notNull(),
+  enabledAt: timestamp('enabled_at', { withTimezone: true }),
+  // The last 30-second step a code was accepted for, so the same code can never be used twice.
+  lastUsedStep: integer('last_used_step').default(0).notNull(),
+  // Wrong codes in a row; after 5 the second step is locked for 15 minutes, however many addresses the guesses come from.
+  failedAttempts: integer('failed_attempts').default(0).notNull(),
+  lockedUntil: timestamp('locked_until', { withTimezone: true }),
+  createdAt: timestamps.createdAt,
+  updatedAt: timestamps.updatedAt,
+})
+
+// One-time recovery codes for a lost phone. Only a hash is kept, and each code works once.
+export const userRecoveryCodes = pgTable('app_user_recovery_codes', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  userId: uuid('user_id').notNull(),
+  codeHash: text('code_hash').notNull(),
+  usedAt: timestamp('used_at', { withTimezone: true }),
+  createdAt: timestamps.createdAt,
+}, (table) => ({
+  userIndex: index('app_user_recovery_codes_user_idx').on(table.userId),
+}))
+
+// Between "the password was right" and "the code was right": short-lived, single-use, and limited in attempts.
+export const mfaChallenges = pgTable('app_mfa_challenges', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  userId: uuid('user_id').notNull(),
+  tokenHash: text('token_hash').notNull(),
+  attempts: integer('attempts').default(0).notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  usedAt: timestamp('used_at', { withTimezone: true }),
+  createdAt: timestamps.createdAt,
+}, (table) => ({
+  tokenHashUnique: unique('app_mfa_challenges_token_hash_unique').on(table.tokenHash),
+}))
+
 export const passwordResetTokens = pgTable('app_password_reset_tokens', {
   id: uuid('id').defaultRandom().primaryKey(),
   userId: uuid('user_id').notNull(),
@@ -75,6 +113,7 @@ export const workspaces = pgTable('app_workspaces', {
   country: text('country'),
   taxId: text('tax_id'),
   currency: text('currency').default('USD').notNull(),
+  metadata: jsonb('metadata').default({}).notNull(),
   createdByUserId: text('created_by_user_id'),
   status: text('status').default('active').notNull(),
   ...timestamps,
@@ -347,6 +386,56 @@ export const hrOffboardings = pgTable('app_hr_offboardings', {
   openUnique: uniqueIndex('app_hr_offboardings_one_open_unique').on(table.employeeId).where(sql`${table.status} = 'initiated'`),
   statusCheck: check('app_hr_offboardings_status_check', sql`${table.status} in ('initiated', 'completed', 'cancelled')`),
   treatmentCheck: check('app_hr_offboardings_treatment_check', sql`${table.advanceTreatment} in ('none', 'settle_in_final_pay', 'write_off')`),
+}))
+
+export const hrPeopleRecords = pgTable('app_hr_people_records', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  employeeId: uuid('employee_id'),
+  parentId: uuid('parent_id'),
+  recordType: text('record_type').notNull(),
+  title: text('title').notNull(),
+  status: text('status').notNull(),
+  dueDate: date('due_date'),
+  details: jsonb('details').default({}).notNull(),
+  createdByUserId: text('created_by_user_id').notNull(),
+  updatedByUserId: text('updated_by_user_id').notNull(),
+  ...timestamps,
+}, (table) => ({
+  idWorkspaceUnique: unique('app_hr_people_records_id_workspace_unique').on(table.id, table.workspaceId),
+  employeeForeignKey: foreignKey({
+    name: 'app_hr_people_records_workspace_employee_fk',
+    columns: [table.employeeId, table.workspaceId],
+    foreignColumns: [employees.id, employees.workspaceId],
+  }).onDelete('cascade'),
+  workspaceTypeIndex: index('app_hr_people_records_workspace_type_idx').on(table.workspaceId, table.recordType, table.createdAt),
+  employeeIndex: index('app_hr_people_records_employee_idx').on(table.employeeId, table.createdAt),
+  typeCheck: check('app_hr_people_records_type_check', sql`${table.recordType} in ('requisition', 'candidate', 'onboarding_task', 'probation', 'performance_review', 'training', 'certification', 'employment_document', 'equipment', 'hr_case')`),
+  titleCheck: check('app_hr_people_records_title_check', sql`length(trim(${table.title})) between 1 and 160`),
+  statusCheck: check('app_hr_people_records_status_check', sql`${table.status} in ('open', 'on_hold', 'filled', 'cancelled', 'applied', 'screening', 'interview', 'offer', 'hired', 'rejected', 'pending', 'in_progress', 'completed', 'waived', 'scheduled', 'passed', 'extended', 'failed', 'draft', 'planned', 'active', 'expired', 'revoked', 'current', 'archived', 'assigned', 'returned', 'lost', 'investigating', 'resolved', 'closed')`),
+}))
+
+export const hrPeopleRecordFiles = pgTable('app_hr_people_record_files', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  recordId: uuid('record_id').notNull(),
+  versionNumber: integer('version_number').notNull(),
+  filePath: text('file_path').notNull(),
+  fileName: text('file_name').notNull(),
+  mimeType: text('mime_type').notNull(),
+  fileSize: integer('file_size').notNull(),
+  sha256: text('sha256').notNull(),
+  uploadedByUserId: text('uploaded_by_user_id').notNull(),
+  createdAt: timestamps.createdAt,
+}, (table) => ({
+  recordForeignKey: foreignKey({
+    name: 'app_hr_people_record_files_workspace_record_fk',
+    columns: [table.recordId, table.workspaceId],
+    foreignColumns: [hrPeopleRecords.id, hrPeopleRecords.workspaceId],
+  }).onDelete('cascade'),
+  recordVersionUnique: unique('app_hr_people_record_files_record_version_unique').on(table.recordId, table.versionNumber),
+  recordIndex: index('app_hr_people_record_files_record_idx').on(table.recordId, table.createdAt),
+  sizeCheck: check('app_hr_people_record_files_size_check', sql`${table.fileSize} > 0`),
 }))
 
 // Service catalog: what the company sells, grouped by category the company defines, and reusable project templates (a list of tasks and
@@ -665,7 +754,6 @@ export const hrLeaveRequests = pgTable('app_hr_leave_requests', {
     foreignColumns: [employees.id, employees.workspaceId],
   }).onDelete('cascade'),
   rleaverequestsdatescheckCheck: check('app_hr_leave_requests_dates_check', sql`${table.endDate} >= ${table.startDate}`),
-  hrleaverequeststypecheckCheck: check('app_hr_leave_requests_type_check', sql`${table.leaveType} IN ('annual', 'sick', 'unpaid', 'other')`),
   leaverequestsstatuscheckCheck: check('app_hr_leave_requests_status_check', sql`${table.status} IN ('pending', 'approved', 'declined', 'cancelled')`),
 }))
 
@@ -682,7 +770,6 @@ export const hrLeavePolicies = pgTable('app_hr_leave_policies', {
   updatedAt: timestamps.updatedAt,
 }, (table) => ({
   typeUnique: unique('app_hr_leave_policies_type_unique').on(table.workspaceId, table.leaveType),
-  typeCheck: check('app_hr_leave_policies_type_check', sql`${table.leaveType} IN ('annual', 'sick', 'unpaid', 'other')`),
   allowanceCheck: check('app_hr_leave_policies_allowance_check', sql`${table.annualAllowanceDays} IS NULL OR (${table.annualAllowanceDays} >= 0 AND ${table.annualAllowanceDays} <= 366)`),
   carryCheck: check('app_hr_leave_policies_carry_check', sql`${table.carryOverMaxDays} >= 0 AND ${table.carryOverMaxDays} <= 366`),
 }))
@@ -723,6 +810,9 @@ export const personalAccounts = pgTable('app_personal_accounts', {
   currency: text('currency').default('USD').notNull(),
   openingBalance: numeric('opening_balance', { precision: 14, scale: 2 }).default('0').notNull(),
   status: text('status').default('active').notNull(),
+  // Where the account came from: null = entered by the person; demo_bank = the labelled sample bank. A real bank connection would add its own value.
+  provider: text('provider'),
+  institutionName: text('institution_name'),
   ...timestamps,
 })
 
@@ -741,6 +831,26 @@ export const personalTransactions = pgTable('app_personal_transactions', {
   ...timestamps,
 }, (table) => ({
   recurringSourceUnique: unique('app_personal_transactions_source_date_unique').on(table.userId, table.sourceType, table.sourceId, table.transactionDate),
+}))
+
+// Money a person put into a company they own part of, or a repayment the company made to them. Each is posted to a personal account as a transaction,
+// so balances and the figures built on them stay exact. Distributions are never recorded here: they come from the company's own books.
+export const personalWealthEvents = pgTable('app_personal_wealth_events', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  userId: uuid('user_id').notNull(),
+  workspaceId: uuid('workspace_id'),
+  kind: text('kind').notNull(),
+  amount: numeric('amount', { precision: 14, scale: 2 }).notNull(),
+  currency: text('currency').notNull(),
+  eventDate: date('event_date').notNull(),
+  accountId: uuid('account_id'),
+  reference: text('reference'),
+  notes: text('notes'),
+  createdAt: timestamps.createdAt,
+}, (table) => ({
+  userIndex: index('app_personal_wealth_events_user_idx').on(table.userId, table.eventDate),
+  kindCheck: check('app_personal_wealth_events_kind_check', sql`${table.kind} in ('capital_contribution', 'loan_repayment')`),
+  amountCheck: check('app_personal_wealth_events_amount_check', sql`${table.amount} > 0`),
 }))
 
 export const personalAssets = pgTable('app_personal_assets', {
@@ -987,6 +1097,7 @@ export const legalDocuments = pgTable('app_legal_documents', {
   workspaceId: uuid('workspace_id').notNull(),
   title: text('title').notNull(),
   documentType: text('document_type').notNull(),
+  counterparty: text('counterparty'),
   status: text('status').default('draft').notNull(),
   effectiveDate: date('effective_date'),
   expirationDate: date('expiration_date'),
@@ -1178,8 +1289,36 @@ export const financePayments = pgTable('app_finance_payments', {
   status: text('status').default('pending').notNull(),
   recordedByUserId: text('recorded_by_user_id').notNull(),
   notes: text('notes'),
+  // The payment gateway's own id for this payment (a Stripe session, a bank reference). The same one can never be recorded twice.
+  externalRef: text('external_ref'),
   ...timestamps,
-})
+}, (table) => ({
+  externalRefUnique: uniqueIndex('app_finance_payments_external_ref_unique').on(table.workspaceId, table.externalRef).where(sql`${table.externalRef} is not null`),
+}))
+
+export const invoicePaymentLinks = pgTable('app_invoice_payment_links', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  invoiceId: uuid('invoice_id').notNull(),
+  // stripe = a checkout page made here; other = a link from any other gateway, pasted in. Either way the client may pay by any means the page offers.
+  provider: text('provider').notNull(),
+  url: text('url').notNull(),
+  label: text('label'),
+  // What this link asks for (a deposit, the balance). Null on an outside link that takes whatever the invoice still owes.
+  amount: numeric('amount', { precision: 14, scale: 2 }),
+  currency: text('currency').notNull(),
+  // The gateway's id for the page, so its payment notice can be tied back to this link.
+  externalRef: text('external_ref'),
+  status: text('status').default('active').notNull(),
+  sentAt: timestamp('sent_at', { withTimezone: true }),
+  createdByUserId: text('created_by_user_id').notNull(),
+  ...timestamps,
+}, (table) => ({
+  invoiceIndex: index('app_invoice_payment_links_invoice_idx').on(table.workspaceId, table.invoiceId),
+  refIndex: index('app_invoice_payment_links_ref_idx').on(table.externalRef),
+  providerCheck: check('app_invoice_payment_links_provider_check', sql`${table.provider} in ('stripe', 'other')`),
+  statusCheck: check('app_invoice_payment_links_status_check', sql`${table.status} in ('active', 'paid', 'cancelled')`),
+}))
 
 export const financeReconciliations = pgTable('app_finance_reconciliations', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -1920,6 +2059,12 @@ export const projectSettings = pgTable('app_project_settings', {
   notifyClientsByEmail: boolean('notify_clients_by_email').default(true).notNull(),
   // Days after delivery before managers are alerted that the client has not responded. Null = no alert. Nothing is ever auto-accepted.
   acceptanceReminderDays: integer('acceptance_reminder_days'),
+  // Working days a project is given to deliver once it starts (set when it starts and has no due date). Null = none.
+  deliveryDays: integer('delivery_days'),
+  // After delivery, how often (days) a client with money still owing is reminded to pay. Null = no payment reminders.
+  paymentReminderDays: integer('payment_reminder_days'),
+  // Also text the client (SMS) when their work is delivered or a payment is due.
+  smsClients: boolean('sms_clients').default(false).notNull(),
   remindClients: boolean('remind_clients').default(false).notNull(),
   // The file types this company accepts for deliverables, as a list of extensions. Null means the standard list.
   allowedFileExtensions: jsonb('allowed_file_extensions'),
@@ -2635,6 +2780,125 @@ export const manualJournalProposals = pgTable('app_manual_journal_proposals', {
   amountCheck: check('app_manual_journal_proposals_amount_check', sql`${table.totalAmount} > 0`),
 }))
 
+export const contractors = pgTable('app_contractors', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  name: text('name').notNull(),
+  discipline: text('discipline').default('').notNull(),
+  activeProject: text('active_project'),
+  email: text('email'),
+  phone: text('phone'),
+  hourlyRate: numeric('hourly_rate', { precision: 14, scale: 2 }).default('0').notNull(),
+  currency: text('currency').default('USD').notNull(),
+  taxFormStatus: text('tax_form_status').default('missing').notNull(),
+  taxFormExpiresOn: date('tax_form_expires_on'),
+  status: text('status').default('active').notNull(),
+  notes: text('notes'),
+  createdByUserId: text('created_by_user_id').notNull(),
+  updatedByUserId: text('updated_by_user_id').notNull(),
+  ...timestamps,
+}, (table) => ({
+  idWorkspaceUnique: unique('app_contractors_id_workspace_unique').on(table.id, table.workspaceId),
+  workspaceIndex: index('app_contractors_workspace_idx').on(table.workspaceId, table.status),
+  nameCheck: check('app_contractors_name_check', sql`length(trim(${table.name})) between 1 and 160`),
+  rateCheck: check('app_contractors_rate_check', sql`${table.hourlyRate} >= 0`),
+  taxFormCheck: check('app_contractors_tax_form_check', sql`${table.taxFormStatus} in ('missing', 'received', 'expired')`),
+  statusCheck: check('app_contractors_status_check', sql`${table.status} in ('active', 'ended')`),
+}))
+
+export const contractorInvoices = pgTable('app_contractor_invoices', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  contractorId: uuid('contractor_id').notNull(),
+  projectId: uuid('project_id'),
+  invoiceNumber: text('invoice_number'),
+  description: text('description').default('').notNull(),
+  hours: numeric('hours', { precision: 10, scale: 2 }).default('0').notNull(),
+  amount: numeric('amount', { precision: 14, scale: 2 }).notNull(),
+  currency: text('currency').notNull(),
+  invoiceDate: date('invoice_date').notNull(),
+  status: text('status').default('submitted').notNull(),
+  approvedByUserId: text('approved_by_user_id'),
+  paidAt: timestamp('paid_at', { withTimezone: true }),
+  createdByUserId: text('created_by_user_id').notNull(),
+  ...timestamps,
+}, (table) => ({
+  contractorForeignKey: foreignKey({
+    name: 'app_contractor_invoices_workspace_contractor_fk',
+    columns: [table.contractorId, table.workspaceId],
+    foreignColumns: [contractors.id, contractors.workspaceId],
+  }).onDelete('cascade'),
+  workspaceIndex: index('app_contractor_invoices_workspace_idx').on(table.workspaceId, table.status, table.invoiceDate),
+  contractorIndex: index('app_contractor_invoices_contractor_idx').on(table.contractorId, table.invoiceDate),
+  amountCheck: check('app_contractor_invoices_amount_check', sql`${table.amount} > 0`),
+  hoursCheck: check('app_contractor_invoices_hours_check', sql`${table.hours} >= 0`),
+  statusCheck: check('app_contractor_invoices_status_check', sql`${table.status} in ('submitted', 'approved', 'paid', 'rejected')`),
+}))
+
+export const bids = pgTable('app_bids', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  bidNumber: integer('bid_number').notNull(),
+  title: text('title').notNull(),
+  divisionScope: text('division_scope'),
+  clientName: text('client_name').notNull(),
+  amount: numeric('amount', { precision: 14, scale: 2 }).notNull(),
+  currency: text('currency').default('USD').notNull(),
+  dueDate: date('due_date'),
+  status: text('status').default('active').notNull(),
+  winPercent: integer('win_percent').default(50).notNull(),
+  takeoffProgress: integer('takeoff_progress').default(0).notNull(),
+  rfiBlocker: text('rfi_blocker'),
+  specValidated: boolean('spec_validated').default(false).notNull(),
+  estimator: text('estimator'),
+  notes: text('notes'),
+  createdByUserId: text('created_by_user_id').notNull(),
+  ...timestamps,
+}, (table) => ({
+  numberUnique: unique('app_bids_workspace_number_unique').on(table.workspaceId, table.bidNumber),
+  idWorkspaceUnique: unique('app_bids_id_workspace_unique').on(table.id, table.workspaceId),
+  workspaceIndex: index('app_bids_workspace_idx').on(table.workspaceId, table.status),
+  titleCheck: check('app_bids_title_check', sql`length(trim(${table.title})) between 1 and 200`),
+  amountCheck: check('app_bids_amount_check', sql`${table.amount} >= 0`),
+  statusCheck: check('app_bids_status_check', sql`${table.status} in ('active', 'submitted', 'under_review', 'awarded', 'lost')`),
+  winCheck: check('app_bids_win_check', sql`${table.winPercent} between 0 and 100`),
+  takeoffCheck: check('app_bids_takeoff_check', sql`${table.takeoffProgress} between 0 and 100`),
+}))
+
+export const bidRfis = pgTable('app_bid_rfis', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  rfiNumber: integer('rfi_number').notNull(),
+  title: text('title').notNull(),
+  description: text('description').default('').notNull(),
+  clientName: text('client_name').notNull(),
+  projectName: text('project_name').notNull(),
+  assignedTo: text('assigned_to'),
+  priority: text('priority').default('medium').notNull(),
+  status: text('status').default('awaiting_response').notNull(),
+  csiDivision: text('csi_division'),
+  deltaCost: numeric('delta_cost', { precision: 14, scale: 2 }).default('0').notNull(),
+  deltaTonnage: numeric('delta_tonnage', { precision: 12, scale: 2 }).default('0').notNull(),
+  dueDate: date('due_date'),
+  linkedBidId: uuid('linked_bid_id'),
+  resolvedNote: text('resolved_note'),
+  resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+  deltaAppliedAt: timestamp('delta_applied_at', { withTimezone: true }),
+  createdByUserId: text('created_by_user_id').notNull(),
+  ...timestamps,
+}, (table) => ({
+  numberUnique: unique('app_bid_rfis_workspace_number_unique').on(table.workspaceId, table.rfiNumber),
+  bidForeignKey: foreignKey({
+    name: 'app_bid_rfis_linked_bid_fk',
+    columns: [table.linkedBidId],
+    foreignColumns: [bids.id],
+  }).onDelete('set null'),
+  workspaceIndex: index('app_bid_rfis_workspace_idx').on(table.workspaceId, table.status),
+  titleCheck: check('app_bid_rfis_title_check', sql`length(trim(${table.title})) between 1 and 200`),
+  priorityCheck: check('app_bid_rfis_priority_check', sql`${table.priority} in ('critical', 'high', 'medium', 'low')`),
+  statusCheck: check('app_bid_rfis_status_check', sql`${table.status} in ('awaiting_response', 'draft_ready', 'under_review', 'resolved')`),
+}))
+
 export const appSchema = {
   users,
   userCredentials,
@@ -2700,6 +2964,8 @@ export const appSchema = {
   financeExpenses,
   financeInvoices,
   financePayments,
+  invoicePaymentLinks,
+  personalWealthEvents,
   financeReconciliations,
   financeTasks,
   ownershipHistory,

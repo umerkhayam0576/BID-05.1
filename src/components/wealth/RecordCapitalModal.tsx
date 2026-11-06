@@ -1,74 +1,70 @@
-import React, { useState } from 'react';
-import { CompanyEntity, LedgerClassification, LedgerEvent } from '../../types/wealth';
+import React, { useEffect, useState } from 'react';
+import { CompanyEntity } from '../../types/wealth';
+
+interface PersonalAccount { id: string; name: string; currency: string; balance: string }
+interface RecordWealthEvent {
+  classification: 'Capital Contribution' | 'Loan Repayment';
+  workspaceId: string;
+  amount: string;
+  eventDate: string;
+  accountId: string;
+  notes: string;
+}
 
 interface RecordCapitalModalProps {
   isOpen: boolean;
   onClose: () => void;
   companies: CompanyEntity[];
+  accounts: PersonalAccount[];
   activeEntityId?: string | null;
-  onAddEvent?: (event: LedgerEvent) => void;
-  onRecordEvent?: (event: Omit<LedgerEvent, 'id'>) => void;
+  onRecordEvent?: (event: RecordWealthEvent) => Promise<void>;
 }
 
 export const RecordCapitalModal: React.FC<RecordCapitalModalProps> = ({
   isOpen,
   onClose,
   companies,
+  accounts,
   activeEntityId,
-  onAddEvent,
   onRecordEvent,
 }) => {
-  const [classification, setClassification] = useState<LedgerClassification>('Distribution Payout');
+  const [classification, setClassification] = useState<RecordWealthEvent['classification']>('Capital Contribution');
   const [entityId, setEntityId] = useState(activeEntityId || companies[0]?.id || '');
-  const [amount, setAmount] = useState<number>(10000);
+  const [amount, setAmount] = useState('10000.00');
   const [scopeDetails, setScopeDetails] = useState('');
-  const [date, setDate] = useState('Sep 19, 2026');
-  const [account, setAccount] = useState('Chase Personal Checking (#3391)');
+  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [accountId, setAccountId] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const company = companies.find((item) => item.id === entityId);
+  const matchingAccounts = accounts.filter((account) => !company?.currency || account.currency === company.currency);
+
+  useEffect(() => {
+    if (!companies.some((item) => item.id === entityId)) setEntityId(activeEntityId || companies[0]?.id || '');
+  }, [activeEntityId, companies, entityId]);
+
+  useEffect(() => {
+    if (!matchingAccounts.some((account) => account.id === accountId)) setAccountId(matchingAccounts[0]?.id || '');
+  }, [accountId, matchingAccounts]);
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const entity = companies.find((c) => c.id === entityId);
-    const entityName = entity ? entity.name : 'Personal Holding';
-
-    const refPrefix =
-      classification === 'Distribution Payout'
-        ? '#DIST'
-        : classification === 'Capital Contribution'
-        ? '#CAP'
-        : classification === 'Profit Allocation'
-        ? '#ALLOC'
-        : '#LOAN';
-
-    const refId = `${refPrefix}-${Math.floor(1000 + Math.random() * 9000)}`;
-
-    let effect = Number(amount);
-    if (classification === 'Capital Contribution') {
-      effect = -Math.abs(effect);
-    } else {
-      effect = Math.abs(effect);
+    if (!company?.workspaceId || !accountId || !onRecordEvent) {
+      setError('Choose a registered company and a personal account in the same currency.');
+      return;
     }
-
-    const newEvent: LedgerEvent = {
-      id: `ev-${Date.now()}`,
-      classification,
-      entityName,
-      entityId,
-      referenceId: refId,
-      scopeDetails: scopeDetails.trim() || `Cleared transaction via ${account}`,
-      accountingDate: date,
-      cashEffect: effect,
-      isAccruedNonCash: classification === 'Profit Allocation',
-    };
-
-    if (onAddEvent) {
-      onAddEvent(newEvent);
+    setSaving(true);
+    setError('');
+    try {
+      await onRecordEvent({ classification, workspaceId: company.workspaceId, amount, eventDate: date, accountId, notes: scopeDetails });
+      onClose();
+    } catch (recordError) {
+      setError(recordError instanceof Error ? recordError.message : 'Could not record this transaction.');
+    } finally {
+      setSaving(false);
     }
-    if (onRecordEvent) {
-      onRecordEvent(newEvent);
-    }
-    onClose();
   };
 
   return (
@@ -80,10 +76,10 @@ export const RecordCapitalModal: React.FC<RecordCapitalModalProps> = ({
             <span className="material-symbols-outlined text-[#4edea3] text-xl">payments</span>
             <div>
               <h2 className="font-['Manrope'] font-bold text-base text-[#dae2fd]">
-                Record Capital or Distribution Action
+                Record a Company Transaction
               </h2>
               <p className="text-xs text-[#bbcabf]">
-                Log cleared distributions, equity injections, or loan transactions.
+                Record a capital contribution or loan repayment against your real personal account.
               </p>
             </div>
           </div>
@@ -105,12 +101,10 @@ export const RecordCapitalModal: React.FC<RecordCapitalModalProps> = ({
             </label>
             <select
               value={classification}
-              onChange={(e) => setClassification(e.target.value as LedgerClassification)}
+              onChange={(e) => setClassification(e.target.value as RecordWealthEvent['classification'])}
               className="w-full bg-[#0b1326] border border-[#2d3449] focus:border-[#4edea3] rounded px-3 py-2 text-sm text-[#dae2fd] outline-none"
             >
-              <option value="Distribution Payout">Distribution Payout (+ Cash Inflow to Personal)</option>
               <option value="Capital Contribution">Capital Contribution (- Cash Outflow from Personal)</option>
-              <option value="Profit Allocation">Profit Allocation (Accrued / Non-Cash Book Entry)</option>
               <option value="Loan Repayment">Loan Repayment (+ Principal Return to Personal)</option>
             </select>
           </div>
@@ -125,7 +119,7 @@ export const RecordCapitalModal: React.FC<RecordCapitalModalProps> = ({
               onChange={(e) => setEntityId(e.target.value)}
               className="w-full bg-[#0b1326] border border-[#2d3449] focus:border-[#4edea3] rounded px-3 py-2 text-sm text-[#dae2fd] outline-none"
             >
-              {companies.map((c) => (
+              {companies.filter((c) => c.workspaceId).map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name} ({c.roleBadge})
                 </option>
@@ -136,31 +130,27 @@ export const RecordCapitalModal: React.FC<RecordCapitalModalProps> = ({
           {/* Amount */}
           <div className="space-y-1">
             <label className="block font-mono text-xs font-semibold text-[#dae2fd]">
-              Amount ($ USD) *
+              Amount ({company?.currency || matchingAccounts[0]?.currency || 'USD'}) *
             </label>
             <input
               type="number"
-              min="1"
-              step="100"
+              min="0.01"
+              step="0.01"
               required
               value={amount}
-              onChange={(e) => setAmount(parseFloat(e.target.value) || 0)}
+              onChange={(e) => setAmount(e.target.value)}
               className="w-full bg-[#0b1326] border border-[#2d3449] focus:border-[#4edea3] rounded px-3 py-2 text-sm text-[#dae2fd] outline-none font-mono"
             />
           </div>
 
-          {/* Account */}
+          {/* Personal account */}
           <div className="space-y-1">
             <label className="block font-mono text-xs font-semibold text-[#dae2fd]">
-              Target / Origin Bank Account
+              Personal account *
             </label>
-            <input
-              type="text"
-              value={account}
-              onChange={(e) => setAccount(e.target.value)}
-              placeholder="e.g. Chase Personal Checking (#3391)"
-              className="w-full bg-[#0b1326] border border-[#2d3449] focus:border-[#4edea3] rounded px-3 py-2 text-sm text-[#dae2fd] outline-none"
-            />
+            {matchingAccounts.length > 0 ? <select required value={accountId} onChange={(e) => setAccountId(e.target.value)} className="w-full bg-[#0b1326] border border-[#2d3449] rounded px-3 py-2 text-sm text-[#dae2fd]">
+              {matchingAccounts.map((account) => <option key={account.id} value={account.id}>{account.name} · {account.currency} {account.balance}</option>)}
+            </select> : <p className="text-xs text-[#ffb2b7]">Add a personal account in {company?.currency || 'the company currency'} before recording this transaction.</p>}
           </div>
 
           {/* Notes / Details */}
@@ -183,13 +173,14 @@ export const RecordCapitalModal: React.FC<RecordCapitalModalProps> = ({
               Accounting Date
             </label>
             <input
-              type="text"
+              type="date"
               value={date}
               onChange={(e) => setDate(e.target.value)}
               className="w-full bg-[#0b1326] border border-[#2d3449] focus:border-[#4edea3] rounded px-3 py-2 text-sm text-[#dae2fd] outline-none font-mono"
             />
           </div>
 
+          {error && <p role="alert" className="text-xs text-[#ffb2b7]">{error}</p>}
           {/* Actions */}
           <div className="pt-3 border-t border-[#222a3d] flex items-center justify-end gap-3">
             <button
@@ -201,10 +192,11 @@ export const RecordCapitalModal: React.FC<RecordCapitalModalProps> = ({
             </button>
             <button
               type="submit"
+              disabled={saving || !matchingAccounts.length || !company?.workspaceId}
               className="px-5 py-2 bg-[#10b981] hover:bg-[#059669] text-[#003824] rounded text-xs font-mono font-bold transition-colors flex items-center gap-1.5 shadow-sm"
             >
               <span className="material-symbols-outlined text-sm">save</span>
-              <span>Post to Ledger</span>
+              <span>{saving ? 'Saving…' : 'Record Transaction'}</span>
             </button>
           </div>
         </form>

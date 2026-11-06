@@ -9,6 +9,16 @@ import {
 interface WealthCommandDashboardProps {
   companies: CompanyEntity[];
   metrics: KeyWealthMetrics;
+  personalSummary: {
+    accountCount: number;
+    cashBalance: number;
+    assetTotal: number;
+    assetCount: number;
+    liabilityTotal: number;
+    liabilityCount: number;
+    income: number;
+    expenses: number;
+  } | null;
   ledgerEvents: LedgerEvent[];
   governanceRequests: GovernanceChangeRequest[];
   onSelectEntity: (id: string) => void;
@@ -24,6 +34,7 @@ interface WealthCommandDashboardProps {
 export const WealthCommandDashboard: React.FC<WealthCommandDashboardProps> = ({
   companies,
   metrics,
+  personalSummary,
   ledgerEvents,
   governanceRequests,
   onSelectEntity,
@@ -36,56 +47,36 @@ export const WealthCommandDashboard: React.FC<WealthCommandDashboardProps> = ({
   privacyMode,
 }) => {
   const mask = (val: number | string) => {
-    if (privacyMode) return '$••••••';
+    const currency = metrics.currency || 'USD';
+    if (privacyMode) return `${currency} ••••••`;
     if (typeof val === 'number') {
-      return `$${val.toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
+      return new Intl.NumberFormat(undefined, { style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(val);
     }
     return val;
   };
 
   const maskRound = (val: number) => {
-    if (privacyMode) return '$•••';
-    return `$${val.toLocaleString('en-US')}`;
+    const currency = metrics.currency || 'USD';
+    if (privacyMode) return `${currency} •••`;
+    return new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: 0 }).format(val);
   };
 
-  // Dynamic portfolio totals based on active companies
-  const totalContributed = companies.reduce((acc, c) => acc + c.contributedCapital, 0);
-  const totalAttributed = companies.reduce((acc, c) => acc + c.attributedProfit, 0);
-  const totalDeclared = companies.reduce((acc, c) => acc + (c.distributionsReceived + c.distributionsPending), 0);
-  const totalWired = companies.reduce((acc, c) => acc + c.distributionsReceived, 0);
-  const totalUnpaid = companies.reduce((acc, c) => acc + c.distributionsPending, 0);
-  const totalCompanyInterests = companies.reduce((acc, c) => acc + c.equityPositionValue, 0);
+  const maskInCurrency = (value: number, currency: string) => {
+    if (privacyMode) return `${currency} ••••••`;
+    return new Intl.NumberFormat(undefined, { style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+  };
+  const maskRoundInCurrency = (value: number, currency: string) => {
+    if (privacyMode) return `${currency} •••`;
+    return new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: 0 }).format(value);
+  };
 
-  const [personalSummary, setPersonalSummary] = useState<{
-    cashBalance: string;
-    income: string;
-    expenses: string;
-    assetTotal: string;
-    liabilityTotal: string;
-    netWorth: string;
-    accountCount: number;
-    assetCount: number;
-    liabilityCount: number;
-  } | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetch('/api/personal-finance/summary', { credentials: 'include' })
-      .then(async (response) => {
-        if (!response.ok) throw new Error('Personal finance summary request failed');
-        return response.json();
-      })
-      .then((data) => {
-        if (!cancelled) setPersonalSummary(data);
-      })
-      .catch(() => {
-        if (!cancelled) setPersonalSummary(null);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const totalContributed = metrics.capitalInvested;
+  const totalAttributed = metrics.profitAttributed;
+  const totalWired = metrics.distributionsReceived;
+  const totalUnpaid = metrics.unpaidDeclaredDistributions;
+  const totalDeclared = totalWired + totalUnpaid;
+  const totalCompanyInterests = metrics.companyInterests;
+  const otherCurrencyCount = companies.filter((company) => company.currency && company.currency !== (metrics.currency || 'USD')).length;
 
   const [firstName, setFirstName] = useState('');
   useEffect(() => {
@@ -99,8 +90,9 @@ export const WealthCommandDashboard: React.FC<WealthCommandDashboardProps> = ({
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 
-  const personalCash = personalSummary ? Number(personalSummary.cashBalance) : metrics.personalCash;
-  const personalNetWorth = personalSummary ? Number(personalSummary.netWorth) : metrics.personalNetWorth;
+  const personalCash = metrics.personalCash;
+  const personalNetWorth = metrics.personalNetWorth;
+  const maxPersonalFlow = Math.max(personalSummary?.income ?? 0, personalSummary?.expenses ?? 0, 1);
 
   const pendingGov = governanceRequests[0] || null;
 
@@ -127,12 +119,6 @@ export const WealthCommandDashboard: React.FC<WealthCommandDashboardProps> = ({
                 <span className="material-symbols-outlined text-sm text-[#4edea3]">verified_user</span>
                 <span className="text-[#bbcabf]">Isolated Books Architecture</span>
               </div>
-              <div className="inline-flex items-center gap-1 bg-[#222a3d] px-2.5 py-1 rounded text-xs font-mono">
-                <span className="text-[#4edea3] font-bold">GAAP Verified</span>
-              </div>
-              <span className="font-mono text-xs text-[#bbcabf] ml-1">
-                Last reconciliation: 08:42 UTC
-              </span>
             </div>
           </div>
 
@@ -203,7 +189,7 @@ export const WealthCommandDashboard: React.FC<WealthCommandDashboardProps> = ({
             </span>
             <span className="w-8 h-px bg-[#2d3449]"></span>
           </div>
-          <span className="font-mono text-xs text-[#bbcabf]">Reporting Currencies: USD ($)</span>
+          <span className="font-mono text-xs text-[#bbcabf]">Reporting Currency: {metrics.currency || 'USD'}</span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-6 gap-3">
@@ -224,11 +210,11 @@ export const WealthCommandDashboard: React.FC<WealthCommandDashboardProps> = ({
             <div className="mt-3 pt-2 space-y-1 bg-[#060e20]/80 p-2 rounded border border-[#222a3d] text-xs font-mono">
               <div className="flex justify-between items-center text-[#dae2fd]">
                 <span className="text-[#bbcabf]">All personal accounts</span>
-                <span>{personalSummary?.accountCount ?? 0}</span>
+                <span>{personalSummary?.accountCount ?? '—'}</span>
               </div>
               <div className="flex justify-between items-center text-[#dae2fd]">
                 <span className="text-[#bbcabf]">Opening balance + net activity</span>
-                <span>{personalSummary ? mask(Number(personalSummary.cashBalance)) : mask(personalCash)}</span>
+                <span>{personalSummary ? mask(personalSummary.cashBalance) : '—'}</span>
               </div>
               <div className="pt-1 border-t border-[#222a3d]">
                 <span className="font-mono text-[9px] text-[#4edea3] uppercase font-bold block">
@@ -248,12 +234,12 @@ export const WealthCommandDashboard: React.FC<WealthCommandDashboardProps> = ({
               <div className="font-mono text-xl text-[#dae2fd] font-bold tracking-tight">
                 {mask(totalCompanyInterests)}
               </div>
-              <p className="text-xs text-[#bbcabf]">Across {companies.length} active operating entities</p>
+              <p className="text-xs text-[#bbcabf]">Recorded ownership interests in your reporting currency</p>
             </div>
             <div className="mt-3 pt-2 bg-[#060e20]/80 p-2 rounded border border-[#222a3d] space-y-1 font-mono text-xs">
               <div className="flex items-center justify-between">
-                <span className="text-[10px] text-[#4edea3] font-bold">+ $65k YTD</span>
-                <span className="text-[10px] text-[#4edea3] font-bold">+14.9% Blended</span>
+                <span className="text-[10px] text-[#4edea3] font-bold">{metrics.currency || 'USD'} reporting basis</span>
+                <span className="text-[10px] text-[#bbcabf] font-bold">No currency conversion</span>
               </div>
               <span className="text-[9px] text-[#adc6ff] uppercase block font-bold">
                 Estimated Economic Equity Value
@@ -275,9 +261,7 @@ export const WealthCommandDashboard: React.FC<WealthCommandDashboardProps> = ({
             </div>
             <div className="mt-3 pt-2 bg-[#060e20]/80 p-2 rounded border border-[#222a3d] space-y-1 font-mono text-xs">
               <div className="flex justify-between text-[11px] text-[#bbcabf]">
-                <span>Bid $50k</span>
-                <span>Apex $20k</span>
-                <span>Kinetix $10k</span>
+                <span>Company records</span>
               </div>
               <span className="text-[9px] text-[#bbcabf] uppercase block font-bold">
                 Historical Principal Contributed
@@ -299,9 +283,7 @@ export const WealthCommandDashboard: React.FC<WealthCommandDashboardProps> = ({
             </div>
             <div className="mt-3 pt-2 bg-[#060e20]/80 p-2 rounded border border-[#222a3d] space-y-1 font-mono text-xs">
               <div className="text-[#bbcabf] text-[11px] flex justify-between">
-                <span>BE $40k</span>
-                <span>AL $15k</span>
-                <span>KB $11k</span>
+                <span>Recorded net income and profit shares</span>
               </div>
               <span className="text-[9px] text-[#ffb2b7] uppercase block font-bold">
                 Accounting Profit (NOT Cash Received)
@@ -327,7 +309,7 @@ export const WealthCommandDashboard: React.FC<WealthCommandDashboardProps> = ({
                 <span className="text-[#ffb2b7] font-bold">{mask(totalUnpaid)}</span>
               </div>
               <span className="text-[9px] text-[#4edea3] uppercase block font-bold">
-                Realized Cashflow YTD
+                Realized company distributions
               </span>
             </div>
           </div>
@@ -343,13 +325,13 @@ export const WealthCommandDashboard: React.FC<WealthCommandDashboardProps> = ({
                 {mask(personalNetWorth)}
               </div>
               <p className="text-xs text-[#bbcabf] line-clamp-2">
-                Cash ({personalSummary ? mask(Number(personalSummary.cashBalance)) : mask(personalCash)}) + Assets ({personalSummary ? mask(Number(personalSummary.assetTotal)) : "$0.00"}) - Liabilities ({personalSummary ? mask(Number(personalSummary.liabilityTotal)) : "$0.00"})
+                Cash ({personalSummary ? mask(personalSummary.cashBalance) : '—'}) + Assets ({personalSummary ? mask(personalSummary.assetTotal) : '—'}) - Liabilities ({personalSummary ? mask(personalSummary.liabilityTotal) : '—'})
               </p>
             </div>
             <div className="mt-3 pt-2 bg-[#060e20]/80 p-2 rounded border border-[#222a3d] space-y-1 font-mono text-xs">
               <div className="flex items-center justify-between text-[#4edea3]">
-                <span>{personalSummary ? `${personalSummary.income ? "+" : ""}${mask(Number(personalSummary.income))} income` : "Live personal income"}</span>
-                <span>{personalSummary ? `${personalSummary.expenses ? "-" : ""}${mask(Number(personalSummary.expenses))} expenses` : "Live personal expenses"}</span>
+                <span>{personalSummary ? `${personalSummary.income ? '+' : ''}${mask(personalSummary.income)} income` : 'Income unavailable'}</span>
+                <span>{personalSummary ? `${personalSummary.expenses ? '-' : ''}${mask(personalSummary.expenses)} expenses` : 'Expenses unavailable'}</span>
               </div>
               <span className="text-[9px] text-[#dae2fd] uppercase block font-bold">
                 Consolidated Total Wealth Balance
@@ -365,12 +347,12 @@ export const WealthCommandDashboard: React.FC<WealthCommandDashboardProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="bg-[#131b2e] border border-[#222a3d] rounded-lg p-4">
               <div className="font-mono text-[10px] text-[#bbcabf] uppercase font-bold">Personal Assets</div>
-              <div className="mt-2 font-mono text-2xl text-[#dae2fd] font-bold">{mask(Number(personalSummary.assetTotal))}</div>
+              <div className="mt-2 font-mono text-2xl text-[#dae2fd] font-bold">{mask(personalSummary.assetTotal)}</div>
               <div className="mt-1 text-xs text-[#bbcabf]">{personalSummary.assetCount} active asset{personalSummary.assetCount === 1 ? '' : 's'}</div>
             </div>
             <div className="bg-[#131b2e] border border-[#222a3d] rounded-lg p-4">
               <div className="font-mono text-[10px] text-[#bbcabf] uppercase font-bold">Personal Liabilities</div>
-              <div className="mt-2 font-mono text-2xl text-[#ffb2b7] font-bold">{mask(Number(personalSummary.liabilityTotal))}</div>
+              <div className="mt-2 font-mono text-2xl text-[#ffb2b7] font-bold">{mask(personalSummary.liabilityTotal)}</div>
               <div className="mt-1 text-xs text-[#bbcabf]">{personalSummary.liabilityCount} active liabilit{personalSummary.liabilityCount === 1 ? 'y' : 'ies'}</div>
             </div>
             <div className="bg-[#171f33] border border-[#4edea3]/30 rounded-lg p-4">
@@ -600,7 +582,7 @@ export const WealthCommandDashboard: React.FC<WealthCommandDashboardProps> = ({
               <div className="flex items-center justify-between">
                 <h3 className="font-['Manrope'] font-bold text-lg text-[#dae2fd]">Personal Cash Flow</h3>
                 <span className="font-mono text-[10px] px-2 py-0.5 bg-[#171f33] text-[#4edea3] rounded font-semibold">
-                  YTD Dynamics
+                  Rolling 30 days
                 </span>
               </div>
               <p className="text-xs text-[#bbcabf]">
@@ -614,10 +596,10 @@ export const WealthCommandDashboard: React.FC<WealthCommandDashboardProps> = ({
               <div className="bg-[#171f33] p-3 rounded-lg space-y-1 border border-[#222a3d]">
                 <div className="flex justify-between items-center">
                   <span className="text-[#dae2fd]">Personal Operating Inflow</span>
-                  <span className="font-bold text-[#4edea3]">+{personalSummary ? mask(Number(personalSummary.income)) : "$0.00"}</span>
+                  <span className="font-bold text-[#4edea3]">+{personalSummary ? mask(personalSummary.income) : '—'}</span>
                 </div>
                 <div className="w-full bg-[#060e20] h-1.5 rounded-full overflow-hidden">
-                  <div className="bg-[#4edea3] h-full w-3/4 rounded-full"></div>
+                  <div className="bg-[#4edea3] h-full rounded-full" style={{ width: `${Math.min(100, ((personalSummary?.income ?? 0) / maxPersonalFlow) * 100)}%` }}></div>
                 </div>
                 <div className="flex justify-between text-[#bbcabf] text-[10px] pt-1">
                   <span>Personal income recorded</span>
@@ -629,26 +611,24 @@ export const WealthCommandDashboard: React.FC<WealthCommandDashboardProps> = ({
               <div className="bg-[#171f33] p-3 rounded-lg space-y-1 border border-[#222a3d]">
                 <div className="flex justify-between items-center">
                   <span className="text-[#dae2fd]">Company Distributions (Cleared)</span>
-                  <span className="font-bold text-[#4edea3]">+{mask(totalWired)}</span>
+                  <span className="font-bold text-[#4edea3]">{ledgerEvents.filter((event) => event.classification === 'Distribution Payout').length} recorded payouts</span>
                 </div>
                 <div className="w-full bg-[#060e20] h-1.5 rounded-full overflow-hidden">
-                  <div className="bg-[#4edea3] h-full w-1/2 rounded-full"></div>
+                  <div className="bg-[#4edea3] h-full w-full rounded-full"></div>
                 </div>
                 <div className="flex justify-between text-[#bbcabf] text-[10px] pt-1">
-                  <span>BE $25k</span>
-                  <span>Apex $5k</span>
-                  <span>Kinetix $5k</span>
+                  <span>From each registered company’s records</span>
                 </div>
               </div>
 
               {/* Capital Outflows */}
               <div className="bg-[#171f33] p-3 rounded-lg space-y-1 border border-[#222a3d]">
                 <div className="flex justify-between items-center">
-                  <span className="text-[#dae2fd]">Capital Injections (Outflow)</span>
-                  <span className="font-bold text-[#ffb2b7]">-{personalSummary ? mask(Number(personalSummary.expenses)) : "$0.00"}</span>
+                  <span className="text-[#dae2fd]">Personal Outflow (30 days)</span>
+                  <span className="font-bold text-[#ffb2b7]">-{personalSummary ? mask(personalSummary.expenses) : '—'}</span>
                 </div>
                 <div className="w-full bg-[#060e20] h-1.5 rounded-full overflow-hidden">
-                  <div className="bg-[#ff7886] h-full w-4/5 rounded-full"></div>
+                  <div className="bg-[#ff7886] h-full rounded-full" style={{ width: `${Math.min(100, ((personalSummary?.expenses ?? 0) / maxPersonalFlow) * 100)}%` }}></div>
                 </div>
                 <div className="text-[#bbcabf] text-[10px] pt-1">
                   <span>Personal expenses recorded in the database</span>
@@ -662,7 +642,7 @@ export const WealthCommandDashboard: React.FC<WealthCommandDashboardProps> = ({
                   <span className="text-[#bbcabf]">Variable</span>
                 </div>
                 <div className="text-[#bbcabf] text-[10px]">
-                  <span>Active liabilities: {personalSummary?.liabilityCount ?? 0} • Assets: {personalSummary?.assetCount ?? 0}</span>
+                  <span>Active liabilities: {personalSummary?.liabilityCount ?? '—'} • Assets: {personalSummary?.assetCount ?? '—'}</span>
                 </div>
               </div>
             </div>

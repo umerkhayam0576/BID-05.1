@@ -18,6 +18,7 @@ interface RfiDetailModalProps {
   onClose: () => void;
   onUpdateStatus: (rfiId: string, newStatus: RfiStatus, note?: string) => void;
   onOpenDeltaModal?: () => void;
+  onApplyToBid?: (rfiId: string) => void;
 }
 
 export const RfiDetailModal: React.FC<RfiDetailModalProps> = ({
@@ -25,6 +26,7 @@ export const RfiDetailModal: React.FC<RfiDetailModalProps> = ({
   onClose,
   onUpdateStatus,
   onOpenDeltaModal,
+  onApplyToBid,
 }) => {
   const [resolutionNote, setResolutionNote] = useState('');
   const [copied, setCopied] = useState(false);
@@ -148,6 +150,18 @@ export const RfiDetailModal: React.FC<RfiDetailModalProps> = ({
                 </button>
               )}
             </div>
+          )}
+
+          {rfi.linkedBidId && !rfi.deltaApplied && !!rfi.deltaCost && onApplyToBid && (
+            <button
+              onClick={() => {
+                onApplyToBid(rfi.id);
+                onClose();
+              }}
+              className="px-3 py-1.5 rounded bg-[#4edea3] hover:bg-[#40cf95] text-[#003824] text-xs font-semibold cursor-pointer"
+            >
+              Apply cost change to bid #{rfi.linkedBidId}
+            </button>
           )}
 
           {/* Status Changer Actions */}

@@ -27,7 +27,25 @@ export const ProposalsEstimatesView: React.FC<ProposalsEstimatesViewProps> = ({
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'under_review' | 'active' | 'awarded' | 'submitted'>('all');
 
-  const totalPipeline = bids.reduce((sum, b) => sum + b.amount, 0);
+  // Amounts are never added across currencies: the cards use the currency with the most bids.
+  const currencyCounts = new Map<string, number>();
+  bids.forEach((b) => currencyCounts.set(b.currency ?? 'USD', (currencyCounts.get(b.currency ?? 'USD') ?? 0) + 1));
+  const mainCurrency = [...currencyCounts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'USD';
+  const symbol = mainCurrency === 'USD' ? '$' : `${mainCurrency} `;
+  const inMain = bids.filter((b) => (b.currency ?? 'USD') === mainCurrency);
+  const totalPipeline = inMain.reduce((sum, b) => sum + b.amount, 0);
+  const openBids = bids.filter((b) => b.status === 'active' || b.status === 'under_review');
+  const averageWin = openBids.length > 0 ? Math.round(openBids.reduce((sum, b) => sum + b.winProbability.percent, 0) / openBids.length) : null;
+
+  // The nearest bid that is still being prepared, read from the due date the tracker prints ("Due today", "Due in 3 days (2026-11-09)", "Overdue by 2 days (...)").
+  const today = new Date().toISOString().slice(0, 10);
+  const nextDeadline = bids
+    .filter((b) => b.status === 'active')
+    .map((b) => ({ bid: b, date: b.dueDate.startsWith('Due today') ? today : /(d{4}-d{2}-d{2})/.exec(b.dueDate)?.[1] ?? '' }))
+    .filter((x) => x.date)
+    .sort((a, b) => a.date.localeCompare(b.date))[0];
+  const daysAway = nextDeadline ? Math.round((Date.parse(nextDeadline.date) - Date.parse(today)) / 86_400_000) : null;
+  const deadlineText = daysAway === null ? '—' : daysAway < 0 ? `${-daysAway} ${daysAway === -1 ? 'Day' : 'Days'} Overdue` : daysAway === 0 ? 'Due Today' : `In ${daysAway} ${daysAway === 1 ? 'Day' : 'Days'}`;
 
   const filtered = bids.filter((b) => {
     const matchesSearch =
@@ -90,10 +108,10 @@ export const ProposalsEstimatesView: React.FC<ProposalsEstimatesViewProps> = ({
             Active Bid Pipeline
           </div>
           <div className="text-2xl font-bold font-mono text-white">
-            ${(totalPipeline / 1000000).toFixed(2)}M
+            {symbol}{totalPipeline >= 1000000 ? `${(totalPipeline / 1000000).toFixed(2)}M` : Math.round(totalPipeline).toLocaleString()}
           </div>
           <div className="text-[11px] text-[#4edea3] mt-2">
-            {bids.length} Active estimate packages
+            {bids.length} estimate {bids.length === 1 ? 'package' : 'packages'}{currencyCounts.size > 1 ? ` • ${mainCurrency} only` : ''}
           </div>
         </div>
 
@@ -105,7 +123,7 @@ export const ProposalsEstimatesView: React.FC<ProposalsEstimatesViewProps> = ({
             {bids.filter((b) => b.status === 'under_review').length} Packages
           </div>
           <div className="text-[11px] text-[#86948a] mt-2">
-            Average decision cycle: 14 days
+            Waiting on the client's decision
           </div>
         </div>
 
@@ -114,10 +132,10 @@ export const ProposalsEstimatesView: React.FC<ProposalsEstimatesViewProps> = ({
             Average Win Probability
           </div>
           <div className="text-2xl font-bold font-mono text-[#4edea3]">
-            72%
+            {averageWin === null ? '—' : `${averageWin}%`}
           </div>
           <div className="text-[11px] text-[#86948a] mt-2">
-            Based on historical GC relationship score
+            Average of the win chance set on each open bid
           </div>
         </div>
 
@@ -126,10 +144,10 @@ export const ProposalsEstimatesView: React.FC<ProposalsEstimatesViewProps> = ({
             Next Delivery Deadline
           </div>
           <div className="text-2xl font-bold font-mono text-[#ffb4ab]">
-            In 3 Days
+            {deadlineText}
           </div>
           <div className="text-[11px] text-[#86948a] mt-2">
-            Metro Heights Concrete Scope
+            {nextDeadline ? nextDeadline.bid.title : 'No bid is being prepared'}
           </div>
         </div>
       </div>
@@ -205,11 +223,11 @@ export const ProposalsEstimatesView: React.FC<ProposalsEstimatesViewProps> = ({
                   <td className="p-3 font-sans text-white font-medium">{bid.client}</td>
                   <td className="p-3 text-[#bbcabf] font-sans">
                     <span className="px-1.5 py-0.5 rounded bg-[#0b1326] text-[10px] font-mono text-[#adc6ff] border border-[#222a3d]">
-                      {bid.divisionScope || 'Div 03 Concrete'}
+                      {bid.divisionScope || '—'}
                     </span>
                   </td>
                   <td className="p-3 text-right font-bold text-[#4edea3]">
-                    ${bid.amount.toLocaleString()}
+                    {(bid.currency ?? 'USD') === 'USD' ? '$' : `${bid.currency} `}{bid.amount.toLocaleString()}
                   </td>
                   <td className="p-3 text-[#dae2fd]">
                     <div className="flex items-center gap-1.5">

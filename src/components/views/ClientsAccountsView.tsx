@@ -18,12 +18,25 @@ interface ClientsAccountsViewProps {
   clients: ClientItem[];
   onSelectClient: (client: ClientItem) => void;
   onOpenNewClient: () => void;
+  /** False when no company workspace is open: nothing is loaded and the user is told so. */
+  hasWorkspace?: boolean;
+  canManage?: boolean;
+  loading?: boolean;
+  error?: string;
+  overdueInvoices?: number;
+  winRatePercent?: number | null;
 }
 
 export const ClientsAccountsView: React.FC<ClientsAccountsViewProps> = ({
   clients,
   onSelectClient,
   onOpenNewClient,
+  hasWorkspace = true,
+  canManage = true,
+  loading = false,
+  error = '',
+  overdueInvoices = 0,
+  winRatePercent = null,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
 
@@ -35,6 +48,10 @@ export const ClientsAccountsView: React.FC<ClientsAccountsViewProps> = ({
   );
 
   const totalLifetimeVolume = clients.reduce((sum, c) => sum + c.lifetimeValue, 0);
+  const totalInvoiced = clients.reduce((sum, c) => sum + c.invoicedAmount, 0);
+  const totalPaid = clients.reduce((sum, c) => sum + c.paidAmount, 0);
+  const collectedPercent = totalInvoiced > 0 ? Math.round((totalPaid / totalInvoiced) * 100) : null;
+  const topClient = [...clients].sort((a, b) => b.lifetimeValue - a.lifetimeValue)[0];
 
   return (
     <div className="space-y-6">
@@ -55,36 +72,40 @@ export const ClientsAccountsView: React.FC<ClientsAccountsViewProps> = ({
           </p>
         </div>
 
-        <button
+        {canManage && hasWorkspace && <button
           onClick={onOpenNewClient}
           className="h-9 px-4 bg-[#4edea3] hover:bg-[#40cf95] active:scale-[0.98] text-[#003824] rounded-md text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
         >
           <Plus className="w-4 h-4 stroke-[2.5]" />
           <span>Add Client Account</span>
-        </button>
+        </button>}
       </div>
+
+      {!hasWorkspace && <div className="rounded border border-[#222a3d] bg-[#131b2e] p-3 text-xs text-[#86948a]">Open a company workspace to see its client accounts.</div>}
+      {error && <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-2 text-xs text-red-300">{error}</div>}
+      {hasWorkspace && loading && <div className="text-xs text-[#86948a]">Loading client accounts…</div>}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="bg-[#131b2e] border border-[#222a3d] rounded-lg p-4">
           <div className="text-xs font-mono text-[#86948a] uppercase font-semibold mb-1">
-            Active Tier-1 GC Accounts
+            Client Accounts
           </div>
           <div className="text-2xl font-bold font-mono text-white">{clients.length} Accounts</div>
           <div className="text-[11px] text-[#4edea3] mt-2">
-            100% active MSAs executed
+            {clients.reduce((sum, c) => sum + c.activeProjectsCount, 0)} active projects
           </div>
         </div>
 
         <div className="bg-[#131b2e] border border-[#222a3d] rounded-lg p-4">
           <div className="text-xs font-mono text-[#86948a] uppercase font-semibold mb-1">
-            Combined Bid Pipeline
+            Total Invoiced
           </div>
           <div className="text-2xl font-bold font-mono text-[#4edea3]">
             ${(totalLifetimeVolume / 1000000).toFixed(2)}M
           </div>
           <div className="text-[11px] text-[#86948a] mt-2">
-            Across active proposals
+            Across all client invoices
           </div>
         </div>
 
@@ -92,19 +113,19 @@ export const ClientsAccountsView: React.FC<ClientsAccountsViewProps> = ({
           <div className="text-xs font-mono text-[#86948a] uppercase font-semibold mb-1">
             Average Win Ratio
           </div>
-          <div className="text-2xl font-bold font-mono text-white">68.4%</div>
+          <div className="text-2xl font-bold font-mono text-white">{winRatePercent === null ? '—' : `${winRatePercent}%`}</div>
           <div className="text-[11px] text-[#adc6ff] mt-2">
-            Top Performer: Turner Construction (78%)
+            {topClient && topClient.lifetimeValue > 0 ? `Largest client: ${topClient.name}` : 'Awarded vs lost bids'}
           </div>
         </div>
 
         <div className="bg-[#131b2e] border border-[#222a3d] rounded-lg p-4">
           <div className="text-xs font-mono text-[#86948a] uppercase font-semibold mb-1">
-            Payment Terms Compliance
+            Collected
           </div>
-          <div className="text-2xl font-bold font-mono text-[#4edea3]">100% Net 30</div>
+          <div className="text-2xl font-bold font-mono text-[#4edea3]">{collectedPercent === null ? '—' : `${collectedPercent}%`}</div>
           <div className="text-[11px] text-[#86948a] mt-2">
-            Average settlement: 24.2 days
+            {overdueInvoices} overdue invoice{overdueInvoices === 1 ? '' : 's'}
           </div>
         </div>
       </div>

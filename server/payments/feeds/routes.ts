@@ -391,7 +391,10 @@ paymentWebhookRoutes.post('/:token', rateLimit({ name: 'payment-webhook', window
     for (const movementId of result.createdIds) {
       await recordSystemAudit({ workspaceId: connection.workspaceId, action: 'payment_movement.received', entityType: 'payment_movement', entityId: movementId, after: { provider: connection.provider, connection: connection.label }, reason: 'Received from the provider with a valid signature' })
     }
-    return res.json({ received: true, recorded: result.created, duplicates: result.duplicates, updated: result.updated })
+    // A payment that names an invoice with a payment link is applied to it straight away; the rest waits for finance.
+    const { autoApplyMovements } = await import('../links')
+    const applied = await autoApplyMovements(connection.workspaceId, connection, [...result.createdIds, ...result.updatedIds])
+    return res.json({ received: true, recorded: result.created, duplicates: result.duplicates, updated: result.updated, applied })
   } catch (error) {
     console.error('[payment-webhook] failed', error instanceof Error ? error.message : error)
     return res.status(500).json({ error: 'Could not process the delivery' })

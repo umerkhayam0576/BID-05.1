@@ -5,7 +5,6 @@ interface MultiCompanyPortfolioViewProps {
   companies: CompanyEntity[];
   onSelectEntity: (id: string | null) => void;
   onOpenAddCompany: () => void;
-  onDeleteCompany: (id: string) => void;
   privacyMode: boolean;
 }
 
@@ -13,7 +12,6 @@ export const MultiCompanyPortfolioView: React.FC<MultiCompanyPortfolioViewProps>
   companies,
   onSelectEntity,
   onOpenAddCompany,
-  onDeleteCompany,
   privacyMode,
 }) => {
   const [roleFilter, setRoleFilter] = useState<'all' | RoleType>('all');
@@ -189,20 +187,6 @@ export const MultiCompanyPortfolioView: React.FC<MultiCompanyPortfolioViewProps>
                 <span>Open {company.name.split(' ')[0]} Workspace</span>
                 <span className="material-symbols-outlined text-sm">arrow_forward</span>
               </button>
-              {companies.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (confirm(`Remove ${company.name} from portfolio tracking?`)) {
-                      onDeleteCompany(company.id);
-                    }
-                  }}
-                  className="p-2 text-[#bbcabf] hover:text-[#ffb2b7] hover:bg-[#ff7886]/10 rounded transition-colors"
-                  title="Remove entity"
-                >
-                  <span className="material-symbols-outlined text-sm">delete</span>
-                </button>
-              )}
             </div>
           </div>
         ))}

@@ -70,7 +70,11 @@ entityRoutes.get('/', async (req, res) => {
         eq(entityOwnerships.userId, userId),
         eq(entityOwnerships.status, 'active'),
       ))
-      .where(and(eq(memberships.userId, userId), eq(memberships.status, 'active')))
+      .where(and(
+        eq(memberships.userId, userId),
+        eq(memberships.status, 'active'),
+        ...(req.query.scope === 'owned' ? [eq(workspaces.createdByUserId, userId)] : []),
+      ))
 
     return res.json({
       entities: rows.map((row: any) => ({

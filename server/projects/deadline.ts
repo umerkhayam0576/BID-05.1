@@ -54,6 +54,18 @@ export function workingDaysBetween(from: string, to: string, settings: WorkSetti
   return count
 }
 
+/** The date that is `days` working days after `from` (the day itself does not count). Never loops more than a few years: a calendar with no working days returns `from` plus the days. */
+export function addWorkingDays(from: string, days: number, settings: WorkSettings): string {
+  if (settings.workingDays.length === 0) return dateOf(dayNumber(from) + days)
+  let day = dayNumber(from)
+  let left = Math.max(0, Math.floor(days))
+  for (let guard = 0; left > 0 && guard < 5000; guard++) {
+    day += 1
+    if (isWorkingDay(dateOf(day), settings)) left--
+  }
+  return dateOf(day)
+}
+
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 export function deadlineStatus(input: { dueDate: string | null; projectStatus: string; awaitingClient: boolean; now: Date; settings: WorkSettings }): DeadlineStatus {

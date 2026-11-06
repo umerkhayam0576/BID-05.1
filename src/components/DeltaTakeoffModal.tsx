@@ -14,11 +14,14 @@ import {
   Sparkles,
 } from 'lucide-react';
 
+import type { DeltaImpact } from './bids/bidApi';
+
 interface DeltaTakeoffModalProps {
   isOpen: boolean;
   onClose: () => void;
   onApplyDelta: (bidId: string, deltaAmount: number, deltaTons: number) => void;
   isApplied: boolean;
+  impact?: DeltaImpact | null;
 }
 
 export const DeltaTakeoffModal: React.FC<DeltaTakeoffModalProps> = ({
@@ -26,12 +29,22 @@ export const DeltaTakeoffModal: React.FC<DeltaTakeoffModalProps> = ({
   onClose,
   onApplyDelta,
   isApplied,
+  impact = null,
 }) => {
   const [zoomLevel, setZoomLevel] = useState(1);
   const [activeLayer, setActiveLayer] = useState<'all' | 'rebar' | 'delta'>('all');
   const [hoveredPad, setHoveredPad] = useState<string | null>(null);
 
   if (!isOpen) return null;
+
+  const currency = impact?.currency ?? 'USD';
+  const money = (value: number) => value.toLocaleString('en-US', { style: 'currency', currency });
+  const signed = (value: number) => `${value >= 0 ? '+' : '-'}${money(Math.abs(value))}`;
+  const cost = impact?.deltaCost ?? 0;
+  const tons = impact?.deltaTonnage ?? 0;
+  const base = impact ? impact.bidAmount : 0;
+  const bidLabel = impact ? `#${impact.bidId}` : '#—';
+  const rfiLabel = impact?.rfiId ?? '—';
 
   return (
     <div
@@ -55,8 +68,8 @@ export const DeltaTakeoffModal: React.FC<DeltaTakeoffModalProps> = ({
                 </span>
               </div>
               <p className="text-xs text-[#86948a]">
-                Origin: <strong className="text-[#4edea3] font-mono">RFI-2024-089</strong> → Target Proposal:{' '}
-                <strong className="text-[#dae2fd] font-mono">#BID-8849 Metro Heights Tower (Core & Shell)</strong>
+                Origin: <strong className="text-[#4edea3] font-mono">{rfiLabel}</strong> → Target Proposal:{' '}
+                <strong className="text-[#dae2fd] font-mono">{bidLabel} {impact?.bidTitle ?? ''}</strong>
               </p>
             </div>
           </div>
@@ -254,7 +267,7 @@ export const DeltaTakeoffModal: React.FC<DeltaTakeoffModalProps> = ({
                     : 'text-[#86948a] hover:text-[#dae2fd]'
                 }`}
               >
-                +31.2 MT Delta Overlay
+                {tons ? `+${tons} MT` : '— MT'} Delta Overlay
               </button>
             </div>
           </div>
@@ -278,39 +291,39 @@ export const DeltaTakeoffModal: React.FC<DeltaTakeoffModalProps> = ({
               <div className="bg-[#0b1326] border border-[#222a3d] rounded-lg p-3 space-y-2.5 font-mono text-xs">
                 <div className="flex items-center justify-between pb-2 border-b border-[#222a3d]">
                   <span className="text-[#86948a]">Original Steel Tonnage:</span>
-                  <span className="font-semibold text-[#dae2fd]">148.5 Metric Tons</span>
+                  <span className="font-semibold text-[#dae2fd]">—</span>
                 </div>
                 <div className="flex items-center justify-between pb-2 border-b border-[#222a3d] text-[#4edea3]">
-                  <span className="font-semibold">+ RFI-089 Schedule Delta:</span>
-                  <span className="font-bold">+31.2 Metric Tons</span>
+                  <span className="font-semibold">+ {rfiLabel} Delta:</span>
+                  <span className="font-bold">{tons ? `+${tons} Metric Tons` : '—'}</span>
                 </div>
                 <div className="flex items-center justify-between pb-2 border-b border-[#222a3d]">
                   <span className="text-[#86948a]">Fabricated Steel Rate:</span>
-                  <span className="font-semibold text-[#dae2fd]">$1,543.27 / MT</span>
+                  <span className="font-semibold text-[#dae2fd]">{tons > 0 ? `${money(cost / tons)} / MT` : '—'}</span>
                 </div>
                 <div className="flex items-center justify-between text-sm pt-1">
                   <span className="text-[#bbcabf] font-bold">Net Financial Delta:</span>
                   <span className="text-[#4edea3] font-bold text-base">
-                    +$48,150.00
+                    {signed(cost)}
                   </span>
                 </div>
               </div>
 
-              {/* Impact on Proposal #BID-8849 */}
+              {/* Impact on the linked proposal */}
               <div className="p-3 bg-[#171f33] border border-[#2d3449] rounded-lg space-y-2">
                 <div className="text-[11px] font-mono uppercase text-[#86948a] font-bold">
                   Proposal Total Impact
                 </div>
                 <div className="flex items-center justify-between text-xs font-mono">
                   <span className="text-[#86948a]">Current Proposal Base:</span>
-                  <span className="text-[#dae2fd] line-through">$740,000.00</span>
+                  <span className="text-[#dae2fd] line-through">{money(base)}</span>
                 </div>
                 <div className="flex items-center justify-between text-xs font-mono font-bold text-[#4edea3]">
                   <span>Revised Takeoff Package:</span>
-                  <span>$788,150.00</span>
+                  <span>{money(base + cost)}</span>
                 </div>
                 <div className="text-[11px] text-[#bbcabf] leading-relaxed pt-1 border-t border-[#222a3d]">
-                  Applying this delta clears the RFI blocker on <strong className="text-white">#BID-8849</strong> and updates the gross margin allocation prior to final submission.
+                  Applying this delta clears the RFI blocker on <strong className="text-white">{bidLabel}</strong> and updates the gross margin allocation prior to final submission.
                 </div>
               </div>
             </div>
@@ -320,18 +333,19 @@ export const DeltaTakeoffModal: React.FC<DeltaTakeoffModalProps> = ({
               {isApplied ? (
                 <div className="w-full py-2.5 px-3 rounded-md bg-[#4edea3]/15 border border-[#4edea3]/30 text-[#4edea3] text-xs font-mono font-semibold flex items-center justify-center gap-2">
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>Delta Applied to #BID-8849 ($788,150.00)</span>
+                  <span>Delta Applied to {bidLabel} ({money(base + cost)})</span>
                 </div>
               ) : (
                 <button
                   id="btn-apply-delta-confirm"
+                  disabled={!impact}
                   onClick={() => {
-                    onApplyDelta('BID-8849', 48150, 31.2);
+                    if (impact) onApplyDelta(impact.bidId, cost, tons);
                   }}
-                  className="w-full py-2.5 px-4 bg-[#4edea3] hover:bg-[#40cf95] active:scale-[0.98] text-[#003824] rounded-md text-xs font-bold font-mono uppercase tracking-wide flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md"
+                  className="w-full py-2.5 px-4 bg-[#4edea3] hover:bg-[#40cf95] active:scale-[0.98] text-[#003824] rounded-md text-xs font-bold font-mono uppercase tracking-wide flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Sparkles className="w-4 h-4 stroke-[2.5]" />
-                  <span>Accept Delta & Apply +$48,150 to #BID-8849</span>
+                  <span>{impact ? `Accept Delta & Apply ${signed(cost)} to ${bidLabel}` : 'No cost change is waiting'}</span>
                 </button>
               )}
 

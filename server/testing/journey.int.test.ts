@@ -320,6 +320,8 @@ describe('9. notices reach only the people they are for', () => {
     expect(finance).not.toMatch(/project|RFI|deliverable|quotation|task|assigned|message/i)
     const allowedForClient = [
       /^You have a new quotation$/, /^You were given access to a project$/, /^RFI \d+/, /^A deliverable is ready for your review$/, /^New message from the project team$/,
+      // Money notices that are the client's own business: their receipt, their project starting, a reminder of what they owe.
+      /^We received your payment$/, /^Your invoice is paid in full$/, /^Your project has started$/, /^Payment reminder$/,
     ]
     const client = await titles('client1')
     expect(client.length).toBeGreaterThan(0)

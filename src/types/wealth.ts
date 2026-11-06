@@ -12,6 +12,7 @@ export interface CapTableMember {
 export interface CompanyEntity {
   /** Database workspace/tenant UUID. Company display IDs must never be used for tenant authorization. */
   workspaceId?: string;
+  currency?: string;
   id: string;
   name: string;
   industry: string;
@@ -42,6 +43,7 @@ export interface CompanyEntity {
 }
 
 export interface KeyWealthMetrics {
+  currency?: string;
   personalCash: number;
   chaseChecking: number;
   hysa: number;
@@ -74,6 +76,7 @@ export interface LedgerEvent {
   scopeDetails: string;
   accountingDate: string;
   cashEffect: number;
+  currency?: string;
   isAccruedNonCash?: boolean;
 }
 

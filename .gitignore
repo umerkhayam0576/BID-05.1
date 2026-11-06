@@ -1,6 +1,7 @@
 node_modules/
 build/
 dist/
+server-build/
 coverage/
 private-storage/
 .DS_Store

@@ -7,7 +7,7 @@ interface FileRow { deliverableId: string; title: string; status: string; versio
 interface Account { id: string; provider: 'google' | 'microsoft'; accountEmail: string; features: string[]; status: string }
 interface Provider { id: 'google' | 'microsoft'; label: string; configured: boolean }
 interface Summary { currency: string; invoiced: string; paid: string; outstanding: string; overdue: string }
-interface Invoice { id: string; number: string; issueDate: string; dueDate: string | null; projectName: string | null; currency: string; total: string; paid: string; balance: string; status: string; overdue: boolean }
+interface Invoice { id: string; number: string; issueDate: string; dueDate: string | null; projectName: string | null; currency: string; total: string; paid: string; balance: string; status: string; overdue: boolean; payLinks: Array<{ id: string; label: string | null; url: string; amount: string | null }> }
 interface Payment { id: string; invoiceNumber: string | null; amount: string; currency: string; date: string; method: string | null; reference: string | null }
 
 const field = 'rounded-lg border border-[#2b3851] bg-[#131b2e] px-3 py-2 text-xs text-white placeholder:text-[#667085]'
@@ -150,7 +150,7 @@ export function ClientMoney({ workspaceId }: { workspaceId: string }) {
             <thead className="bg-[#0a1220] text-[10px] uppercase tracking-wider text-[#86948a]"><tr><th className="px-3 py-2">Invoice</th><th className="px-3 py-2">Project</th><th className="px-3 py-2">Due</th><th className="px-3 py-2 text-right">Total</th><th className="px-3 py-2 text-right">To pay</th><th className="px-3 py-2">Status</th></tr></thead>
             <tbody className="divide-y divide-[#222a3d]">
               {d.invoices.map((i) => (
-                <tr key={i.id}><td className="px-3 py-2 text-white">{i.number}<div className="text-[10px] text-[#86948a]">issued {i.issueDate}</div></td><td className="px-3 py-2">{i.projectName ?? ''}</td><td className="px-3 py-2">{i.dueDate ?? ''}</td><td className="px-3 py-2 text-right">{amount(i.total, i.currency)}</td><td className="px-3 py-2 text-right">{amount(i.balance, i.currency)}</td><td className={`px-3 py-2 font-semibold ${i.status === 'paid' ? 'text-[#4edea3]' : i.overdue ? 'text-red-300' : ''}`}>{i.status === 'paid' ? 'paid' : i.overdue ? 'overdue' : i.status.replace(/_/g, ' ')}</td></tr>
+                <tr key={i.id}><td className="px-3 py-2 text-white">{i.number}<div className="text-[10px] text-[#86948a]">issued {i.issueDate}</div></td><td className="px-3 py-2">{i.projectName ?? ''}</td><td className="px-3 py-2">{i.dueDate ?? ''}</td><td className="px-3 py-2 text-right">{amount(i.total, i.currency)}</td><td className="px-3 py-2 text-right">{amount(i.balance, i.currency)}{i.payLinks.map((l) => <a key={l.id} href={l.url} target="_blank" rel="noopener noreferrer" className={`${primary} mt-1 flex justify-center`}>{l.label || 'Pay now'}{l.amount ? ` · ${amount(l.amount, i.currency)}` : ''}</a>)}</td><td className={`px-3 py-2 font-semibold ${i.status === 'paid' ? 'text-[#4edea3]' : i.overdue ? 'text-red-300' : ''}`}>{i.status === 'paid' ? 'paid' : i.overdue ? 'overdue' : i.status.replace(/_/g, ' ')}</td></tr>
               ))}
             </tbody>
           </table>
@@ -162,7 +162,7 @@ export function ClientMoney({ workspaceId }: { workspaceId: string }) {
           <ul className="space-y-1 text-xs">{d.payments.map((p) => <li key={p.id} className="flex justify-between rounded-lg border border-[#222a3d] px-3 py-1.5"><span>{p.invoiceNumber ?? 'Payment'} · {p.date}{p.method ? ` · ${p.method.replace(/_/g, ' ')}` : ''}{p.reference ? ` · ${p.reference}` : ''}</span><span className="font-semibold text-[#4edea3]">{amount(p.amount, p.currency)}</span></li>)}</ul>
         </div>
       )}
-      <p className="text-[11px] text-[#86948a]">Paying online is not available yet. Please pay using the details on your invoice.</p>
+      <p className="text-[11px] text-[#86948a]">Where an invoice shows a Pay now button, it opens a secure payment page. Once the payment is confirmed it appears here. Otherwise, please pay using the details on your invoice.</p>
     </section>
   )
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { TwoStepCodeScreen } from './TwoStepCodeScreen';
 
 type AuthUser = {
   id: string;
@@ -15,6 +16,7 @@ export function LoginScreen({
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [checking, setChecking] = useState(true);
+  const [mfaToken, setMfaToken] = useState('');
 
   const [mode, setMode] = useState<
     'login' | 'signup' | 'forgot' | 'reset'
@@ -83,6 +85,12 @@ export function LoginScreen({
         return;
       }
 
+      if (data.mfaRequired && data.mfaToken) {
+        setPassword('');
+        setMfaToken(data.mfaToken);
+        return;
+      }
+
       onAuthenticated(data.user);
     } catch {
       setError('Unable to connect to the authentication service.');
@@ -144,8 +152,8 @@ export function LoginScreen({
       return;
     }
 
-    if (password.length < 8) {
-      setError('Password must be at least 8 characters.');
+    if (password.length < 10) {
+      setError('Password must be at least 10 characters.');
       return;
     }
 
@@ -220,6 +228,10 @@ export function LoginScreen({
         Checking session...
       </div>
     );
+  }
+
+  if (mfaToken) {
+    return <TwoStepCodeScreen mfaToken={mfaToken} onAuthenticated={onAuthenticated} onCancel={() => setMfaToken('')} />;
   }
 
   if (mode === 'forgot') {
@@ -350,7 +362,7 @@ export function LoginScreen({
               onChange={(event) => setPassword(event.target.value)}
               type="password"
               autoComplete="new-password"
-              minLength={8}
+              minLength={10}
               required
               className="w-full rounded-md border border-[#2d3449] bg-[#0b1326] px-3 py-2.5 text-white"
             />
@@ -497,7 +509,7 @@ export function LoginScreen({
             onChange={(event) => setPassword(event.target.value)}
             type="password"
             autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-            minLength={8}
+            minLength={mode === 'login' ? undefined : 10}
             required
             className="w-full rounded-md border border-[#2d3449] bg-[#0b1326] px-3 py-2.5 text-white"
           />

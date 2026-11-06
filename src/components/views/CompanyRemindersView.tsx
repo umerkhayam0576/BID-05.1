@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ComplianceCalendar } from '../reminders/ComplianceCalendar';
+import { LiveReminders } from '../employee/live/LiveReminders';
 import {
   CompanyReminderItem,
   ReminderCategory,
@@ -47,6 +48,12 @@ interface CompanyRemindersViewProps {
   onAddReminder: (newReminder: CompanyReminderItem) => void;
   onNavigateTab: (tab: NavTabId) => void;
   onRecordCashOutflow?: (txn: CashTransaction) => void;
+  /** The company workspace whose real reminders are shown at the top; without one the user is told to open one. */
+  workspaceId?: string | null;
+  /** Who is signed in and whether they may remind others; both come from the company summary. */
+  myUserId?: string;
+  canBroadcast?: boolean;
+  onRemindersChanged?: () => void;
 }
 
 export const CompanyRemindersView: React.FC<CompanyRemindersViewProps> = ({
@@ -55,6 +62,10 @@ export const CompanyRemindersView: React.FC<CompanyRemindersViewProps> = ({
   onAddReminder,
   onNavigateTab,
   onRecordCashOutflow,
+  workspaceId = null,
+  myUserId = "",
+  canBroadcast = false,
+  onRemindersChanged,
 }) => {
   // Filters & View Mode
   const [selectedCategory, setSelectedCategory] = useState<ReminderCategory | 'all'>('all');
@@ -455,6 +466,21 @@ ${reminders
             <span>Add Company Reminder</span>
           </button>
         </div>
+      </div>
+
+      {/* The company's real reminders: yours, and the ones shared with people or departments */}
+      <div id="real-reminders" className="bg-[#131b2e] border border-[#222a3d] rounded-xl p-5 space-y-3">
+        <div>
+          <h2 className="text-sm font-bold text-white">Team Reminders</h2>
+          <p className="text-[11px] text-[#86948a]">Real reminders on your company records. Anyone you tag or share with is notified when it is due, on the website and the phone.</p>
+        </div>
+        {workspaceId
+          ? <LiveReminders workspaceId={workspaceId} canBroadcast={canBroadcast} myUserId={myUserId} onChanged={onRemindersChanged} />
+          : <div className="rounded border border-[#222a3d] bg-[#0b1326] p-3 text-xs text-[#86948a]">Open a company workspace to use its reminders.</div>}
+      </div>
+
+      <div role="note" aria-label="Planner notice" className="rounded-lg border border-[#f0b44d]/30 bg-[#f0b44d]/10 px-4 py-2.5 text-xs text-[#f0d79b]">
+        <strong>Compliance planner (sample).</strong> The tax filings, statutory deadlines and call follow-ups below are examples kept only in this browser. They are not shared with your team, they send no notices, and marking one paid does not record any payment.
       </div>
 
       {/* KPI Metric Cards */}

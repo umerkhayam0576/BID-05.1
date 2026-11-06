@@ -25,7 +25,9 @@ import {
   Sliders,
   Users,
 } from 'lucide-react';
-import { EmployeeItem, PayrollRunItem, CashTransaction, FinancialRulesAdjustmentConfig } from '../../types';
+import { EmployeeItem, FinancialRulesAdjustmentConfig } from '../../types';
+import { LivePayrollRuns } from '../payroll/LivePayrollRuns';
+import { usePayrollHistory } from '../payroll/payrollApi';
 import {
   calculateTaxWithholdings,
   calculateCommission,
@@ -41,39 +43,48 @@ import { CommissionBonusRulesAdjusterModal } from '../rules/CommissionBonusRules
 import { MonthPrecisionFilter } from '../common/MonthPrecisionFilter';
 
 interface SalaryPayrollViewProps {
+  /** The company's real staff list. The estimate below is worked out from each person's recorded monthly pay. */
   employees: EmployeeItem[];
-  payrollRuns: PayrollRunItem[];
-  onRunPayroll: (run: PayrollRunItem, outflowTxn: CashTransaction) => void;
+  /** The company workspace whose payroll is run here; without one, nothing is loaded. */
+  workspaceId?: string | null;
   onNavigateToHr: () => void;
   onNavigateToCommissionSettings?: () => void;
 }
 
 export const SalaryPayrollView: React.FC<SalaryPayrollViewProps> = ({
-  employees,
-  payrollRuns,
-  onRunPayroll,
+  employees: staff,
+  workspaceId = null,
   onNavigateToHr,
   onNavigateToCommissionSettings,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedMonth, setSelectedMonth] = useState('all');
   const [selectedPaystubEmp, setSelectedPaystubEmp] = useState<EmployeeItem | null>(null);
-  const [isRunModalOpen, setIsRunModalOpen] = useState(false);
   const [isRulesModalOpen, setIsRulesModalOpen] = useState(false);
   const [isAdjustRulesModalOpen, setIsAdjustRulesModalOpen] = useState(false);
   const [adjustingEmp, setAdjustingEmp] = useState<EmployeeItem | null>(null);
   const [rulesConfig, setRulesConfig] = useState<FinancialRulesAdjustmentConfig>(() => getFinancialRulesConfig());
   const [rulesActionNotice, setRulesActionNotice] = useState<string | null>(null);
+
+  // The estimate works in one currency at a time: the one most people are paid in. Real pay only, never a guess.
+  const payCurrencies = staff.filter((e) => e.live?.payKnown).map((e) => e.live?.currency ?? 'USD');
+  const estimateCurrency = [...new Set(payCurrencies)].sort((a, b) => payCurrencies.filter((c) => c === b).length - payCurrencies.filter((c) => c === a).length)[0] ?? 'USD';
+  const employees = useMemo(() => staff.filter((e) => e.live?.payKnown && (e.live?.currency ?? 'USD') === estimateCurrency), [staff, estimateCurrency]);
+
+  // Real payroll runs of the year, newest first.
+  const historyYear = new Date().getUTCFullYear();
+  const history = usePayrollHistory(workspaceId, historyYear);
+  const historyRuns = history.data?.runs ?? [];
   const availablePayrollMonths = useMemo(
-    () => Array.from(new Set(payrollRuns.map((run) => run.payDate.slice(0, 7))))
+    () => Array.from(new Set(historyRuns.map((run) => run.period)))
       .filter((monthKey) => /^\d{4}-(0[1-9]|1[0-2])$/.test(monthKey))
       .sort()
       .reverse(),
-    [payrollRuns],
+    [historyRuns],
   );
   const monthFilteredPayrollRuns = selectedMonth === 'all'
-    ? payrollRuns
-    : payrollRuns.filter((run) => run.payDate.startsWith(selectedMonth));
+    ? historyRuns
+    : historyRuns.filter((run) => run.period === selectedMonth);
 
   // Quick Rule Calculator Helper State inside adjustingEmp modal
   const [quickHelperTab, setQuickHelperTab] = useState<'none' | 'sales' | 'team' | 'service'>('none');
@@ -92,17 +103,11 @@ export const SalaryPayrollView: React.FC<SalaryPayrollViewProps> = ({
   }, []);
 
   // Active Supplemental Compensation (Commissions & Bonuses for current cycle)
-  const [supplementalMap, setSupplementalMap] = useState<Record<string, { commission: number; bonus: number; note: string }>>({
-    'EMP-102': { commission: 2850, bonus: 1000, note: 'Metro Heights Takeoff (4.5% margin) + 48h Turnaround Speed' },
-    'EMP-103': { commission: 2200, bonus: 500, note: 'St. Jude Expansion Civil Estimate (4.5% margin) + 24h Early' },
-    'EMP-104': { commission: 1950, bonus: 0, note: 'Biotech Innovation Lab MEP Takeoff (4.5% margin)' },
-    'EMP-106': { commission: 950, bonus: 500, note: 'Harbor Logistics QTO Assistance + Speed Bonus' },
-  });
+  // Starts empty: awards are what-ifs added here for the estimate. Real commissions are paid through the company's commission records.
+  const [supplementalMap, setSupplementalMap] = useState<Record<string, { commission: number; bonus: number; note: string }>>({});
 
-  // Active bi-weekly employee loan repayments (e.g. Liam Scott has an active company advance)
-  const [employeeLoanDeductions] = useState<Record<string, number>>({
-    'EMP-106': 225, // $450/month = $225 bi-weekly
-  });
+  // Real advance repayments come out of the real run above; the estimate does not guess them.
+  const [employeeLoanDeductions] = useState<Record<string, number>>({});
 
   // Disburse Unlocked Team Target Bonuses to active payroll
   const handleDisburseTeamTargetPools = () => {
@@ -192,114 +197,6 @@ export const SalaryPayrollView: React.FC<SalaryPayrollViewProps> = ({
     c.emp.id.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
-  const handleExecutePayroll = () => {
-    let maxRunNum = 18;
-    for (const r of payrollRuns) {
-      const match = r.id.match(/RUN-2024-(\d+)/i);
-      if (match) {
-        const parsed = parseInt(match[1], 10);
-        if (!isNaN(parsed) && parsed > maxRunNum) {
-          maxRunNum = parsed;
-        }
-      }
-    }
-    const runId = `RUN-2024-${maxRunNum + 1}`;
-    const todayStr = new Date().toISOString().slice(0, 10);
-
-    const newRun: PayrollRunItem = {
-      id: runId,
-      period: 'Sep 16 - Sep 30, 2024 (Active Cycle)',
-      payDate: todayStr,
-      totalGross: Math.round(periodGrossTotal),
-      totalTaxesWithheld: Math.round(periodTaxesTotal),
-      totalDeductions: Math.round(period401kTotal + periodHealthTotal),
-      totalNetPaid: Math.round(periodNetPayTotal),
-      employeeCount: employees.length,
-      status: 'Paid',
-    };
-
-    const outflowTxn: CashTransaction = {
-      id: `TXN-2024-${Math.floor(2000 + Math.random() * 8000)}`,
-      date: todayStr,
-      description: `Payroll Run #${payrollRuns.length + 19} Direct Deposits (${employees.length} Staff: Base + Commissions & Bonuses)`,
-      category: 'Payroll & Salaries (W-2)',
-      counterparty: 'Gusto Direct Deposit ACH',
-      type: 'outflow',
-      amount: Math.round(periodGrossTotal),
-      status: 'reconciled',
-      paymentMethod: 'Direct Debit ACH',
-      account: 'Chase Payroll Reserve ••2041',
-      referenceNumber: runId,
-    };
-
-    onRunPayroll(newRun, outflowTxn);
-
-    const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'letter' });
-    const pageWidth = doc.internal.pageSize.getWidth();
-    const generatedAt = new Date().toLocaleDateString();
-    const currency = (value: number) => `$${Math.round(value).toLocaleString()}`;
-
-    doc.setFillColor(11, 19, 38);
-    doc.rect(0, 0, pageWidth, 86, 'F');
-    doc.setTextColor(78, 222, 163);
-    doc.setFontSize(18);
-    doc.setFont('helvetica', 'bold');
-    doc.text('Bid Exact | Payroll Batch Report', 36, 36);
-    doc.setTextColor(218, 226, 253);
-    doc.setFontSize(9);
-    doc.setFont('helvetica', 'normal');
-    doc.text(`Payroll period: ${newRun.period}`, 36, 56);
-    doc.text(`Run: ${runId}  |  Generated: ${generatedAt}`, 36, 70);
-
-    doc.setTextColor(35, 45, 66);
-    doc.setFontSize(10);
-    doc.setFont('helvetica', 'bold');
-    doc.text('Payroll summary', 36, 116);
-    doc.setFont('helvetica', 'normal');
-    doc.text(`Employees: ${employees.length}`, 36, 134);
-    doc.text(`Gross pay: ${currency(periodGrossTotal)}`, 150, 134);
-    doc.text(`Taxes withheld: ${currency(periodTaxesTotal)}`, 280, 134);
-    doc.text(`Net pay: ${currency(periodNetPayTotal)}`, 450, 134);
-
-    const columns = [36, 150, 300, 400, 500, 590, 690];
-    const headers = ['Employee', 'Employee ID', 'Regular Gross', 'Supplemental', 'Taxes', 'Deductions', 'Net Pay'];
-    doc.setFillColor(34, 42, 61);
-    doc.rect(30, 154, pageWidth - 60, 24, 'F');
-    doc.setTextColor(255, 255, 255);
-    doc.setFontSize(8);
-    headers.forEach((header, index) => doc.text(header, columns[index], 170));
-
-    let y = 196;
-    doc.setTextColor(35, 45, 66);
-    employeeCalculations.forEach((calculation, index) => {
-      if (y > 520) {
-        doc.addPage();
-        y = 42;
-      }
-      if (index % 2 === 0) {
-        doc.setFillColor(245, 247, 250);
-        doc.rect(30, y - 12, pageWidth - 60, 22, 'F');
-      }
-      const values = [
-        calculation.emp.name,
-        calculation.emp.id,
-        currency(calculation.regularGross),
-        currency(calculation.supplementalGross),
-        currency(calculation.taxResult.totalEmployeeTaxes),
-        currency(calculation.taxResult.preTax401k + calculation.taxResult.preTaxHealth + calculation.actualLoanDeduction),
-        currency(calculation.netPay),
-      ];
-      values.forEach((value, valueIndex) => doc.text(value, columns[valueIndex], y));
-      y += 22;
-    });
-
-    doc.setFontSize(8);
-    doc.setTextColor(100, 116, 139);
-    doc.text('Generated from the certified payroll calculations shown in Bid Exact.', 36, 560);
-    doc.save(`BidExact_Payroll_${todayStr}.pdf`);
-    setIsRunModalOpen(false);
-  };
-
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -315,7 +212,7 @@ export const SalaryPayrollView: React.FC<SalaryPayrollViewProps> = ({
             Salary Structure & Payroll Processing
           </h1>
           <p className="text-xs sm:text-sm text-[#86948a] mt-0.5">
-            Margin-based commissions, speed bonuses, IRS 22% supplemental withholding, CCPA protection & ACH disbursement
+            Monthly payroll runs you approve and pay from a company account, plus an estimate calculator for commissions, bonuses and US withholding
           </p>
         </div>
 
@@ -351,13 +248,20 @@ export const SalaryPayrollView: React.FC<SalaryPayrollViewProps> = ({
             <span>Workforce Directory</span>
           </button>
           <button
-            onClick={() => setIsRunModalOpen(true)}
+            onClick={() => document.getElementById('real-payroll-runs')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
             className="h-9 px-4 bg-[#4edea3] hover:bg-[#40cf95] active:scale-[0.98] text-[#003824] rounded-md text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
           >
             <CreditCard className="w-4 h-4 stroke-[2.5]" />
             <span>Execute Payroll Batch</span>
           </button>
         </div>
+      </div>
+
+      {/* The real payroll: what is approved and paid, and what reaches the ledger */}
+      <LivePayrollRuns workspaceId={workspaceId} />
+
+      <div role="note" aria-label="Estimate notice" className="rounded-lg border border-[#f0b44d]/30 bg-[#f0b44d]/10 px-4 py-2.5 text-xs text-[#f0d79b]">
+        <strong>Estimate only.</strong> The tax, 401(k) and take-home figures below are a planning calculator using US rules and the monthly pay recorded for each person. They are not what is paid and they are not posted to your ledger. The payroll above is the real run.
       </div>
 
       {/* Rules Action Toast Notice */}
@@ -389,7 +293,7 @@ export const SalaryPayrollView: React.FC<SalaryPayrollViewProps> = ({
                   Active Commission & Bonus Rules Configuration
                 </span>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#4edea3]/20 text-[#4edea3] font-bold">
-                  LIVE FORMULAS
+                  ESTIMATE RULES
                 </span>
               </div>
               <p className="text-[11px] text-[#86948a]">
@@ -511,11 +415,11 @@ export const SalaryPayrollView: React.FC<SalaryPayrollViewProps> = ({
         </div>
       </div>
 
-      {/* 4 Certified Payroll KPIs */}
+      {/* 4 payroll estimate KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="bg-[#131b2e] border border-[#222a3d] rounded-lg p-4">
           <div className="text-xs font-mono text-[#86948a] uppercase font-semibold mb-1">
-            Current Period Gross Liability
+            Estimated Half-Month Gross
           </div>
           <div className="text-2xl font-bold font-mono text-white">
             ${Math.round(periodGrossTotal).toLocaleString()}
@@ -528,7 +432,7 @@ export const SalaryPayrollView: React.FC<SalaryPayrollViewProps> = ({
 
         <div className="bg-[#131b2e] border border-[#222a3d] rounded-lg p-4">
           <div className="text-xs font-mono text-[#86948a] uppercase font-semibold mb-1">
-            Net Direct Deposit Take-Home
+            Estimated Take-Home
           </div>
           <div className="text-2xl font-bold font-mono text-[#4edea3]">
             ${Math.round(periodNetPayTotal).toLocaleString()}
@@ -540,7 +444,7 @@ export const SalaryPayrollView: React.FC<SalaryPayrollViewProps> = ({
 
         <div className="bg-[#131b2e] border border-[#222a3d] rounded-lg p-4">
           <div className="text-xs font-mono text-[#86948a] uppercase font-semibold mb-1">
-            Taxes & Statutory Escrow
+            Estimated Taxes
           </div>
           <div className="text-2xl font-bold font-mono text-[#ffb4ab]">
             ${Math.round(periodTaxesTotal).toLocaleString()}
@@ -552,7 +456,7 @@ export const SalaryPayrollView: React.FC<SalaryPayrollViewProps> = ({
 
         <div className="bg-[#131b2e] border border-[#222a3d] rounded-lg p-4">
           <div className="text-xs font-mono text-[#86948a] uppercase font-semibold mb-1">
-            Company 401(k) Safe Harbor Match
+            Estimated 401(k) Safe Harbor Match
           </div>
           <div className="text-2xl font-bold font-mono text-[#adc6ff]">
             ${Math.round(periodEmployerSafeHarborTotal).toLocaleString()}
@@ -569,9 +473,9 @@ export const SalaryPayrollView: React.FC<SalaryPayrollViewProps> = ({
         <div className="p-4 border-b border-[#222a3d] flex flex-col sm:flex-row items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <h3 className="text-sm font-bold text-white">Certified Compensation Matrix</h3>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#4edea3]/10 text-[#4edea3] font-semibold">
-                IRS PUB 15-T COMPLIANT
+              <h3 className="text-sm font-bold text-white">Compensation Estimate Matrix</h3>
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#f0b44d]/10 text-[#f0d79b] font-semibold">
+                ESTIMATE — NOT PAID
               </span>
             </div>
             <p className="text-[11px] text-[#86948a]">
@@ -700,7 +604,7 @@ export const SalaryPayrollView: React.FC<SalaryPayrollViewProps> = ({
                         setSelectedPaystubEmp(calc.emp);
                       }}
                       className="p-1.5 text-[#86948a] hover:text-[#4edea3] rounded hover:bg-[#222a3d] transition-colors"
-                      title="View Official Certified Paystub"
+                      title="View paystub estimate"
                     >
                       <FileText className="w-4 h-4" />
                     </button>
@@ -718,10 +622,10 @@ export const SalaryPayrollView: React.FC<SalaryPayrollViewProps> = ({
           <div>
             <h3 className="text-sm font-bold text-white mb-1 flex items-center gap-2">
               <Clock className="w-4 h-4 text-[#4edea3]" />
-              Executed Direct Deposit Batch Runs
+              Payroll Runs This Year
             </h3>
             <p className="text-[11px] text-[#86948a]">
-              Audit trail of historical salary settlements with ACH batch reference numbers
+              Every payroll run on your company records, with its status and total gross pay
             </p>
           </div>
           <MonthPrecisionFilter
@@ -733,43 +637,41 @@ export const SalaryPayrollView: React.FC<SalaryPayrollViewProps> = ({
         </div>
 
         <div className="space-y-3">
-          {monthFilteredPayrollRuns.map((run, idx) => (
+          {history.error && <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-2 text-xs text-red-300">{history.error}</div>}
+          {monthFilteredPayrollRuns.map((run) => (
             <div
-              key={`${run.id}-${idx}`}
+              key={run.id}
               className="p-4 bg-[#0b1326] border border-[#222a3d] rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3"
             >
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-xs font-bold text-white">{run.id}</span>
+                  <span className="font-mono text-xs font-bold text-white">{run.currency} payroll</span>
                   <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#4edea3]/10 text-[#4edea3] border border-[#4edea3]/20">
                     {run.status}
                   </span>
                 </div>
                 <div className="text-xs text-[#dae2fd] mt-1">{run.period}</div>
                 <div className="text-[11px] text-[#86948a] mt-0.5">
-                  Executed on {run.payDate} for {run.employeeCount} full-time personnel
+                  {run.paidAt ? `Paid on ${run.paidAt.slice(0, 10)}` : 'Not paid yet'} for {run.employees} {run.employees === 1 ? 'person' : 'people'}
                 </div>
               </div>
 
               <div className="flex items-center gap-6 font-mono text-xs">
                 <div>
                   <div className="text-[10px] text-[#86948a]">Total Gross</div>
-                  <div className="font-bold text-white">${run.totalGross.toLocaleString()}</div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-[#86948a]">Tax Escrow</div>
-                  <div className="font-bold text-[#ffb4ab]">${run.totalTaxesWithheld.toLocaleString()}</div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-[#86948a]">Net Paid</div>
-                  <div className="font-bold text-[#4edea3]">${run.totalNetPaid.toLocaleString()}</div>
+                  <div className="font-bold text-white">{run.currency === 'USD' ? '$' : `${run.currency} `}{Number(run.totalGross).toLocaleString()}</div>
                 </div>
               </div>
             </div>
           ))}
-          {monthFilteredPayrollRuns.length === 0 && (
+          {!workspaceId && (
             <p className="rounded-lg border border-dashed border-[#222a3d] p-6 text-center text-xs text-[#86948a]">
-              No payroll batches were executed in this month.
+              Open a company workspace to see its payroll runs.
+            </p>
+          )}
+          {workspaceId && !history.loading && monthFilteredPayrollRuns.length === 0 && (
+            <p className="rounded-lg border border-dashed border-[#222a3d] p-6 text-center text-xs text-[#86948a]">
+              No payroll runs in this month.
             </p>
           )}
         </div>
@@ -1130,12 +1032,9 @@ export const SalaryPayrollView: React.FC<SalaryPayrollViewProps> = ({
               <div className="p-5 border-b border-[#222a3d] flex items-center justify-between bg-[#0b1326]">
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="text-base font-bold text-white">Bid Exact LLC</span>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#4edea3]/20 text-[#4edea3] font-bold">
-                      CERTIFIED PAYSTUB
-                    </span>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#222a3d] text-[#adc6ff]">
-                      IRS PUB 15-T
+                    <span className="text-base font-bold text-white">Paystub Estimate</span>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#f0b44d]/20 text-[#f0d79b] font-bold">
+                      ESTIMATE — NOT A PAYSLIP
                     </span>
                   </div>
                   <p className="text-[11px] text-[#86948a] mt-0.5">
@@ -1275,22 +1174,22 @@ export const SalaryPayrollView: React.FC<SalaryPayrollViewProps> = ({
                 <div className="p-4 bg-[#4edea3]/10 border border-[#4edea3]/30 rounded-lg flex items-center justify-between">
                   <div>
                     <div className="text-[10px] font-mono uppercase tracking-wider text-[#4edea3] font-bold">
-                      Net Direct Deposit Take-Home
+                      Estimated Take-Home
                     </div>
                     <div className="text-2xl font-bold font-mono text-white mt-0.5">
                       ${Math.round(empCalc.netPay).toLocaleString(undefined, { minimumFractionDigits: 2 })}
                     </div>
                   </div>
                   <div className="text-right text-[11px] text-[#dae2fd]">
-                    <div className="text-[#4edea3] font-bold">Status: Ready for ACH Batch</div>
-                    <div className="text-[#86948a]">Disbursing from Chase Reserve ••2041</div>
+                    <div className="text-[#f0d79b] font-bold">Planning figure only</div>
+                    <div className="text-[#86948a]">The amount paid is set by the payroll run</div>
                   </div>
                 </div>
               </div>
 
               <div className="p-4 border-t border-[#222a3d] bg-[#0b1326] flex items-center justify-between">
                 <span className="text-[11px] text-[#86948a]">
-                  Certified compliant with IRS Pub 15-T, FICA Statutory Caps & CCPA § 1673
+                  Worked out with US withholding rules as an estimate. Check with your accountant before relying on it.
                 </span>
                 <button
                   onClick={() => window.print()}
@@ -1304,87 +1203,6 @@ export const SalaryPayrollView: React.FC<SalaryPayrollViewProps> = ({
           </div>
         );
       })()}
-
-      {/* Execute Payroll Confirmation Modal */}
-      {isRunModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs">
-          <div className="bg-[#131b2e] border border-[#222a3d] rounded-xl w-full max-w-md shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            <div className="p-4 border-b border-[#222a3d] flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="p-1.5 rounded-md bg-[#4edea3]/10 text-[#4edea3]">
-                  <CreditCard className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-white">Execute Payroll Batch Run</h3>
-                  <p className="text-[11px] text-[#86948a]">Authorize direct deposit ACH transfers</p>
-                </div>
-              </div>
-              <button
-                onClick={() => setIsRunModalOpen(false)}
-                className="p-1 rounded hover:bg-[#171f33] text-[#86948a] hover:text-white cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-5 space-y-4 text-xs">
-              <div className="p-3.5 bg-[#0b1326] border border-[#222a3d] rounded space-y-2 font-mono">
-                <div className="flex justify-between font-sans">
-                  <span className="text-[#86948a]">Pay Period:</span>
-                  <span className="text-white font-medium">Sep 16 - Sep 30, 2024</span>
-                </div>
-                <div className="flex justify-between font-sans">
-                  <span className="text-[#86948a]">Total Staff:</span>
-                  <span className="text-white">{employees.length} Full-Time Personnel</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-[#86948a]">Regular Salary Base:</span>
-                  <span className="text-white">${Math.round(periodRegularGrossTotal).toLocaleString()}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-[#86948a]">Commissions & Bonuses:</span>
-                  <span className="text-[#4edea3] font-bold">+${Math.round(periodSupplementalTotal).toLocaleString()}</span>
-                </div>
-                <div className="flex justify-between border-t border-[#222a3d] pt-1">
-                  <span className="text-white font-bold">Total Gross Liability:</span>
-                  <span className="text-white font-bold">${Math.round(periodGrossTotal).toLocaleString()}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-[#86948a]">Tax Escrow (IRS + IL):</span>
-                  <span className="text-[#ffb4ab]">-${Math.round(periodTaxesTotal).toLocaleString()}</span>
-                </div>
-                <div className="flex justify-between pt-2 border-t border-[#222a3d]">
-                  <span className="text-[#4edea3] font-bold font-sans">Net ACH Direct Deposit:</span>
-                  <span className="text-[#4edea3] font-bold text-sm">
-                    ${Math.round(periodNetPayTotal).toLocaleString()}
-                  </span>
-                </div>
-              </div>
-
-              <div className="p-3 bg-[#4edea3]/5 border border-[#4edea3]/20 rounded text-[11px] text-[#dae2fd]">
-                Upon authorization, this transaction will be debited from <strong>Chase Payroll Reserve ••2041</strong> and logged in company treasury with automated payroll tax escrow.
-              </div>
-
-              <div className="pt-2 flex items-center justify-end gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setIsRunModalOpen(false)}
-                  className="px-3 py-1.5 rounded text-[#86948a] hover:text-white transition-colors cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleExecutePayroll}
-                  className="px-4 py-1.5 bg-[#4edea3] hover:bg-[#40cf95] text-[#003824] rounded font-semibold shadow-sm transition-all cursor-pointer"
-                >
-                  Confirm & Disburse Payroll
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Commission & Bonus Rules Configuration Modal */}
       <CommissionBonusRulesAdjusterModal

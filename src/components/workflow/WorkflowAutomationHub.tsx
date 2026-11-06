@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { AutomationSettings } from '../wealth/AutomationSettings';
 import {
   Inbox,
   FileCheck,
@@ -56,7 +57,7 @@ import { QuotationBuilderModal } from './QuotationBuilderModal';
 import { IntakeRequestModal } from './IntakeRequestModal';
 import { LogicRulesModal } from './LogicRulesModal';
 
-export const WorkflowAutomationHub: React.FC = () => {
+export const WorkflowAutomationHub: React.FC<{ workspaceId?: string | null }> = ({ workspaceId = null }) => {
   // State for all workflow entities
   const [intakeRequests, setIntakeRequests] = useState<IntakeRequestItem[]>(INITIAL_INTAKE_REQUESTS);
   const [quotes, setQuotes] = useState<QuoteEntity[]>(INITIAL_QUOTES);
@@ -556,6 +557,21 @@ export const WorkflowAutomationHub: React.FC = () => {
             </div>
           </div>
         </div>
+      </div>
+
+      {/* The real automation settings: what runs on its own in this company, and with which numbers */}
+      <div id="real-automations" className="bg-[#131b2e] border border-[#222a3d] rounded-2xl p-5 space-y-3">
+        <div>
+          <h2 className="text-sm font-bold text-white">Automation Settings</h2>
+          <p className="text-[11px] text-[#86948a]">The real settings for what runs on its own in your company, and with which numbers. Changes are recorded in the audit trail.</p>
+        </div>
+        {workspaceId
+          ? <AutomationSettings workspaceId={workspaceId} />
+          : <div className="rounded border border-[#222a3d] bg-[#0b1326] p-3 text-xs text-[#86948a]">Open a company workspace to see its automation settings.</div>}
+      </div>
+
+      <div role="note" aria-label="Simulator notice" className="rounded-lg border border-[#f0b44d]/30 bg-[#f0b44d]/10 px-4 py-2.5 text-xs text-[#f0d79b]">
+        <strong>Workflow simulator (sample).</strong> The intake, quotation, deposit, allocation and delivery steps below run on example data kept in this browser, to show how the flow works. They create no real leads, quotes, projects or payments, and no webhook is sent. The real versions are under Clients &amp; Sales, Proposals, Projects and Invoices.
       </div>
 
       {/* Sales intake, privacy, assignment, and commission control center */}

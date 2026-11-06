@@ -1,73 +1,20 @@
 import React from 'react';
-import {
-  PieChart,
-  ShieldCheck,
-  TrendingUp,
-  DollarSign,
-  Users,
-  Award,
-  Download,
-  Building2,
-  FileCheck
-} from 'lucide-react';
+import { Download } from 'lucide-react';
+import { usePartners } from '../partners/partnerApi';
 
-interface Shareholder {
-  id: string;
-  name: string;
-  role: string;
-  shareClass: 'Class A Voting Common' | 'Class B Non-Voting' | 'Option Pool (ESOP)';
-  shares: number;
-  percentage: number;
-  costBasis: number;
-  currentValue: number;
-}
+const COLORS = ['#4edea3', '#3b82f6', '#9747ff', '#e0b44a', '#ff7886', '#38bdf8', '#a78bfa', '#f59e0b'];
 
-const SHAREHOLDERS: Shareholder[] = [
-  {
-    id: 'SH-01',
-    name: 'Umer Khayam',
-    role: 'Founder & Managing Principal',
-    shareClass: 'Class A Voting Common',
-    shares: 6000000,
-    percentage: 60.0,
-    costBasis: 50000,
-    currentValue: 2880000,
-  },
-  {
-    id: 'SH-02',
-    name: 'Elena Rostova',
-    role: 'VP Virtual Design & BIM Ops',
-    shareClass: 'Class B Non-Voting',
-    shares: 1500000,
-    percentage: 15.0,
-    costBasis: 25000,
-    currentValue: 720000,
-  },
-  {
-    id: 'SH-03',
-    name: 'Marcus Vance',
-    role: 'Principal Chief Estimator',
-    shareClass: 'Class B Non-Voting',
-    shares: 1500000,
-    percentage: 15.0,
-    costBasis: 25000,
-    currentValue: 720000,
-  },
-  {
-    id: 'SH-04',
-    name: 'Employee Incentive Pool (ESOP)',
-    role: 'Unallocated Talent Reserve',
-    shareClass: 'Option Pool (ESOP)',
-    shares: 1000000,
-    percentage: 10.0,
-    costBasis: 0,
-    currentValue: 480000,
-  },
-];
+/** Money in a currency: $ for USD, otherwise the code. */
+const money = (value: number, currency: string) => `${currency === 'USD' ? '$' : `${currency} `}${Math.round(value).toLocaleString()}`;
 
-export const CapTableView: React.FC = () => {
-  const totalShares = 10000000;
-  const companyValuation = 4800000;
+export const CapTableView: React.FC<{ workspaceId?: string | null }> = ({ workspaceId = null }) => {
+  const partners = usePartners(workspaceId);
+  const d = partners.dashboard;
+  const owners = partners.owners;
+  const valuation = d?.valuation ?? null;
+  const valueOf = (percent: number) => (valuation ? money((Number(valuation.amount) * percent) / 100, valuation.currency) : '—');
+  const largest = [...owners].sort((a, b) => b.ownershipPercent - a.ownershipPercent)[0];
+  const allocated = owners.reduce((sum, o) => sum + o.ownershipPercent, 0);
 
   return (
     <div className="space-y-6">
@@ -84,151 +31,126 @@ export const CapTableView: React.FC = () => {
             Capitalization Table & Equity Ledger
           </h1>
           <p className="text-xs sm:text-sm text-[#86948a] mt-0.5">
-            Bid Exact LLC ownership distribution, share class rights, and 409A enterprise valuation
+            {d ? `${d.company.name} ownership, profit shares and the latest recorded valuation` : 'Company ownership, profit shares and the latest recorded valuation'}
           </p>
         </div>
 
-        <button
-          onClick={() => {
-            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(SHAREHOLDERS, null, 2));
-            const downloadAnchor = document.createElement('a');
-            downloadAnchor.setAttribute("href", dataStr);
-            downloadAnchor.setAttribute("download", "bid_exact_cap_table.json");
-            document.body.appendChild(downloadAnchor);
-            downloadAnchor.click();
-            downloadAnchor.remove();
-          }}
-          className="h-9 px-3.5 bg-[#171f33] hover:bg-[#222a3d] border border-[#2d3449] rounded-md text-xs font-mono text-[#dae2fd] font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
-        >
-          <Download className="w-3.5 h-3.5 text-[#86948a]" />
-          <span>Export Cap Table</span>
-        </button>
+        {partners.seesOwners && (
+          <button
+            onClick={() => {
+              const rows = owners.map((o) => ({ owner: o.name, email: o.email, role: o.role, ownershipPercent: o.ownershipPercent, profitSharePercent: o.profitSharePercent, equityValue: valuation ? (Number(valuation.amount) * o.ownershipPercent) / 100 : null, currency: valuation?.currency ?? null }));
+              const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(rows, null, 2));
+              const downloadAnchor = document.createElement('a');
+              downloadAnchor.setAttribute('href', dataStr);
+              downloadAnchor.setAttribute('download', 'cap_table.json');
+              document.body.appendChild(downloadAnchor);
+              downloadAnchor.click();
+              downloadAnchor.remove();
+            }}
+            className="h-9 px-3.5 bg-[#171f33] hover:bg-[#222a3d] border border-[#2d3449] rounded-md text-xs font-mono text-[#dae2fd] font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5 text-[#86948a]" />
+            <span>Export Cap Table</span>
+          </button>
+        )}
       </div>
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="bg-[#131b2e] border border-[#222a3d] rounded-lg p-4">
-          <div className="text-xs font-mono text-[#86948a] uppercase font-semibold mb-1">
-            Enterprise Valuation (409A)
-          </div>
-          <div className="text-2xl font-bold font-mono text-white">
-            ${(companyValuation / 1000000).toFixed(2)}M
-          </div>
-          <div className="text-[11px] text-[#4edea3] mt-2">
-            Share Price: $0.48 / share
-          </div>
-        </div>
+      {!workspaceId && <div className="rounded border border-[#222a3d] bg-[#131b2e] p-3 text-xs text-[#86948a]">Open a company workspace to see its ownership.</div>}
+      {partners.error && <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-2 text-xs text-red-300">{partners.error}</div>}
+      {workspaceId && partners.loading && <div className="text-xs text-[#86948a]">Loading ownership…</div>}
 
-        <div className="bg-[#131b2e] border border-[#222a3d] rounded-lg p-4">
-          <div className="text-xs font-mono text-[#86948a] uppercase font-semibold mb-1">
-            Total Authorized Shares
-          </div>
-          <div className="text-2xl font-bold font-mono text-[#4edea3]">
-            10,000,000
-          </div>
-          <div className="text-[11px] text-[#86948a] mt-2">
-            Delaware Registered LLC / C-Corp conversion ready
-          </div>
-        </div>
+      {d && (
+        <>
+          {/* KPI Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            <div className="bg-[#131b2e] border border-[#222a3d] rounded-lg p-4">
+              <div className="text-xs font-mono text-[#86948a] uppercase font-semibold mb-1">Company Valuation</div>
+              <div className="text-2xl font-bold font-mono text-white">{valuation ? money(Number(valuation.amount), valuation.currency) : '—'}</div>
+              <div className="text-[11px] text-[#4edea3] mt-2">{valuation ? `As of ${valuation.asOf} • ${valuation.method.replace(/_/g, ' ')}` : 'No valuation recorded yet'}</div>
+            </div>
 
-        <div className="bg-[#131b2e] border border-[#222a3d] rounded-lg p-4">
-          <div className="text-xs font-mono text-[#86948a] uppercase font-semibold mb-1">
-            Founder Ownership
-          </div>
-          <div className="text-2xl font-bold font-mono text-white">
-            60.0%
-          </div>
-          <div className="text-[11px] text-[#4edea3] mt-2">
-            Majority Voting Control Retained
-          </div>
-        </div>
+            <div className="bg-[#131b2e] border border-[#222a3d] rounded-lg p-4">
+              <div className="text-xs font-mono text-[#86948a] uppercase font-semibold mb-1">Owners</div>
+              <div className="text-2xl font-bold font-mono text-[#4edea3]">{partners.seesOwners ? owners.length : '—'}</div>
+              <div className="text-[11px] text-[#86948a] mt-2">{partners.seesOwners ? `${allocated.toFixed(1)}% of the company is allocated` : 'Only owners and administrators see everyone'}</div>
+            </div>
 
-        <div className="bg-[#131b2e] border border-[#222a3d] rounded-lg p-4">
-          <div className="text-xs font-mono text-[#86948a] uppercase font-semibold mb-1">
-            ESOP Reserve Pool
-          </div>
-          <div className="text-2xl font-bold font-mono text-[#adc6ff]">
-            10.0% (1.0M Shares)
-          </div>
-          <div className="text-[11px] text-[#86948a] mt-2">
-            Reserved for key estimators & developers
-          </div>
-        </div>
-      </div>
+            <div className="bg-[#131b2e] border border-[#222a3d] rounded-lg p-4">
+              <div className="text-xs font-mono text-[#86948a] uppercase font-semibold mb-1">{partners.seesOwners ? 'Largest Owner' : 'Your Ownership'}</div>
+              <div className="text-2xl font-bold font-mono text-white">{partners.seesOwners ? (largest ? `${largest.ownershipPercent}%` : '—') : `${Number(d.you.ownershipPercent)}%`}</div>
+              <div className="text-[11px] text-[#4edea3] mt-2">{partners.seesOwners ? (largest?.name ?? 'No owners recorded yet') : `${Number(d.you.profitSharePercent)}% of profit`}</div>
+            </div>
 
-      {/* Visual Ownership Bar */}
-      <div className="bg-[#131b2e] border border-[#222a3d] rounded-lg p-5 space-y-3">
-        <div className="flex items-center justify-between text-xs font-mono">
-          <span className="text-white font-semibold uppercase">Equity Allocation Visualizer</span>
-          <span className="text-[#86948a]">100% Fully Diluted</span>
-        </div>
+            <div className="bg-[#131b2e] border border-[#222a3d] rounded-lg p-4">
+              <div className="text-xs font-mono text-[#86948a] uppercase font-semibold mb-1">Not Allocated</div>
+              <div className="text-2xl font-bold font-mono text-[#adc6ff]">{partners.seesOwners ? `${partners.unallocatedPercent}%` : '—'}</div>
+              <div className="text-[11px] text-[#86948a] mt-2">Ownership not yet given to anyone</div>
+            </div>
+          </div>
 
-        <div className="w-full h-4 bg-[#0b1326] rounded-full overflow-hidden flex border border-[#222a3d]">
-          <div style={{ width: '60%' }} className="bg-[#4edea3] h-full" title="Umer Khayam (60%)" />
-          <div style={{ width: '15%' }} className="bg-[#3b82f6] h-full" title="Elena Rostova (15%)" />
-          <div style={{ width: '15%' }} className="bg-[#9747ff] h-full" title="Marcus Vance (15%)" />
-          <div style={{ width: '10%' }} className="bg-[#e0b44a] h-full" title="ESOP Pool (10%)" />
-        </div>
+          {partners.seesOwners ? (
+            <>
+              {/* Visual Ownership Bar */}
+              <div className="bg-[#131b2e] border border-[#222a3d] rounded-lg p-5 space-y-3">
+                <div className="flex items-center justify-between text-xs font-mono">
+                  <span className="text-white font-semibold uppercase">Equity Allocation Visualizer</span>
+                  <span className="text-[#86948a]">{allocated.toFixed(1)}% allocated</span>
+                </div>
 
-        <div className="flex flex-wrap items-center gap-4 text-xs font-mono pt-1">
-          <div className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded bg-[#4edea3]" />
-            <span className="text-[#dae2fd]">Umer Khayam (60%)</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded bg-[#3b82f6]" />
-            <span className="text-[#dae2fd]">Elena Rostova (15%)</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded bg-[#9747ff]" />
-            <span className="text-[#dae2fd]">Marcus Vance (15%)</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded bg-[#e0b44a]" />
-            <span className="text-[#dae2fd]">ESOP Pool (10%)</span>
-          </div>
-        </div>
-      </div>
+                <div className="w-full h-4 bg-[#0b1326] rounded-full overflow-hidden flex border border-[#222a3d]">
+                  {owners.map((o, i) => (
+                    <div key={o.userId} style={{ width: `${Math.max(0, o.ownershipPercent)}%`, backgroundColor: COLORS[i % COLORS.length] }} className="h-full" title={`${o.name} (${o.ownershipPercent}%)`} />
+                  ))}
+                </div>
 
-      {/* Shareholder Table */}
-      <div className="bg-[#131b2e] border border-[#222a3d] rounded-lg overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left font-mono text-xs">
-            <thead className="bg-[#0b1326] text-[#86948a] uppercase text-[10px] tracking-wider border-b border-[#222a3d]">
-              <tr>
-                <th className="p-3">Shareholder</th>
-                <th className="p-3">Corporate Title</th>
-                <th className="p-3">Share Class</th>
-                <th className="p-3 text-right">Shares Held</th>
-                <th className="p-3 text-right">Ownership %</th>
-                <th className="p-3 text-right">Current Value</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#222a3d] text-[#dae2fd]">
-              {SHAREHOLDERS.map((sh) => (
-                <tr key={sh.id} className="hover:bg-[#171f33]/70 transition-colors">
-                  <td className="p-3 font-sans font-semibold text-white">{sh.name}</td>
-                  <td className="p-3 text-[#bbcabf] font-sans">{sh.role}</td>
-                  <td className="p-3">
-                    <span className="px-1.5 py-0.5 rounded bg-[#0b1326] text-[10px] text-[#adc6ff] border border-[#222a3d]">
-                      {sh.shareClass}
-                    </span>
-                  </td>
-                  <td className="p-3 text-right font-bold text-white">
-                    {sh.shares.toLocaleString()}
-                  </td>
-                  <td className="p-3 text-right font-bold text-[#4edea3]">
-                    {sh.percentage.toFixed(1)}%
-                  </td>
-                  <td className="p-3 text-right font-bold text-white">
-                    ${sh.currentValue.toLocaleString()}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+                <div className="flex flex-wrap items-center gap-4 text-xs font-mono pt-1">
+                  {owners.map((o, i) => (
+                    <div key={o.userId} className="flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded" style={{ backgroundColor: COLORS[i % COLORS.length] }} />
+                      <span className="text-[#dae2fd]">{o.name} ({o.ownershipPercent}%)</span>
+                    </div>
+                  ))}
+                  {owners.length === 0 && <span className="text-[#86948a]">No owners have been recorded yet.</span>}
+                </div>
+              </div>
+
+              {/* Owner Table */}
+              <div className="bg-[#131b2e] border border-[#222a3d] rounded-lg overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left font-mono text-xs">
+                    <thead className="bg-[#0b1326] text-[#86948a] uppercase text-[10px] tracking-wider border-b border-[#222a3d]">
+                      <tr>
+                        <th className="p-3">Owner</th>
+                        <th className="p-3">Role</th>
+                        <th className="p-3 text-right">Profit Share</th>
+                        <th className="p-3 text-right">Ownership %</th>
+                        <th className="p-3 text-right">Current Value</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#222a3d] text-[#dae2fd]">
+                      {owners.map((o) => (
+                        <tr key={o.userId} className="hover:bg-[#171f33]/70 transition-colors">
+                          <td className="p-3 font-sans font-semibold text-white">{o.name}<div className="text-[10px] font-normal text-[#86948a]">{o.email}</div></td>
+                          <td className="p-3 text-[#bbcabf] font-sans">{o.role}</td>
+                          <td className="p-3 text-right font-bold text-[#adc6ff]">{o.profitSharePercent}%</td>
+                          <td className="p-3 text-right font-bold text-[#4edea3]">{o.ownershipPercent}%</td>
+                          <td className="p-3 text-right font-bold text-white">{valueOf(o.ownershipPercent)}</td>
+                        </tr>
+                      ))}
+                      {owners.length === 0 && <tr><td colSpan={5} className="p-6 text-center text-[#86948a] font-sans">No owners have been recorded yet.</td></tr>}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              {!valuation && <p className="text-xs text-[#f0b44d]">Equity values need a valuation. Record one in the company workspace overview.</p>}
+            </>
+          ) : (
+            <div className="bg-[#131b2e] border border-[#222a3d] rounded-lg p-5 text-sm text-[#dae2fd]">
+              Your stake: {Number(d.you.ownershipPercent)}% ownership and {Number(d.you.profitSharePercent)}% of profit{valuation ? `, worth ${valueOf(Number(d.you.ownershipPercent))}` : ''}.
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 };

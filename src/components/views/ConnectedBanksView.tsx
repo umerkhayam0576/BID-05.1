@@ -26,6 +26,7 @@ import {
   EyeOff,
   Check,
 } from 'lucide-react';
+import { LiveBankLinks } from '../banks/LiveBankLinks';
 import {
   ConnectedBankAccount,
   BankTransferRequest,
@@ -47,9 +48,12 @@ interface ConnectedBanksViewProps {
   onPartnerApprovalAction: (requestId: string, partnerId: string, partnerName: string, action: 'approved' | 'rejected', notes?: string) => void;
   onExecuteApprovedTransfer: (requestId: string) => void;
   onRefreshBalances: () => void;
+  /** The company workspace whose real bank connections are managed at the top of the screen. */
+  workspaceId?: string | null;
 }
 
 export const ConnectedBanksView: React.FC<ConnectedBanksViewProps> = ({
+  workspaceId = null,
   accounts,
   transferRequests,
   partners,
@@ -187,7 +191,7 @@ export const ConnectedBanksView: React.FC<ConnectedBanksViewProps> = ({
             <span>Wise, Payoneer &amp; Mercury Treasury Hub</span>
           </h1>
           <p className="text-xs sm:text-sm text-[#86948a] mt-0.5">
-            Multi-entity live balances, zero-leakage threshold limits, and mandatory partner sign-off for large transactions
+            Practice hub: sample balances, threshold limits and partner sign-off rules. No bank is contacted from this part of the screen
           </p>
         </div>
 
@@ -240,6 +244,13 @@ export const ConnectedBanksView: React.FC<ConnectedBanksViewProps> = ({
         </div>
       </div>
 
+      {/* The real bank connections: sign in at the bank, fetch payments, remove */}
+      <LiveBankLinks workspaceId={workspaceId} />
+
+      <div role="note" aria-label="Practice area notice" className="rounded-lg border border-[#f0b44d]/30 bg-[#f0b44d]/10 px-4 py-2.5 text-xs text-[#f0d79b]">
+        <strong>Practice area.</strong> Everything below uses sample accounts and sample transfers kept in this browser, to try out limits and partner sign-off. No bank or provider is contacted and no money moves. Real connections are above.
+      </div>
+
       {/* Aggregate Balance & Policy KPI Banner */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {/* Total Connected Balance */}
@@ -256,7 +267,7 @@ export const ConnectedBanksView: React.FC<ConnectedBanksViewProps> = ({
             ${totalBankBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </div>
           <div className="text-[11px] text-[#4edea3] mt-2 flex items-center gap-1">
-            <span className="font-semibold">3 of 3 Institutions Live</span> • Wise, Payoneer &amp; Mercury
+            <span className="font-semibold">{accounts.length} sample institutions</span> • Wise, Payoneer &amp; Mercury
           </div>
         </div>
 
@@ -358,7 +369,7 @@ export const ConnectedBanksView: React.FC<ConnectedBanksViewProps> = ({
                     </span>
                     <div className="flex items-center gap-1.5 text-[11px] text-[#4edea3] font-mono">
                       <span className="w-2 h-2 rounded-full bg-[#4edea3] animate-pulse" />
-                      <span>Live Synced</span>
+                      <span>Sample account</span>
                     </div>
                   </div>
 
@@ -1023,7 +1034,7 @@ export const ConnectedBanksView: React.FC<ConnectedBanksViewProps> = ({
                     <a
                       href="https://wise.com/settings/api-tokens"
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="text-[11px] font-mono text-[#4edea3] hover:underline flex items-center gap-1"
                     >
                       <span>Where to get token</span>
@@ -1072,7 +1083,7 @@ export const ConnectedBanksView: React.FC<ConnectedBanksViewProps> = ({
                     <a
                       href="https://login.payoneer.com"
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="text-[11px] font-mono text-[#4edea3] hover:underline flex items-center gap-1"
                     >
                       <span>Payoneer Portal</span>
@@ -1121,7 +1132,7 @@ export const ConnectedBanksView: React.FC<ConnectedBanksViewProps> = ({
                     <a
                       href="https://mercury.com"
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="text-[11px] font-mono text-[#4edea3] hover:underline flex items-center gap-1"
                     >
                       <span>Mercury Dashboard</span>

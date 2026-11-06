@@ -88,7 +88,7 @@ export type Api = ReturnType<typeof createApi>
 export { SessionEndedError }
 
 /** Signing in does not use a stored token, so it lives apart from the client above. */
-export async function signIn(baseUrl: string, input: { email: string; password: string; device: Record<string, unknown> }, fetchImpl: typeof fetch = fetch) {
+export async function signIn(baseUrl: string, input: { email: string; password: string; device: Record<string, unknown>; mfaCode?: string; recoveryCode?: string }, fetchImpl: typeof fetch = fetch) {
   let response: Response
   try {
     response = await fetchImpl(`${baseUrl}/api/mobile/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(input) })

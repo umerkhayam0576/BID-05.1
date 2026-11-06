@@ -23,6 +23,7 @@ interface CommandPaletteModalProps {
   onOpenNewRfi: () => void;
   onOpenNewBid: () => void;
   onOpenDeltaModal: () => void;
+  impactRfiId?: string;
 }
 
 export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
@@ -37,6 +38,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   onOpenNewRfi,
   onOpenNewBid,
   onOpenDeltaModal,
+  impactRfiId,
 }) => {
   const [query, setQuery] = useState('');
 
@@ -106,7 +108,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
               >
                 <div className="flex items-center gap-2">
                   <Cpu className="w-3.5 h-3.5 text-[#4edea3]" />
-                  <span>Launch CAD Rebar BIM Diff Inspector (RFI-089)</span>
+                  <span>Launch CAD Rebar BIM Diff Inspector ({impactRfiId ?? 'no RFI waiting'})</span>
                 </div>
                 <ArrowRight className="w-3.5 h-3.5 text-[#86948a] group-hover:text-[#4edea3]" />
               </button>

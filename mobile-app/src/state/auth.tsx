@@ -21,7 +21,7 @@ interface AuthState {
   api: Api
   /** Why the last sign-in ended, shown on the sign-in screen (for example "this device was removed"). */
   endedMessage: string | null
-  signIn(email: string, password: string): Promise<void>
+  signIn(email: string, password: string, secondStep?: { mfaCode?: string; recoveryCode?: string }): Promise<void>
   signOut(): Promise<void>
 }
 
@@ -70,11 +70,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => { cancelled = true }
   }, [api, session])
 
-  const signIn = useCallback(async (email: string, password: string) => {
+  const signIn = useCallback(async (email: string, password: string, secondStep?: { mfaCode?: string; recoveryCode?: string }) => {
     setEndedMessage(null)
     await pinningReady
     const device = await describeDevice()
-    const result = await signInRequest(API_URL, { email: email.trim(), password, device })
+    const result = await signInRequest(API_URL, { email: email.trim(), password, device, ...(secondStep?.mfaCode ? { mfaCode: secondStep.mfaCode.trim() } : {}), ...(secondStep?.recoveryCode ? { recoveryCode: secondStep.recoveryCode.trim() } : {}) })
     if (compareVersions(device.appVersion, result.policy.minAppVersion) < 0) throw new ApiError(426, `Please update the app (version ${result.policy.minAppVersion} or newer is required)`, 'upgrade_required')
     await session.start({ accessToken: result.accessToken, accessExpiresAt: result.accessExpiresAt, refreshToken: result.refreshToken, refreshExpiresAt: result.refreshExpiresAt })
     setUser(result.user)

@@ -123,9 +123,14 @@ ownershipLegalRoutes.get('/:workspaceId/legal-documents', async (req, res) => {
   try {
     await requireInternalMember(req, req.params.workspaceId)
 
-    const documents = await db.select().from(legalDocuments)
+    const rows = await db.select().from(legalDocuments)
       .where(eq(legalDocuments.workspaceId, req.params.workspaceId))
       .orderBy(asc(legalDocuments.createdAt))
+    // The file currently in force, so a list can show its name and size without opening every document.
+    const versions = await db.select({ id: legalDocumentVersions.id, fileName: legalDocumentVersions.fileName, fileSize: legalDocumentVersions.fileSize, mimeType: legalDocumentVersions.mimeType })
+      .from(legalDocumentVersions).where(eq(legalDocumentVersions.workspaceId, req.params.workspaceId))
+    const byId = new Map<string, { id: string; fileName: string; fileSize: number; mimeType: string }>(versions.map((v: { id: string; fileName: string; fileSize: number; mimeType: string }) => [v.id, v]))
+    const documents = rows.map((d: typeof legalDocuments.$inferSelect) => ({ ...d, currentVersion: d.currentVersionId ? byId.get(d.currentVersionId) ?? null : null }))
 
     return res.json({ documents })
   } catch (error: any) {
@@ -138,7 +143,7 @@ ownershipLegalRoutes.post('/:workspaceId/legal-documents', async (req, res) => {
     const userId = getAuthenticatedUserId(req)
     await requireWorkspaceRole(req, req.params.workspaceId, [...ownerRoles])
 
-    const { title, documentType, status = 'draft', effectiveDate, expirationDate } = req.body || {}
+    const { title, documentType, status = 'draft', effectiveDate, expirationDate, counterparty } = req.body || {}
     if (!title?.trim() || !documentType?.trim()) {
       return res.status(400).json({ error: 'title and documentType are required' })
     }
@@ -147,6 +152,7 @@ ownershipLegalRoutes.post('/:workspaceId/legal-documents', async (req, res) => {
       workspaceId: req.params.workspaceId,
       title: title.trim(),
       documentType: documentType.trim(),
+      counterparty: typeof counterparty === 'string' && counterparty.trim() ? counterparty.trim().slice(0, 200) : null,
       status,
       effectiveDate: effectiveDate || null,
       expirationDate: expirationDate || null,

@@ -1,7 +1,7 @@
 import { and, desc, eq, gte, inArray, isNull, lte, ne, sql } from 'drizzle-orm'
 import { db } from '../db'
 import {
-  deliveries, permissions, projectAccess, projectDeliverables, projectSettings, projects, rolePermissions, salesLeads, salesQuotes, schedulerRuns, timeEntries, userRoles,
+  deliveries, financeInvoices, permissions, projectAccess, projectDeliverables, projectSettings, projects, rolePermissions, salesLeads, salesQuotes, schedulerRuns, timeEntries, userRoles,
 } from '../db/app-schema'
 import { deadlineStatus, DEFAULT_WORK_SETTINGS, localNow } from '../projects/deadline'
 import type { WorkSettings } from '../projects/deadline'
@@ -12,6 +12,7 @@ import { runDueMandates } from '../charity/service'
 import { expireSupportGrants } from '../support/service'
 import { companyLoanInstallments, companyLoans, reminders, reminderTargets, reserveFunds } from '../db/app-schema'
 import { reserveStatus } from '../reserve/service'
+import { activeLinks, firstDeliveries, moneyText, noticeToClients, owingOf } from '../payments/links'
 import { linksDueForSync, syncLink } from '../bankLinks/service'
 import type { NotifyPayload } from './handlers'
 import { resolver } from '../security/automations'
@@ -285,7 +286,7 @@ export async function scanLoanInstallments(now: Date): Promise<number> {
 }
 
 const SCANS: Array<[string, (now: Date) => Promise<number>]> = [
-  ['follow-ups', scanFollowUps], ['reminders', scanReminders], ['reserve-fund', scanReserve], ['bank-links', scanBankLinks], ['quotes', scanQuotes], ['deadlines', scanDeadlines], ['forgotten-timers', scanForgottenTimers], ['acceptance', scanAcceptancePending],
+  ['follow-ups', scanFollowUps], ['reminders', scanReminders], ['reserve-fund', scanReserve], ['bank-links', scanBankLinks], ['quotes', scanQuotes], ['deadlines', scanDeadlines], ['forgotten-timers', scanForgottenTimers], ['acceptance', scanAcceptancePending], ['payment-reminders', scanPaymentReminders],
   ['support-access', async (now) => expireSupportGrants(now)],
   ['loan-installments', async (now) => scanLoanInstallments(now)],
   ['charity-mandates', async (now) => runDueMandates(now)],
@@ -293,6 +294,43 @@ const SCANS: Array<[string, (now: Date) => Promise<number>]> = [
   ['repeated-denials', scanRepeatedDenials], ['probing', scanProbing], ['ledger-drift', scanLedgerDrift],
   ['approvals', async (now) => { const r = await processDeadlines(now); return r.reminded + r.escalated + r.expired + r.continued }],
 ]
+
+/**
+ * After a project has been delivered, a client who still owes money is reminded to pay, as often as the company chose (days). It
+ * goes on until the invoice is paid; a client who has paid in full is never reminded. Each invoice is reminded once per period
+ * (job dedupe keys), however often this runs. The reminder carries the payment link when the invoice has one.
+ */
+export async function scanPaymentReminders(now: Date): Promise<number> {
+  const rules = await db.select().from(projectSettings).where(sql`${projectSettings.paymentReminderDays} is not null`)
+  let queued = 0
+  for (const rule of rules as Array<typeof projectSettings.$inferSelect>) {
+    const every = rule.paymentReminderDays!
+    const invoices = await db.select().from(financeInvoices).where(and(
+      eq(financeInvoices.workspaceId, rule.workspaceId), sql`${financeInvoices.projectId} is not null`, sql`${financeInvoices.status} not in ('draft', 'void', 'cancelled', 'paid')`,
+      sql`${financeInvoices.totalAmount} > ${financeInvoices.paidAmount}`,
+    )).limit(BATCH) as Array<typeof financeInvoices.$inferSelect>
+    if (!invoices.length) continue
+    const delivered = await firstDeliveries(rule.workspaceId, Array.from(new Set(invoices.map((i) => i.projectId!))))
+    for (const invoice of invoices) {
+      const first = delivered.get(invoice.projectId!)
+      if (!first) continue
+      const period = Math.floor((now.getTime() - first.getTime()) / (every * DAY))
+      if (period < 1) continue
+      const [project] = await db.select({ name: projects.name }).from(projects).where(eq(projects.id, invoice.projectId!)).limit(1)
+      const [link] = await activeLinks(rule.workspaceId, invoice.id)
+      const owing = moneyText((owingOf(invoice) / 100).toFixed(2), invoice.currency)
+      const body = `${project?.name ?? 'Your project'} was delivered. ${owing} is still to be paid on invoice ${invoice.invoiceNumber}.`
+      queued += await noticeToClients(rule.workspaceId, invoice.projectId!, {
+        title: 'Payment reminder', body, emailSubject: `Reminder: ${owing} to pay on invoice ${invoice.invoiceNumber}`,
+        emailText: `${body}${link ? `
+
+Pay here: ${link.url}` : ''}`, emailFooter: 'Your invoices and payments are in your project portal',
+        text: `${body}${link ? ` Pay here: ${link.url}` : ''}`.slice(0, 320), dedupeKey: `payment-reminder:${invoice.id}:${period}`, entityType: 'invoice', entityId: invoice.id,
+      }) > 0 ? 1 : 0
+    }
+  }
+  return queued
+}
 
 export async function recordRun(name: string, startedAt: number, result: Record<string, unknown>, error: string | null) {
   const values = { lastRunAt: new Date(), lastDurationMs: Date.now() - startedAt, lastResult: result, lastError: error }

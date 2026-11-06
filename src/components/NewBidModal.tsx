@@ -1,30 +1,35 @@
 import React, { useState } from 'react';
 import { X, FileSpreadsheet, Plus } from 'lucide-react';
 import { BidItem } from '../types';
+import { OptionOrOther } from './OptionOrOther';
 
 interface NewBidModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSubmit: (bid: BidItem) => void;
+  clientOptions?: string[];
+  estimatorOptions?: string[];
 }
 
 export const NewBidModal: React.FC<NewBidModalProps> = ({
   isOpen,
   onClose,
   onSubmit,
+  clientOptions = [],
+  estimatorOptions = [],
 }) => {
   const [title, setTitle] = useState('');
-  const [client, setClient] = useState('Turner Construction');
+  const [client, setClient] = useState('');
   const [amount, setAmount] = useState('');
-  const [dueDate, setDueDate] = useState('Due in 5 days');
-  const [estimator, setEstimator] = useState('Marcus Vance');
+  const [dueDate, setDueDate] = useState('');
+  const [estimator, setEstimator] = useState('');
   const [winProb, setWinProb] = useState(55);
 
   if (!isOpen) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !amount) return;
+    if (!title.trim() || !client.trim() || !amount) return;
 
     const bidNum = Math.floor(8865 + Math.random() * 50);
     const probLevel = winProb >= 60 ? 'Strong' : winProb >= 45 ? 'High' : 'Moderate';
@@ -32,7 +37,7 @@ export const NewBidModal: React.FC<NewBidModalProps> = ({
     const newBid: BidItem = {
       id: `BID-${bidNum}`,
       title: title.trim(),
-      client,
+      client: client.trim(),
       amount: parseFloat(amount),
       dueDate,
       winProbability: {
@@ -40,8 +45,8 @@ export const NewBidModal: React.FC<NewBidModalProps> = ({
         label: `${winProb}% ${probLevel}`,
         level: probLevel as any,
       },
-      takeoffProgress: 15,
-      estimator,
+      takeoffProgress: 0,
+      estimator: estimator.trim() || undefined,
       status: 'active',
     };
 
@@ -96,16 +101,7 @@ export const NewBidModal: React.FC<NewBidModalProps> = ({
               <label className="block text-xs font-mono uppercase text-[#86948a] font-semibold mb-1">
                 Client General Contractor
               </label>
-              <select
-                value={client}
-                onChange={(e) => setClient(e.target.value)}
-                className="w-full h-9 bg-[#0b1326] border border-[#222a3d] focus:border-[#4edea3] rounded-md px-3 text-xs text-[#dae2fd] outline-none"
-              >
-                <option value="Turner Construction">Turner Construction</option>
-                <option value="Skanska USA">Skanska USA</option>
-                <option value="Balfour Beatty">Balfour Beatty</option>
-                <option value="Clark Construction">Clark Construction</option>
-              </select>
+              <OptionOrOther value={client} onChange={setClient} options={clientOptions} noun="Client" />
             </div>
 
             <div>
@@ -129,7 +125,7 @@ export const NewBidModal: React.FC<NewBidModalProps> = ({
                 Submission Due Window
               </label>
               <input
-                type="text"
+                type="date"
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
                 className="w-full h-9 bg-[#0b1326] border border-[#222a3d] focus:border-[#4edea3] rounded-md px-3 text-xs text-[#dae2fd] outline-none"
@@ -140,15 +136,7 @@ export const NewBidModal: React.FC<NewBidModalProps> = ({
               <label className="block text-xs font-mono uppercase text-[#86948a] font-semibold mb-1">
                 Assigned Lead Estimator
               </label>
-              <select
-                value={estimator}
-                onChange={(e) => setEstimator(e.target.value)}
-                className="w-full h-9 bg-[#0b1326] border border-[#222a3d] focus:border-[#4edea3] rounded-md px-3 text-xs text-[#dae2fd] outline-none"
-              >
-                <option value="Marcus Vance">Marcus Vance</option>
-                <option value="David Chen">David Chen</option>
-                <option value="Umer">Umer</option>
-              </select>
+              <OptionOrOther value={estimator} onChange={setEstimator} options={estimatorOptions} noun="Estimator" />
             </div>
           </div>
 

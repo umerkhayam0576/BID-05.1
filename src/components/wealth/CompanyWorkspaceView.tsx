@@ -20,6 +20,7 @@ import { ServicesCatalogPanel } from './ServicesCatalogPanel';
 import { PaymentFeedsPanel } from './PaymentFeedsPanel';
 import { PayrollHistoryPanel } from './PayrollHistoryPanel';
 import { OffboardingPanel } from './OffboardingPanel';
+import { PeopleDevelopmentPanel } from './PeopleDevelopmentPanel';
 import { LoansPanel } from './LoansPanel';
 import { NotificationBell } from '../notifications/NotificationBell';
 import { FinanceGovernancePanel } from './FinanceGovernancePanel';
@@ -457,6 +458,7 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
         {activeTab === 'people' && (
           <>
             <WorkspaceEmployeeDirectory workspaceId={company.workspaceId || ''} />
+            <PeopleDevelopmentPanel workspaceId={company.workspaceId || ''} />
             <WorkspaceHrTimeManagement workspaceId={company.workspaceId || ''} />
             <WorkspacePayrollDrafts workspaceId={company.workspaceId || ''} />
             <PayrollHistoryPanel workspaceId={company.workspaceId || ''} />

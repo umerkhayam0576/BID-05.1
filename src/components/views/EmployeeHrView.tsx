@@ -18,44 +18,67 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { EmployeeItem } from '../../types';
+import type { NewPersonInput } from '../people/peopleApi';
 
 interface EmployeeHrViewProps {
   employees: EmployeeItem[];
-  onAddEmployee: (employee: EmployeeItem) => void;
+  /** Saves the person on the company's staff records; rejects with the server's message. */
+  onAddEmployee: (person: NewPersonInput) => Promise<void>;
   onNavigateToPayroll: () => void;
+  /** The company's own departments, for the picker. */
+  departments?: { id: string; name: string }[];
+  canManage?: boolean;
+  canManagePay?: boolean;
+  canViewPay?: boolean;
+  /** False when no company workspace is open: nothing is loaded and the user is told so. */
+  hasWorkspace?: boolean;
+  loading?: boolean;
+  error?: string;
 }
+
+/** Money in the person's own currency: $ for USD, otherwise the code. A dash when there is no figure. */
+const pay = (amount: number, currency: string | null | undefined, known: boolean) =>
+  !known ? '—' : `${!currency || currency === 'USD' ? '$' : `${currency} `}${Math.round(amount).toLocaleString()}`;
 
 export const EmployeeHrView: React.FC<EmployeeHrViewProps> = ({
   employees,
   onAddEmployee,
   onNavigateToPayroll,
+  departments = [],
+  canManage = true,
+  canManagePay = true,
+  canViewPay = true,
+  hasWorkspace = true,
+  loading = false,
+  error = '',
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState<string>('all');
   const [selectedEmployee, setSelectedEmployee] = useState<EmployeeItem | null>(null);
   const [isOnboardModalOpen, setIsOnboardModalOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState('');
 
   // Form State for Onboarding
   const [name, setName] = useState('');
   const [role, setRole] = useState('');
-  const [department, setDepartment] = useState<EmployeeItem['department']>('Pre-Construction');
-  const [type, setType] = useState<EmployeeItem['type']>('Full-Time W-2');
+  const [departmentId, setDepartmentId] = useState('');
   const [annualSalary, setAnnualSalary] = useState('');
+  const [currency, setCurrency] = useState('USD');
   const [email, setEmail] = useState('');
-  const [phone, setPhone] = useState('');
-  const [manager, setManager] = useState('Umer Khayam');
-  const [directDeposit, setDirectDeposit] = useState('Chase Bank ••1029 (Verified)');
 
-  // Calculations
+  // Calculations. Pay is shown per currency, never added across currencies: the figures use the most common one.
   const totalEmployees = employees.length;
-  const totalPayrollBurden = employees.reduce((sum, e) => sum + e.annualSalary, 0);
-  const avgSalary = totalEmployees > 0 ? totalPayrollBurden / totalEmployees : 0;
+  const payCurrencies = employees.filter((e) => e.live?.payKnown).map((e) => e.live?.currency ?? 'USD');
+  const mainCurrency = [...new Set(payCurrencies)].sort((a, b) => payCurrencies.filter((c) => c === b).length - payCurrencies.filter((c) => c === a).length)[0] ?? 'USD';
+  const paid = employees.filter((e) => e.live?.payKnown && (e.live?.currency ?? 'USD') === mainCurrency);
+  const totalPayrollBurden = paid.reduce((sum, e) => sum + e.annualSalary, 0);
+  const avgSalary = paid.length > 0 ? totalPayrollBurden / paid.length : 0;
   const activeCount = employees.filter((e) => e.status === 'Active').length;
+  const withLogin = employees.filter((e) => e.live?.hasLogin).length;
+  const symbol = mainCurrency === 'USD' ? '$' : `${mainCurrency} `;
 
-  const departmentGroups: Record<string, string[]> = {
-    Sales: ['Client Relations'],
-    Services: ['Estimating Operations', 'VDC & BIM', 'Pre-Construction'],
-  };
+  const departmentNames = [...new Set([...departments.map((d) => d.name), ...employees.map((e) => e.department).filter((d) => d && d !== '—')])].sort();
 
   const filteredEmployees = employees.filter((e) => {
     const matchesSearch =
@@ -63,64 +86,34 @@ export const EmployeeHrView: React.FC<EmployeeHrViewProps> = ({
       e.role.toLowerCase().includes(searchTerm.toLowerCase()) ||
       e.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
       e.email.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesDept = departmentFilter === 'all' ||
-      departmentGroups[departmentFilter]?.includes(e.department) ||
-      e.department === departmentFilter;
+    const matchesDept = departmentFilter === 'all' || e.department === departmentFilter;
     return matchesSearch && matchesDept;
   });
 
-  const handleOnboardSubmit = (e: React.FormEvent) => {
+  const handleOnboardSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving || !name.trim()) return;
     const salaryNum = parseFloat(annualSalary);
-    if (isNaN(salaryNum) || salaryNum <= 0) return;
-
-    const monthlyGross = salaryNum / 12;
-    const fedTax = monthlyGross * 0.22;
-    const stateTax = monthlyGross * 0.07;
-    const fica = monthlyGross * 0.0765;
-    const retirement = monthlyGross * 0.05;
-    const health = 350;
-    const net = monthlyGross - (fedTax + stateTax + fica + retirement + health);
-
-    const names = name.trim().split(' ');
-    const initials = names.length > 1 ? `${names[0][0]}${names[names.length - 1][0]}`.toUpperCase() : name.slice(0, 2).toUpperCase();
-
-    const newEmp: EmployeeItem = {
-      id: `EMP-${100 + employees.length + 1}`,
-      name,
-      initials,
-      role,
-      department,
-      type,
-      annualSalary: salaryNum,
-      monthlyGross,
-      deductions: {
-        federalTax: fedTax,
-        stateTax: stateTax,
-        ficaMedicare: fica,
-        retirement401k: retirement,
-        healthInsurance: health,
-      },
-      netPay: net,
-      hireDate: new Date().toISOString().slice(0, 10),
-      email: email || `${name.toLowerCase().replace(/\s+/g, '.')}@bidexact.com`,
-      phone: phone || '+1 (555) 000-1122',
-      status: 'Active',
-      directDeposit: directDeposit || 'Verified Direct Deposit',
-      ptoDaysRemaining: 15,
-      performanceRating: 5.0,
-      manager,
-    };
-
-    onAddEmployee(newEmp);
-    setIsOnboardModalOpen(false);
-
-    // Reset
-    setName('');
-    setRole('');
-    setAnnualSalary('');
-    setEmail('');
-    setPhone('');
+    if (annualSalary && (isNaN(salaryNum) || salaryNum <= 0)) { setProblem('The salary must be more than zero, or left empty.'); return; }
+    setSaving(true);
+    setProblem('');
+    try {
+      await onAddEmployee({
+        name: name.trim(), title: role.trim() || undefined, department: departmentId || undefined, email: email.trim() || undefined,
+        // Payroll runs take monthly pay, so the yearly figure is kept as its monthly amount.
+        ...(annualSalary ? { grossAmount: Math.round((salaryNum / 12) * 100) / 100, currency: currency.trim().toUpperCase(), payFrequency: 'monthly' } : {}),
+      });
+      setIsOnboardModalOpen(false);
+      // Reset
+      setName('');
+      setRole('');
+      setAnnualSalary('');
+      setEmail('');
+    } catch (saveError) {
+      setProblem(saveError instanceof Error ? saveError.message : 'The employee could not be saved');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -150,15 +143,21 @@ export const EmployeeHrView: React.FC<EmployeeHrViewProps> = ({
             <DollarSign className="w-3.5 h-3.5" />
             <span>Open Salary & Payroll Runs</span>
           </button>
-          <button
-            onClick={() => setIsOnboardModalOpen(true)}
-            className="h-9 px-4 bg-[#4edea3] hover:bg-[#40cf95] active:scale-[0.98] text-[#003824] rounded-md text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
-          >
-            <Plus className="w-4 h-4 stroke-[2.5]" />
-            <span>Onboard New Employee</span>
-          </button>
+          {canManage && hasWorkspace && (
+            <button
+              onClick={() => { setProblem(''); setIsOnboardModalOpen(true); }}
+              className="h-9 px-4 bg-[#4edea3] hover:bg-[#40cf95] active:scale-[0.98] text-[#003824] rounded-md text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+            >
+              <Plus className="w-4 h-4 stroke-[2.5]" />
+              <span>Onboard New Employee</span>
+            </button>
+          )}
         </div>
       </div>
+
+      {!hasWorkspace && <div className="rounded border border-[#222a3d] bg-[#131b2e] p-3 text-xs text-[#86948a]">Open a company workspace to see its staff.</div>}
+      {error && <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-2 text-xs text-red-300">{error}</div>}
+      {hasWorkspace && loading && <div className="text-xs text-[#86948a]">Loading staff…</div>}
 
       {/* 4 Workforce KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -171,7 +170,7 @@ export const EmployeeHrView: React.FC<EmployeeHrViewProps> = ({
           </div>
           <div className="text-[11px] text-[#4edea3] mt-2 flex items-center gap-1">
             <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>{activeCount} Active on payroll • 0 pending</span>
+            <span>{activeCount} Active • {totalEmployees - activeCount} not active</span>
           </div>
         </div>
 
@@ -180,10 +179,10 @@ export const EmployeeHrView: React.FC<EmployeeHrViewProps> = ({
             Annualized Payroll Burden
           </div>
           <div className="text-2xl font-bold font-mono text-[#4edea3]">
-            ${(totalPayrollBurden / 1000000).toFixed(2)}M / yr
+            {!canViewPay || paid.length === 0 ? '—' : `${symbol}${(totalPayrollBurden / 1000000).toFixed(2)}M / yr`}
           </div>
           <div className="text-[11px] text-[#86948a] mt-2">
-            ${(totalPayrollBurden / 12).toLocaleString(undefined, { maximumFractionDigits: 0 })} / month gross
+            {!canViewPay ? 'Pay is hidden from your role' : paid.length === 0 ? 'No pay recorded yet' : `${symbol}${(totalPayrollBurden / 12).toLocaleString(undefined, { maximumFractionDigits: 0 })} / month gross`}
           </div>
         </div>
 
@@ -192,22 +191,22 @@ export const EmployeeHrView: React.FC<EmployeeHrViewProps> = ({
             Average Base Compensation
           </div>
           <div className="text-2xl font-bold font-mono text-white">
-            ${Math.round(avgSalary).toLocaleString()}
+            {!canViewPay || paid.length === 0 ? '—' : `${symbol}${Math.round(avgSalary).toLocaleString()}`}
           </div>
           <div className="text-[11px] text-[#adc6ff] mt-2">
-            Top 15% industry benchmark for pre-con tech
+            {paid.length} of {totalEmployees} with pay recorded{payCurrencies.some((c) => c !== mainCurrency) ? ` (${mainCurrency} only)` : ''}
           </div>
         </div>
 
         <div className="bg-[#131b2e] border border-[#222a3d] rounded-lg p-4">
           <div className="text-xs font-mono text-[#86948a] uppercase font-semibold mb-1">
-            HR Compliance & Retention
+            Team Access
           </div>
           <div className="text-2xl font-bold font-mono text-[#4edea3]">
-            97.8%
+            {totalEmployees === 0 ? '—' : `${withLogin} / ${totalEmployees}`}
           </div>
           <div className="text-[11px] text-[#86948a] mt-2">
-            100% I-9 & W-4 e-verified on Gusto
+            People who have signed in to the company workspace
           </div>
         </div>
       </div>
@@ -235,14 +234,7 @@ export const EmployeeHrView: React.FC<EmployeeHrViewProps> = ({
               className="px-2.5 py-1.5 bg-[#0b1326] border border-[#222a3d] rounded text-xs text-[#dae2fd] focus:outline-none focus:border-[#4edea3]"
             >
               <option value="all">All Departments</option>
-              <option value="Sales">Sales</option>
-              <option value="Services">Services</option>
-              <option value="Pre-Construction">Pre-Construction</option>
-              <option value="Estimating Operations">Estimating Operations</option>
-              <option value="VDC & BIM">VDC & BIM</option>
-              <option value="Executive Leadership">Executive Leadership</option>
-              <option value="Client Relations">Client Relations</option>
-              <option value="Finance & Legal">Finance & Legal</option>
+              {departmentNames.map((d) => <option key={d} value={d}>{d}</option>)}
             </select>
           </div>
         </div>
@@ -256,7 +248,7 @@ export const EmployeeHrView: React.FC<EmployeeHrViewProps> = ({
                 <th className="py-2.5 px-4">Role & Department</th>
                 <th className="py-2.5 px-4">Contact Details</th>
                 <th className="py-2.5 px-4">Annual Base / Mo. Gross</th>
-                <th className="py-2.5 px-4">Direct Deposit Account</th>
+                <th className="py-2.5 px-4">Leave / Sign-in</th>
                 <th className="py-2.5 px-4 text-center">Status</th>
                 <th className="py-2.5 px-4 text-right">Actions</th>
               </tr>
@@ -284,7 +276,7 @@ export const EmployeeHrView: React.FC<EmployeeHrViewProps> = ({
                           <div className="font-semibold text-white hover:text-[#4edea3] transition-colors">
                             {emp.name}
                           </div>
-                          <div className="font-mono text-[10px] text-[#86948a]">{emp.id} • {emp.type}</div>
+                          <div className="font-mono text-[10px] text-[#86948a]">{emp.id}</div>
                         </div>
                       </div>
                     </td>
@@ -307,16 +299,16 @@ export const EmployeeHrView: React.FC<EmployeeHrViewProps> = ({
 
                     <td className="py-3 px-4 font-mono">
                       <div className="font-bold text-white">
-                        ${emp.annualSalary.toLocaleString()} / yr
+                        {canViewPay ? `${pay(emp.annualSalary, emp.live?.currency, !!emp.live?.payKnown)} / yr` : '—'}
                       </div>
                       <div className="text-[11px] text-[#4edea3]">
-                        ${Math.round(emp.monthlyGross).toLocaleString()} / mo
+                        {canViewPay ? `${pay(emp.monthlyGross, emp.live?.currency, !!emp.live?.payKnown)} / mo` : 'Hidden'}
                       </div>
                     </td>
 
                     <td className="py-3 px-4 font-mono text-[11px] text-[#dae2fd]">
-                      <div>{emp.directDeposit}</div>
-                      <div className="text-[10px] text-[#86948a]">Manager: {emp.manager}</div>
+                      <div>{emp.live?.leaveDaysAvailable == null ? 'Leave not tracked' : `${emp.live.leaveDaysAvailable} days leave left`}</div>
+                      <div className="text-[10px] text-[#86948a]">{emp.live?.hasLogin ? 'Has signed in' : 'No sign-in yet'}</div>
                     </td>
 
                     <td className="py-3 px-4 text-center">
@@ -379,31 +371,31 @@ export const EmployeeHrView: React.FC<EmployeeHrViewProps> = ({
               {/* Compensation Breakdown Grid */}
               <div>
                 <h4 className="text-[11px] font-mono uppercase text-[#86948a] tracking-wider mb-2 font-semibold">
-                  Salary & Statutory Deductions
+                  Salary
                 </h4>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   <div className="p-3 bg-[#0b1326] border border-[#222a3d] rounded">
                     <div className="text-[10px] text-[#86948a]">Annual Base</div>
                     <div className="font-mono font-bold text-white text-sm">
-                      ${selectedEmployee.annualSalary.toLocaleString()}
+                      {canViewPay ? pay(selectedEmployee.annualSalary, selectedEmployee.live?.currency, !!selectedEmployee.live?.payKnown) : '—'}
                     </div>
                   </div>
                   <div className="p-3 bg-[#0b1326] border border-[#222a3d] rounded">
                     <div className="text-[10px] text-[#86948a]">Monthly Gross</div>
                     <div className="font-mono font-bold text-[#4edea3] text-sm">
-                      ${Math.round(selectedEmployee.monthlyGross).toLocaleString()}
+                      {canViewPay ? pay(selectedEmployee.monthlyGross, selectedEmployee.live?.currency, !!selectedEmployee.live?.payKnown) : '—'}
                     </div>
                   </div>
                   <div className="p-3 bg-[#0b1326] border border-[#222a3d] rounded">
-                    <div className="text-[10px] text-[#86948a]">Total Tax / mo</div>
-                    <div className="font-mono font-bold text-[#ffb4ab] text-sm">
-                      ${Math.round(selectedEmployee.deductions.federalTax + selectedEmployee.deductions.stateTax + selectedEmployee.deductions.ficaMedicare).toLocaleString()}
-                    </div>
-                  </div>
-                  <div className="p-3 bg-[#0b1326] border border-[#222a3d] rounded">
-                    <div className="text-[10px] text-[#86948a]">Net Take-Home</div>
+                    <div className="text-[10px] text-[#86948a]">Pay Currency</div>
                     <div className="font-mono font-bold text-white text-sm">
-                      ${Math.round(selectedEmployee.netPay).toLocaleString()}
+                      {canViewPay ? selectedEmployee.live?.currency ?? '—' : '—'}
+                    </div>
+                  </div>
+                  <div className="p-3 bg-[#0b1326] border border-[#222a3d] rounded">
+                    <div className="text-[10px] text-[#86948a]">Leave Left</div>
+                    <div className="font-mono font-bold text-white text-sm">
+                      {selectedEmployee.live?.leaveDaysAvailable == null ? '—' : `${selectedEmployee.live.leaveDaysAvailable} days`}
                     </div>
                   </div>
                 </div>
@@ -420,41 +412,26 @@ export const EmployeeHrView: React.FC<EmployeeHrViewProps> = ({
                     <span className="font-mono text-white">{selectedEmployee.id}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-[#86948a]">Employment Type:</span>
-                    <span className="text-white">{selectedEmployee.type}</span>
+                    <span className="text-[#86948a]">Email:</span>
+                    <span className="text-white truncate">{selectedEmployee.email}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-[#86948a]">Hire Date:</span>
+                    <span className="text-[#86948a]">Added On:</span>
                     <span className="font-mono text-white">{selectedEmployee.hireDate}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-[#86948a]">Direct Manager:</span>
-                    <span className="text-white">{selectedEmployee.manager}</span>
                   </div>
                 </div>
 
                 <div className="p-3.5 bg-[#0b1326] border border-[#222a3d] rounded space-y-2">
                   <div className="text-[11px] font-mono uppercase text-[#86948a] font-semibold">
-                    Benefits & Compliance
+                    Leave & Access
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-[#86948a]">PTO Balance:</span>
-                    <span className="font-mono text-[#4edea3] font-semibold">{selectedEmployee.ptoDaysRemaining} Days Available</span>
+                    <span className="text-[#86948a]">Annual Leave:</span>
+                    <span className="font-mono text-[#4edea3] font-semibold">{selectedEmployee.live?.leaveDaysAvailable == null ? 'Not tracked' : `${selectedEmployee.live.leaveDaysAvailable} Days Available`}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-[#86948a]">Performance Score:</span>
-                    <span className="font-mono text-white flex items-center gap-1">
-                      <Award className="w-3 h-3 text-[#4edea3]" />
-                      {selectedEmployee.performanceRating} / 5.0
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-[#86948a]">Health & 401(k):</span>
-                    <span className="text-white">Active Match (5%)</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-[#86948a]">Payroll Routing:</span>
-                    <span className="font-mono text-[#86948a] truncate">{selectedEmployee.directDeposit}</span>
+                    <span className="text-[#86948a]">Workspace Sign-in:</span>
+                    <span className="text-white">{selectedEmployee.live?.hasLogin ? 'Has signed in' : 'Not yet — invite them from Team'}</span>
                   </div>
                 </div>
               </div>
@@ -462,7 +439,7 @@ export const EmployeeHrView: React.FC<EmployeeHrViewProps> = ({
 
             <div className="p-4 border-t border-[#222a3d] bg-[#0b1326] flex items-center justify-between">
               <span className="text-[11px] text-[#86948a]">
-                Verified against Gusto Enterprise HR & IRS W-2 Ledger
+                From your company's staff records
               </span>
               <button
                 onClick={() => setSelectedEmployee(null)}
@@ -504,7 +481,7 @@ export const EmployeeHrView: React.FC<EmployeeHrViewProps> = ({
                   <input
                     type="text"
                     required
-                    placeholder="e.g. Jonathan Blake"
+                    placeholder="Their full name"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     className="w-full px-3 py-2 bg-[#0b1326] border border-[#222a3d] rounded text-white focus:outline-none focus:border-[#4edea3]"
@@ -515,7 +492,7 @@ export const EmployeeHrView: React.FC<EmployeeHrViewProps> = ({
                   <input
                     type="text"
                     required
-                    placeholder="e.g. Senior Structural Estimator"
+                    placeholder="Their job title"
                     value={role}
                     onChange={(e) => setRole(e.target.value)}
                     className="w-full px-3 py-2 bg-[#0b1326] border border-[#222a3d] rounded text-white focus:outline-none focus:border-[#4edea3]"
@@ -527,80 +504,53 @@ export const EmployeeHrView: React.FC<EmployeeHrViewProps> = ({
                 <div>
                   <label className="block text-[11px] font-mono text-[#86948a] mb-1">Department</label>
                   <select
-                    value={department}
-                    onChange={(e) => setDepartment(e.target.value as any)}
+                    value={departmentId}
+                    onChange={(e) => setDepartmentId(e.target.value)}
                     className="w-full px-3 py-2 bg-[#0b1326] border border-[#222a3d] rounded text-white focus:outline-none focus:border-[#4edea3]"
                   >
-              <option value="Sales">Sales</option>
-              <option value="Services">Services</option>
-              <option value="Pre-Construction">Pre-Construction</option>
-              <option value="VDC & BIM">VDC & BIM</option>
-              <option value="Estimating Operations">Estimating Operations</option>
-                    <option value="Executive Leadership">Executive Leadership</option>
-                    <option value="Client Relations">Client Relations</option>
-                    <option value="Finance & Legal">Finance & Legal</option>
+                    <option value="">No department</option>
+                    {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                   </select>
                 </div>
-                <div>
-                  <label className="block text-[11px] font-mono text-[#86948a] mb-1">Employment Classification</label>
-                  <select
-                    value={type}
-                    onChange={(e) => setType(e.target.value as any)}
-                    className="w-full px-3 py-2 bg-[#0b1326] border border-[#222a3d] rounded text-white focus:outline-none focus:border-[#4edea3]"
-                  >
-                    <option value="Full-Time W-2">Full-Time W-2 (Salaried)</option>
-                    <option value="Part-Time W-2">Part-Time W-2</option>
-                    <option value="Contractor 1099">Contractor 1099</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-mono text-[#86948a] mb-1">Annual Base Salary ($ USD)*</label>
-                  <input
-                    type="number"
-                    step="1000"
-                    required
-                    placeholder="e.g. 135000"
-                    value={annualSalary}
-                    onChange={(e) => setAnnualSalary(e.target.value)}
-                    className="w-full px-3 py-2 bg-[#0b1326] border border-[#222a3d] rounded text-white font-mono focus:outline-none focus:border-[#4edea3]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-mono text-[#86948a] mb-1">Direct Manager</label>
-                  <input
-                    type="text"
-                    value={manager}
-                    onChange={(e) => setManager(e.target.value)}
-                    className="w-full px-3 py-2 bg-[#0b1326] border border-[#222a3d] rounded text-white focus:outline-none focus:border-[#4edea3]"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-mono text-[#86948a] mb-1">Corporate Email</label>
                   <input
                     type="email"
-                    placeholder="j.blake@bidexact.com"
+                    placeholder="name@yourcompany.com"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     className="w-full px-3 py-2 bg-[#0b1326] border border-[#222a3d] rounded text-white focus:outline-none focus:border-[#4edea3]"
                   />
                 </div>
-                <div>
-                  <label className="block text-[11px] font-mono text-[#86948a] mb-1">Direct Deposit Account</label>
-                  <input
-                    type="text"
-                    placeholder="Chase Bank ••9912 (Verified)"
-                    value={directDeposit}
-                    onChange={(e) => setDirectDeposit(e.target.value)}
-                    className="w-full px-3 py-2 bg-[#0b1326] border border-[#222a3d] rounded text-white focus:outline-none focus:border-[#4edea3]"
-                  />
-                </div>
               </div>
+
+              {canManagePay && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-mono text-[#86948a] mb-1">Annual Base Salary</label>
+                    <input
+                      type="number"
+                      step="1000"
+                      placeholder="e.g. 135000"
+                      value={annualSalary}
+                      onChange={(e) => setAnnualSalary(e.target.value)}
+                      className="w-full px-3 py-2 bg-[#0b1326] border border-[#222a3d] rounded text-white font-mono focus:outline-none focus:border-[#4edea3]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-mono text-[#86948a] mb-1">Salary Currency</label>
+                    <input
+                      type="text"
+                      maxLength={3}
+                      value={currency}
+                      onChange={(e) => setCurrency(e.target.value.toUpperCase())}
+                      className="w-full px-3 py-2 bg-[#0b1326] border border-[#222a3d] rounded text-white font-mono focus:outline-none focus:border-[#4edea3]"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {problem && <div role="alert" className="rounded border border-red-500/30 bg-red-500/10 px-3 py-2 text-red-300">{problem}</div>}
 
               <div className="pt-3 border-t border-[#222a3d] flex items-center justify-end gap-2.5">
                 <button
@@ -612,9 +562,10 @@ export const EmployeeHrView: React.FC<EmployeeHrViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 bg-[#4edea3] hover:bg-[#40cf95] text-[#003824] rounded font-semibold shadow-sm transition-all"
+                  disabled={saving}
+                  className="px-4 py-1.5 bg-[#4edea3] hover:bg-[#40cf95] text-[#003824] rounded font-semibold shadow-sm transition-all disabled:opacity-60"
                 >
-                  Enroll Employee
+                  {saving ? 'Saving…' : 'Enroll Employee'}
                 </button>
               </div>
             </form>

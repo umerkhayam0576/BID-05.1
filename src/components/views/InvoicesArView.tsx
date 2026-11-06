@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { InvoicePaymentLinks } from './InvoicePaymentLinks';
 import {
   Receipt,
   DollarSign,
@@ -37,6 +38,8 @@ export interface InvoiceRecord {
   issueDate: string;
   dueDate: string;
   amount: number;
+  /** What has been paid so far (a deposit or an instalment). The invoice is still open until this reaches the amount. */
+  paid?: number;
   terms: string;
   status: 'Paid' | 'Pending' | 'Overdue';
   paymentMethod?: 'credit_card' | 'ach_debit' | 'wire_transfer';
@@ -187,6 +190,7 @@ function mapPersistedInvoice(row: PersistedInvoice, payment?: PersistedPayment):
     issueDate: row.issueDate,
     dueDate: row.dueDate || row.issueDate,
     amount: Number(row.totalAmount || row.subtotal),
+    paid: isPaid ? undefined : Number(row.paidAmount) || undefined,
     terms: notes.terms || 'Net 30',
     status: isPaid ? 'Paid' : isOverdue ? 'Overdue' : 'Pending',
     paymentMethod: payment?.paymentMethod === 'credit_card' || payment?.paymentMethod === 'ach_debit' || payment?.paymentMethod === 'wire_transfer'
@@ -287,6 +291,7 @@ export const InvoicesArView: React.FC<InvoicesArViewProps> = ({
 
   // Payment Recording Modal State
   const [collectingInvoice, setCollectingInvoice] = useState<InvoiceRecord | null>(null);
+  const [linkingInvoice, setLinkingInvoice] = useState<string | null>(null);
   const [selectedMethod, setSelectedMethod] = useState<'credit_card' | 'ach_debit' | 'wire_transfer'>('ach_debit');
 
   // Receipt / Audit Detail Modal State
@@ -444,7 +449,7 @@ export const InvoicesArView: React.FC<InvoicesArViewProps> = ({
   // Live fee calculation for modal
   const modalFeeResult = collectingInvoice
     ? calculateStripeFees({
-        invoiceAmount: collectingInvoice.amount,
+        invoiceAmount: collectingInvoice.amount - (collectingInvoice.paid ?? 0),
         paymentMethod: selectedMethod,
       })
     : null;
@@ -481,7 +486,8 @@ export const InvoicesArView: React.FC<InvoicesArViewProps> = ({
             headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
             body: JSON.stringify({
               workspaceId,
-              amount: collectingInvoice.amount,
+              amount: (collectingInvoice.amount - (collectingInvoice.paid ?? 0)).toFixed(2),
+              ...(collectingInvoice.paid ? { partial: true } : {}),
               paymentDate: todayStr,
               paymentMethod: selectedMethod,
               ...(selectedAccountId ? { accountId: selectedAccountId } : {}),
@@ -884,6 +890,16 @@ export const InvoicesArView: React.FC<InvoicesArViewProps> = ({
                   </td>
                   <td className="p-3 text-center">
                     {inv.status !== 'Paid' ? (
+                      <div className="flex flex-col items-center gap-1">
+                      {inv.paid ? <span className="text-[10px] text-[#86948a]">{formatCurrency(inv.paid, inv.currency)} paid · {formatCurrency(inv.amount - inv.paid, inv.currency)} left</span> : null}
+                      {workspaceId && (
+                        <button
+                          onClick={() => setLinkingInvoice(inv.id)}
+                          className="px-2.5 py-1 border border-[#2b3851] hover:bg-[#222a3d] text-[#adc6ff] rounded font-semibold text-[11px] transition-colors cursor-pointer flex items-center gap-1 mx-auto"
+                        >
+                          <span>Payment link</span>
+                        </button>
+                      )}
                       <button
                         onClick={() => {
                           setCollectingInvoice(inv);
@@ -894,6 +910,7 @@ export const InvoicesArView: React.FC<InvoicesArViewProps> = ({
                         <CreditCard className="w-3 h-3" />
                         <span>Record Payment</span>
                       </button>
+                      </div>
                     ) : (
                       <button
                         onClick={() => setViewingReceiptInvoice(inv)}
@@ -919,6 +936,7 @@ export const InvoicesArView: React.FC<InvoicesArViewProps> = ({
       </div>
 
       {/* Record Payment (Stripe / ACH / Wire) Modal */}
+      {linkingInvoice && workspaceId && <InvoicePaymentLinks workspaceId={workspaceId} invoiceNumber={linkingInvoice} onClose={() => setLinkingInvoice(null)} />}
       {collectingInvoice && modalFeeResult && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs animate-in fade-in duration-150">
           <div className="bg-[#131b2e] border border-[#222a3d] rounded-xl w-full max-w-lg shadow-2xl overflow-hidden">
@@ -1013,7 +1031,7 @@ export const InvoicesArView: React.FC<InvoicesArViewProps> = ({
               <div className="p-3.5 bg-[#0b1326] border border-[#222a3d] rounded space-y-2 font-mono">
                 <div className="flex justify-between font-sans">
                   <span className="text-[#86948a]">Invoice Gross:</span>
-                  <span className="text-white font-bold">{formatCurrency(collectingInvoice.amount, collectingInvoice.currency)}</span>
+                  <span className="text-white font-bold">{formatCurrency(collectingInvoice.amount - (collectingInvoice.paid ?? 0), collectingInvoice.currency)}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-[#86948a]">Stripe Processing Fee:</span>
@@ -1044,7 +1062,7 @@ export const InvoicesArView: React.FC<InvoicesArViewProps> = ({
                 )}
                 <div className="flex justify-between text-[#86948a] border-t border-[#222a3d] pt-1">
                   <span>CR: 1100 Accounts Receivable</span>
-                  <span>-{formatCurrency(collectingInvoice.amount, collectingInvoice.currency)}</span>
+                  <span>-{formatCurrency(collectingInvoice.amount - (collectingInvoice.paid ?? 0), collectingInvoice.currency)}</span>
                 </div>
               </div>
 

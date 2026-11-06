@@ -85,6 +85,7 @@ legalRoutes.patch('/:workspaceId/legal-documents/:documentId', async (req, res) 
     const changes: Record<string, unknown> = {}
     if (req.body?.title !== undefined) { const v = text(req.body.title, 200); if (!v) throw new LegalError(400, 'A document needs a title'); changes.title = v }
     if (req.body?.documentType !== undefined) { const v = text(req.body.documentType, 80); if (!v) throw new LegalError(400, 'Say what kind of document this is'); changes.documentType = v }
+    if (req.body?.counterparty !== undefined) changes.counterparty = text(req.body.counterparty, 200) || null
     if (req.body?.status !== undefined) { if (!DOC_STATUSES.includes(req.body.status)) throw new LegalError(400, 'Unknown status'); changes.status = req.body.status }
     const eff = realDate(req.body?.effectiveDate); if (eff !== undefined) changes.effectiveDate = eff
     const exp = realDate(req.body?.expirationDate); if (exp !== undefined) changes.expirationDate = exp

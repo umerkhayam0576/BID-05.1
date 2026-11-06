@@ -1,8 +1,10 @@
 import { router } from 'expo-router'
 import { Pressable, Text, View } from 'react-native'
-import { DeliveriesSection, MoneySection, ProjectsSection, RemindersSection } from '../../components/HomeSections'
+import { DeliveriesSection, MoneySection, PeopleTodaySection, ProjectsSection, RemindersSection } from '../../components/HomeSections'
 import type { HomeData } from '../../core/home'
+import { todayStatus } from '../../core/people'
 import { useLoad } from '../../hooks/useLoad'
+import { usePeople } from '../../hooks/usePeople'
 import { useAuth } from '../../state/auth'
 import { useWorkspace } from '../../state/workspace'
 import { colors, radius, space } from '../../theme'
@@ -39,6 +41,8 @@ export default function TodayScreen() {
   // The company's own people also see the day's deliveries and reminders, the projects, and the whole money picture.
   const home = useLoad(async () => (id && !ws.isClient ? api.get<HomeData>('/api/home', { workspaceId: id }) : null), [id, ws.isClient], ['projects', 'finance', 'approvals', 'notifications'])
   const h = home.data
+  const people = usePeople(!ws.isClient && ws.can('hr.employees.view', 'hr.attendance.view'))
+  const peopleRows = people.data ? todayStatus(people.data.people, people.data.attendance, people.data.leave, new Date().toISOString().slice(0, 10)) : []
   const finishReminder = async (reminderId: string) => { await api.post(`/api/comms/reminders/${reminderId}/done`, { workspaceId: id! }); await home.reload() }
 
   const tile = (label: string, value: number | null, onPress: () => void, warn = false) => value === null ? null : (
@@ -50,7 +54,7 @@ export default function TodayScreen() {
 
   const d = data.data
   return (
-    <Screen onRefresh={async () => { await ws.reload(); await data.reload(); await home.reload() }}>
+    <Screen onRefresh={async () => { await ws.reload(); await data.reload(); await home.reload(); await people.reload() }}>
       <Title sub={ws.current?.name}>Hello{user?.displayName ? `, ${user.displayName.split(' ')[0]}` : ''}</Title>
       {ws.workspaces.length > 1 ? (
         <Row style={{ flexWrap: 'wrap' }}>
@@ -83,6 +87,7 @@ export default function TodayScreen() {
       {home.error && !ws.isClient ? <Notice>{home.error}</Notice> : null}
       {h ? (
         <>
+          {people.data ? <PeopleTodaySection rows={peopleRows} canViewAttendance={people.data.canViewAttendance} onOpen={() => router.push('/people' as never)} /> : null}
           <RemindersSection items={h.reminders} onDone={finishReminder} />
           <DeliveriesSection data={h.deliveries} />
           <ProjectsSection data={h.projects} />

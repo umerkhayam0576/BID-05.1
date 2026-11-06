@@ -114,26 +114,9 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
   const [stripeLoading, setStripeLoading] = useState(false);
   const [stripeError, setStripeError] = useState('');
 
+  // This screen is a preview with example figures. It never starts a real payment: real invoices have their own Pay now button in the client portal.
   const startStripeCheckout = async () => {
-    setStripeLoading(true);
-    setStripeError('');
-    try {
-      const response = await fetch('/api/stripe/checkout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          amount: 2058175,
-          description: 'QTE-2024-041 mobilization deposit',
-          referenceId: 'QTE-2024-041-deposit',
-        }),
-      });
-      const result = await response.json();
-      if (!response.ok || !result.url) throw new Error(result.error || 'Unable to start Stripe Checkout');
-      window.location.href = result.url;
-    } catch (error) {
-      setStripeError(error instanceof Error ? error.message : 'Unable to start Stripe Checkout');
-      setStripeLoading(false);
-    }
+    setStripeError('Demo only: no payment was started. Real invoices show a Pay now button for clients in their own portal.');
   };
 
   // New RFI Modal State for External Client
@@ -431,6 +414,10 @@ methodology and audited by Bid Exact Senior Estimators.
               </button>
             )}
           </div>
+        </div>
+
+        <div role="note" aria-label="Preview notice" className="mx-5 sm:mx-6 mt-4 rounded-lg border border-[#f0b44d]/30 bg-[#f0b44d]/10 px-4 py-2.5 text-xs text-[#f0d79b]">
+          <strong>Preview with example data.</strong> This shows how a client's portal can look. The quote, people, tasks, messages and amounts here are examples, and nothing you do here is sent to a client or starts a payment. Clients see their real projects, files and invoices in their own portal.
         </div>
 
         {/* Primary Client Welcome & Profile Row */}
@@ -1136,7 +1123,7 @@ methodology and audited by Bid Exact Senior Estimators.
                   disabled={stripeLoading}
                   className="px-3 py-1.5 rounded-lg bg-[#635bff] hover:bg-[#5148d8] disabled:opacity-60 text-white font-bold transition-colors"
                 >
-                  {stripeLoading ? 'Opening Stripe...' : 'Pay deposit with Stripe'}
+                  {stripeLoading ? 'Opening Stripe...' : 'Pay deposit with Stripe (demo)'}
                 </button>
               </div>
             </div>

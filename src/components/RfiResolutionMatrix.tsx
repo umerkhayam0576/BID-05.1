@@ -16,6 +16,7 @@ import {
   Plus,
 } from 'lucide-react';
 import { RfiItem, RfiStatus } from '../types';
+import type { DeltaImpact } from './bids/bidApi';
 
 interface RfiResolutionMatrixProps {
   rfis: RfiItem[];
@@ -25,6 +26,7 @@ interface RfiResolutionMatrixProps {
   onExportCsv: () => void;
   onUpdateStatus?: (rfiId: string, newStatus: RfiStatus, note?: string) => void;
   onOpenNewRfi?: () => void;
+  impact?: DeltaImpact | null;
 }
 
 export const RfiResolutionMatrix: React.FC<RfiResolutionMatrixProps> = ({
@@ -35,6 +37,7 @@ export const RfiResolutionMatrix: React.FC<RfiResolutionMatrixProps> = ({
   onExportCsv,
   onUpdateStatus,
   onOpenNewRfi,
+  impact = null,
 }) => {
   const [filter, setFilter] = useState<'ALL' | 'CRITICAL' | 'AWAITING_GC'>('ALL');
 
@@ -397,7 +400,15 @@ export const RfiResolutionMatrix: React.FC<RfiResolutionMatrixProps> = ({
               Automated Quantity Takeoff Revision Ready
             </h3>
             <p className="text-xs text-[#86948a] leading-relaxed">
-              <span className="text-[#dae2fd] font-mono">RFI-2024-089</span> has generated a delta model. Accepting the structural schedule revision will automatically update steel tons by <strong className="text-[#4edea3] font-mono font-bold">+31.2 metric tons</strong> in Proposal <span className="text-[#dae2fd] font-mono font-bold">#BID-8849</span>.
+              {impact ? (
+                <>
+                  <span className="text-[#dae2fd] font-mono">{impact.rfiId}</span> carries a cost change for Proposal <span className="text-[#dae2fd] font-mono font-bold">#{impact.bidId}</span>. Accepting it adds{' '}
+                  <strong className="text-[#4edea3] font-mono font-bold">{impact.deltaCost.toLocaleString('en-US', { style: 'currency', currency: impact.currency })}</strong>
+                  {impact.deltaTonnage ? <> and <strong className="text-[#4edea3] font-mono font-bold">+{impact.deltaTonnage} metric tons</strong> of steel</> : null} to that proposal.
+                </>
+              ) : (
+                <>No RFI is waiting with a cost change for a bid. Link an RFI to a bid and give it a cost change, and it will appear here.</>
+              )}
             </p>
           </div>
 
@@ -406,13 +417,14 @@ export const RfiResolutionMatrix: React.FC<RfiResolutionMatrixProps> = ({
             <button
               id="btn-review-delta-takeoff"
               onClick={onOpenDeltaModal}
-              className="px-3.5 py-2 bg-[#4edea3] hover:bg-[#40cf95] active:scale-[0.98] text-[#003824] rounded-md text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+              disabled={!impact}
+              className="disabled:opacity-50 disabled:cursor-not-allowed px-3.5 py-2 bg-[#4edea3] hover:bg-[#40cf95] active:scale-[0.98] text-[#003824] rounded-md text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
             >
               <span>Review Delta Takeoff</span>
               <ArrowRight className="w-3.5 h-3.5 stroke-[2.5]" />
             </button>
             <div className="text-[11px] font-mono text-[#4edea3] font-medium">
-              Delta Value: +$48,150.00
+              Delta Value: {impact ? `${impact.deltaCost >= 0 ? '+' : '-'}${Math.abs(impact.deltaCost).toLocaleString('en-US', { style: 'currency', currency: impact.currency })}` : '—'}
             </div>
           </div>
         </div>

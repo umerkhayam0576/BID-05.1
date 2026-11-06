@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { ApiError, StepUpRequired, createApi, signIn } from './api'
 import { LockController, compareVersions } from './lock'
 import { parsePins } from './pins'
+import { todayStatus } from './people'
 import { announceAreas, changedAreas, onAreasChanged } from './pulse'
 import type { Pulse } from './pulse'
 import { isDate, projectProblem, safeUploadName } from './validate'
@@ -157,6 +158,9 @@ describe('signing in', () => {
     const ok = await signIn(BASE, { email: 'a@b.test', password: 'x', device: {} }, (async () => json(200, { user: { id: '1', email: 'a@b.test', displayName: 'A' }, accessToken: 'bxm_1', accessExpiresAt: 'x', refreshToken: 'bxr_1', refreshExpiresAt: 'y', policy: { idleLockSeconds: 120, minAppVersion: '1.0.0', stepUpMinutes: 5 } })) as unknown as typeof fetch)
     expect(ok.policy.idleLockSeconds).toBe(120)
     await expect(signIn(BASE, { email: 'a', password: 'b', device: {} }, (async () => json(426, { error: 'Please update the app', code: 'upgrade_required' })) as unknown as typeof fetch)).rejects.toMatchObject({ status: 426, code: 'upgrade_required' })
+    let sent: any = null
+    await expect(signIn(BASE, { email: 'a', password: 'b', device: {}, mfaCode: '123456' }, (async (_u: string, init: RequestInit) => { sent = JSON.parse(String(init.body)); return json(401, { error: 'Enter the code', code: 'mfa_required' }) }) as unknown as typeof fetch)).rejects.toMatchObject({ status: 401, code: 'mfa_required' })
+    expect(sent.mfaCode).toBe('123456')
     await expect(signIn(BASE, { email: 'a', password: 'b', device: {} }, (async () => { throw new TypeError('x') }) as unknown as typeof fetch)).rejects.toBeInstanceOf(ApiError)
   })
 })
@@ -278,5 +282,18 @@ describe('home page helpers', () => {
     expect(trendText('50', '100', false)).toEqual({ text: '▼ 50% vs last month', good: true })
     expect(trendText('10', '0', true)).toEqual({ text: 'new this month', good: null })
     expect(trendText('0', '0', true)).toEqual({ text: 'same as last month', good: null })
+  })
+})
+
+describe('people today', () => {
+  const person = (id: string, status = 'active') => ({ id, name: id, department: null, title: null, status })
+  it('puts approved leave first, then the recorded mark, otherwise not in yet; skips inactive staff', () => {
+    const rows = todayStatus(
+      [person('a'), person('b'), person('c'), person('d'), person('e', 'inactive')],
+      [{ employeeId: 'a', attendanceDate: '2026-10-28', status: 'present', clockIn: null, clockOut: null }, { employeeId: 'b', attendanceDate: '2026-10-28', status: 'absent', clockIn: null, clockOut: null }, { employeeId: 'c', attendanceDate: '2026-10-27', status: 'present', clockIn: null, clockOut: null }],
+      [{ id: 'l1', employeeId: 'a', employeeName: 'a', leaveType: 'annual', startDate: '2026-10-28', endDate: '2026-10-30', reason: null, status: 'approved' }, { id: 'l2', employeeId: 'd', employeeName: 'd', leaveType: 'annual', startDate: '2026-10-28', endDate: '2026-10-28', reason: null, status: 'pending' }],
+      '2026-10-28',
+    )
+    expect(rows.map((r: { id: string; today: string }) => [r.id, r.today])).toEqual([['a', 'on_leave'], ['b', 'absent'], ['c', 'not_in_yet'], ['d', 'not_in_yet']])
   })
 })

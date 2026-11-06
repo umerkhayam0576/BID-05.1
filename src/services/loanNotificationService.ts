@@ -285,6 +285,9 @@ Recipient: ${recipientEmail}
 Generated: ${new Date().toLocaleString()}
     `.trim();
 
+    const esc = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+    // Names and references come from loan records people typed in, so they are escaped before they are placed in the e-mail page.
+    const a = { ...alert, borrowerName: esc(alert.borrowerName), borrowerEmail: esc(alert.borrowerEmail), loanName: esc(alert.loanName), loanId: esc(alert.loanId), nextPaymentDue: esc(alert.nextPaymentDue), repaymentMethod: esc(alert.repaymentMethod) };
     const bodyHtml = `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; background: #0b1326; color: #dae2fd; border-radius: 8px; border: 1px solid #222a3d; overflow: hidden;">
         <div style="background: #171f33; padding: 18px 24px; border-bottom: 1px solid #222a3d; display: flex; align-items: center; justify-content: space-between;">
@@ -292,36 +295,36 @@ Generated: ${new Date().toLocaleString()}
             <h2 style="margin: 0; font-size: 16px; color: #ffffff; letter-spacing: 0.5px;">BID EXACT FINANCIAL TREASURY</h2>
             <p style="margin: 3px 0 0; font-size: 11px; color: #86948a; font-family: monospace;">AUTOMATED REPAYMENT MONITORING SERVICE</p>
           </div>
-          <span style="background: #ffb4ab; color: #410002; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: bold; font-family: monospace;">${alert.daysOverdue} DAYS OVERDUE</span>
+          <span style="background: #ffb4ab; color: #410002; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: bold; font-family: monospace;">${a.daysOverdue} DAYS OVERDUE</span>
         </div>
         <div style="padding: 24px;">
           <p style="margin-top: 0; font-size: 14px; color: #ffb4ab; font-weight: 600;">
             ⚠️ Notice of Delinquent Payment: Threshold Exceeded
           </p>
           <p style="font-size: 13px; line-height: 1.5; color: #dae2fd;">
-            The monthly scheduled loan repayment for <strong>${alert.borrowerName}</strong> is now <strong>${alert.daysOverdue} days overdue</strong>. Payment was scheduled for <strong>${alert.nextPaymentDue}</strong> and has not yet been reconciled.
+            The monthly scheduled loan repayment for <strong>${a.borrowerName}</strong> is now <strong>${a.daysOverdue} days overdue</strong>. Payment was scheduled for <strong>${a.nextPaymentDue}</strong> and has not yet been reconciled.
           </p>
           <div style="background: #131b2e; border: 1px solid #222a3d; border-radius: 6px; padding: 16px; margin: 20px 0;">
             <table style="width: 100%; border-collapse: collapse; font-size: 12px; font-family: monospace;">
               <tr>
                 <td style="padding: 6px 0; color: #86948a;">Borrower:</td>
-                <td style="padding: 6px 0; color: #ffffff; text-align: right; font-weight: bold;">${alert.borrowerName}</td>
+                <td style="padding: 6px 0; color: #ffffff; text-align: right; font-weight: bold;">${a.borrowerName}</td>
               </tr>
               <tr>
                 <td style="padding: 6px 0; color: #86948a;">Loan Facility:</td>
-                <td style="padding: 6px 0; color: #38bdf8; text-align: right;">${alert.loanName}</td>
+                <td style="padding: 6px 0; color: #38bdf8; text-align: right;">${a.loanName}</td>
               </tr>
               <tr>
                 <td style="padding: 6px 0; color: #86948a;">Monthly Due Amount:</td>
-                <td style="padding: 6px 0; color: #ffb4ab; text-align: right; font-weight: bold; font-size: 14px;">$${alert.monthlyPayment.toLocaleString()}</td>
+                <td style="padding: 6px 0; color: #ffb4ab; text-align: right; font-weight: bold; font-size: 14px;">$${a.monthlyPayment.toLocaleString()}</td>
               </tr>
               <tr>
                 <td style="padding: 6px 0; color: #86948a;">Outstanding Balance:</td>
-                <td style="padding: 6px 0; color: #ffffff; text-align: right;">$${alert.currentBalance.toLocaleString()}</td>
+                <td style="padding: 6px 0; color: #ffffff; text-align: right;">$${a.currentBalance.toLocaleString()}</td>
               </tr>
               <tr>
                 <td style="padding: 6px 0; color: #86948a;">Repayment Method:</td>
-                <td style="padding: 6px 0; color: #4edea3; text-align: right;">${alert.repaymentMethod}</td>
+                <td style="padding: 6px 0; color: #4edea3; text-align: right;">${a.repaymentMethod}</td>
               </tr>
             </table>
           </div>
@@ -330,7 +333,7 @@ Generated: ${new Date().toLocaleString()}
           </p>
         </div>
         <div style="background: #080d1a; padding: 12px 24px; border-top: 1px solid #222a3d; font-size: 11px; color: #86948a; text-align: center;">
-          Dispatched to: <strong>${recipientEmail}</strong> &bull; Bid Exact Internal Financial Controller Daemon
+          Dispatched to: <strong>${esc(recipientEmail)}</strong> &bull; Bid Exact Internal Financial Controller Daemon
         </div>
       </div>
     `;

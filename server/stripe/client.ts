@@ -4,7 +4,8 @@ let stripeInstance: Stripe | null = null
 
 export function getStripe(): Stripe {
   if (!stripeInstance) {
-    const key = process.env.STRIPE_SECRET_KEY || 'sk_test_placeholder_key_bid_exact'
+    const key = process.env.STRIPE_SECRET_KEY
+    if (!key) throw new Error('Stripe is not configured')
     stripeInstance = new Stripe(key)
   }
   return stripeInstance

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { CalendarClock, Phone, Plus, RefreshCw, Target } from 'lucide-react'
+import { ArrowDown, ArrowUp, CalendarClock, Phone, Plus, RefreshCw, Save, Settings2, Target, Trash2 } from 'lucide-react'
 import { LeadWorkPanel } from './LeadWorkPanel'
 
 interface Lead {
@@ -48,7 +48,9 @@ interface Quote {
   items: Array<{ description: string; quantity: string; unitPrice: string; serviceId?: string | null }>
 }
 
-const stages = ['new', 'qualified', 'discovery', 'proposal', 'negotiation', 'won', 'lost']
+interface SalesStage { key: string; label: string }
+const defaultStages: SalesStage[] = ['new', 'qualified', 'discovery', 'proposal', 'negotiation', 'won', 'lost']
+  .map((key) => ({ key, label: key.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase()) }))
 
 async function salesRequest<T>(workspaceId: string, path: string, method = 'GET', body?: Record<string, unknown>): Promise<T> {
   const query = method === 'GET' ? `${path.includes('?') ? '&' : '?'}workspaceId=${encodeURIComponent(workspaceId)}` : ''
@@ -76,6 +78,10 @@ export function LiveSales({ workspaceId }: { workspaceId: string }) {
   const [leads, setLeads] = useState<Lead[]>([])
   const [quotes, setQuotes] = useState<Quote[]>([])
   const [canManage, setCanManage] = useState(false)
+  const [stages, setStages] = useState<SalesStage[]>(defaultStages)
+  const [stageDraft, setStageDraft] = useState<SalesStage[]>(defaultStages)
+  const [newStageLabel, setNewStageLabel] = useState('')
+  const [editingStages, setEditingStages] = useState(false)
   const [canAssign, setCanAssign] = useState(false)
   const [duplicates, setDuplicates] = useState<DuplicateMatch[]>([])
   const [canApprove, setCanApprove] = useState(false)
@@ -99,9 +105,10 @@ export function LiveSales({ workspaceId }: { workspaceId: string }) {
 
   const loadLeads = useCallback(async () => {
     try {
-      const [result, quoteResult] = await Promise.all([
+      const [result, quoteResult, stageResult] = await Promise.all([
         salesRequest<{ leads: Lead[]; canManage: boolean; canAssign: boolean }>(workspaceId, '/leads?limit=100'),
         salesRequest<{ quotes: Quote[]; canManage: boolean; canApprove: boolean; canConvert: boolean }>(workspaceId, '/quotes'),
+        salesRequest<{ stages: SalesStage[]; canManage: boolean }>(workspaceId, '/stages'),
       ])
       setLeads(result.leads)
       setQuotes(quoteResult.quotes)
@@ -109,6 +116,8 @@ export function LiveSales({ workspaceId }: { workspaceId: string }) {
       setCanAssign(result.canAssign)
       setCanApprove(quoteResult.canApprove)
       setCanConvert(quoteResult.canConvert)
+      setStages(stageResult.stages)
+      setStageDraft(stageResult.stages)
       setError('')
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Could not load sales leads')
@@ -159,6 +168,45 @@ export function LiveSales({ workspaceId }: { workspaceId: string }) {
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : 'Could not update lead')
     }
+  }
+
+  const saveStages = async () => {
+    setSaving(true)
+    setError('')
+    try {
+      const result = await salesRequest<{ stages: SalesStage[] }>(workspaceId, '/stages', 'PUT', { stages: stageDraft })
+      setStages(result.stages)
+      setStageDraft(result.stages)
+      setEditingStages(false)
+      setNotice('Sales stages saved.')
+      await loadLeads()
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Could not save sales stages')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const addStage = () => {
+    const label = newStageLabel.trim()
+    if (!label) return
+    const baseKey = label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40) || 'stage'
+    let key = baseKey
+    let suffix = 2
+    while (stageDraft.some((stage) => stage.key === key)) key = `${baseKey.slice(0, 36)}_${suffix++}`
+    const terminalIndex = stageDraft.findIndex((stage) => stage.key === 'won')
+    const next = [...stageDraft]
+    next.splice(terminalIndex < 0 ? next.length : terminalIndex, 0, { key, label })
+    setStageDraft(next)
+    setNewStageLabel('')
+  }
+
+  const moveStage = (index: number, direction: -1 | 1) => {
+    const destination = index + direction
+    if (destination < 0 || destination >= stageDraft.length) return
+    const next = [...stageDraft]
+    ;[next[index], next[destination]] = [next[destination], next[index]]
+    setStageDraft(next)
   }
 
   const submitActivity = async (event: FormEvent<HTMLFormElement>) => {
@@ -276,6 +324,9 @@ export function LiveSales({ workspaceId }: { workspaceId: string }) {
             <button type="button" onClick={() => void loadLeads()} className="inline-flex items-center gap-2 rounded-lg border border-[#2b3851] px-3 py-2 text-xs text-white">
               <RefreshCw className="h-3.5 w-3.5" /> Refresh
             </button>
+            {canManage && <button type="button" onClick={() => { setStageDraft(stages); setEditingStages((value) => !value) }} className="inline-flex items-center gap-2 rounded-lg border border-[#2b3851] px-3 py-2 text-xs text-white">
+              <Settings2 className="h-3.5 w-3.5" /> Configure stages
+            </button>}
             {canManage && <button type="button" onClick={() => setShowForm((value) => !value)} className="inline-flex items-center gap-2 rounded-lg bg-[#4edea3] px-3 py-2 text-xs font-bold text-[#07101f]">
               <Plus className="h-3.5 w-3.5" /> Add lead
             </button>}
@@ -284,6 +335,27 @@ export function LiveSales({ workspaceId }: { workspaceId: string }) {
 
         {error && <div role="alert" className="rounded-xl border border-red-400/30 bg-red-950/30 px-4 py-3 text-sm text-red-200">{error}</div>}
         {notice && <div role="status" className="rounded-xl border border-[#4edea3]/30 bg-[#4edea3]/10 px-4 py-3 text-sm text-[#8ff0bf]">{notice}</div>}
+
+        {editingStages && <section aria-label="Configure sales stages" className="rounded-2xl border border-[#222a3d] bg-[#0d1728] p-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div><h2 className="text-sm font-semibold text-white">Company sales stages</h2><p className="mt-1 text-xs text-[#86948a]">Names and order apply only to this company. Won and Lost stay available as final outcomes.</p></div>
+            <button type="button" onClick={() => { setStageDraft(stages); setEditingStages(false) }} className="rounded-lg border border-[#2b3851] px-3 py-2 text-xs text-white">Cancel</button>
+          </div>
+          <ol className="space-y-2">
+            {stageDraft.map((stage, index) => <li key={stage.key} className="flex items-center gap-2 rounded-lg border border-[#222a3d] bg-[#080d18] p-2">
+              <input aria-label={`Name for ${stage.key}`} maxLength={60} value={stage.label} onChange={(event) => setStageDraft((current) => current.map((item) => item.key === stage.key ? { ...item, label: event.target.value } : item))} className="min-w-0 flex-1 rounded border border-[#2b3851] bg-[#0d1728] px-2 py-1.5 text-xs text-white" />
+              <button type="button" aria-label={`Move ${stage.label} up`} disabled={index === 0} onClick={() => moveStage(index, -1)} className="rounded border border-[#2b3851] p-1.5 text-white disabled:opacity-30"><ArrowUp className="h-3.5 w-3.5" /></button>
+              <button type="button" aria-label={`Move ${stage.label} down`} disabled={index === stageDraft.length - 1} onClick={() => moveStage(index, 1)} className="rounded border border-[#2b3851] p-1.5 text-white disabled:opacity-30"><ArrowDown className="h-3.5 w-3.5" /></button>
+              {!['won', 'lost'].includes(stage.key) && <button type="button" aria-label={`Remove ${stage.label}`} onClick={() => setStageDraft((current) => current.filter((item) => item.key !== stage.key))} className="rounded border border-[#2b3851] p-1.5 text-[#ffb4ab]"><Trash2 className="h-3.5 w-3.5" /></button>}
+              {['won', 'lost'].includes(stage.key) && <span className="px-2 text-[10px] text-[#86948a]">Required</span>}
+            </li>)}
+          </ol>
+          <form onSubmit={(event) => { event.preventDefault(); addStage() }} className="mt-3 flex gap-2">
+            <input aria-label="New stage name" maxLength={60} value={newStageLabel} onChange={(event) => setNewStageLabel(event.target.value)} placeholder="Add a company-specific stage" className="min-w-0 flex-1 rounded-lg border border-[#2b3851] bg-[#080d18] px-3 py-2 text-xs text-white" />
+            <button type="submit" disabled={!newStageLabel.trim()} className="rounded-lg border border-[#2b3851] px-3 py-2 text-xs text-white disabled:opacity-50"><Plus className="mr-1 inline h-3 w-3" />Add</button>
+            <button type="button" onClick={() => void saveStages()} disabled={saving || stageDraft.length < 2} className="rounded-lg bg-[#4edea3] px-3 py-2 text-xs font-bold text-[#07101f] disabled:opacity-50"><Save className="mr-1 inline h-3 w-3" />Save</button>
+          </form>
+        </section>}
 
         {showForm && <form onSubmit={submitLead} className="grid gap-3 rounded-2xl border border-[#222a3d] bg-[#0d1728] p-4 md:grid-cols-2">
           <label className="text-xs text-[#bbcabf]">Company<input required maxLength={200} value={form.companyName} onChange={(event) => setForm({ ...form, companyName: event.target.value })} className="mt-1 block w-full rounded-lg border border-[#2b3851] bg-[#080d18] px-3 py-2 text-sm text-white" /></label>
@@ -312,7 +384,7 @@ export function LiveSales({ workspaceId }: { workspaceId: string }) {
             {leads.map((lead) => <article key={lead.id} className="rounded-xl border border-[#222a3d] bg-[#080d18] p-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div><h3 className="text-sm font-semibold text-white">{lead.companyName}</h3><p className="mt-1 text-xs text-[#bbcabf]">{lead.clientName}{lead.scopeOfWork ? ` · ${lead.scopeOfWork}` : ''}</p><p className="mt-2 inline-flex items-center gap-1.5 text-[10px] text-[#f0b44d]"><CalendarClock className="h-3 w-3" />{formatDate(lead.nextFollowUpAt)}</p></div>
-                <div className="flex items-center gap-3"><span className="font-mono text-sm text-[#6ee7b7]">{Number(lead.estimatedValue).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>{canManage && <select aria-label={`Stage for ${lead.companyName}`} value={lead.stage} onChange={(event) => void updateStage(lead, event.target.value)} className="rounded-lg border border-[#2b3851] bg-[#0d1728] px-2 py-1.5 text-xs text-white">{stages.map((stage) => <option key={stage} value={stage}>{stage}</option>)}</select>}</div>
+                <div className="flex items-center gap-3"><span className="font-mono text-sm text-[#6ee7b7]">{Number(lead.estimatedValue).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>{canManage && <select aria-label={`Stage for ${lead.companyName}`} value={lead.stage} onChange={(event) => void updateStage(lead, event.target.value)} className="rounded-lg border border-[#2b3851] bg-[#0d1728] px-2 py-1.5 text-xs text-white">{stages.map((stage) => <option key={stage.key} value={stage.key}>{stage.label}</option>)}</select>}</div>
               </div>
               <LeadWorkPanel workspaceId={workspaceId} lead={lead} leads={leads} canManage={canManage} canAssign={canAssign} onChanged={loadLeads} />
               {canManage && <div className="mt-3 border-t border-[#222a3d] pt-3">

@@ -157,6 +157,21 @@ describe('client finance', () => {
     expect(res.payments).toEqual([expect.objectContaining({ invoiceNumber: 'INV-1', amount: '400.00', reference: 'WIRE-77' })])
     expect(JSON.stringify(res)).not.toContain('INTERNAL')
   })
+  it('offers a pay link only while money is owed, and only for active https links', async () => {
+    const [inv1] = await db.select().from(schema.financeInvoices).where(eq(schema.financeInvoices.invoiceNumber, 'INV-1'))
+    const [inv2] = await db.select().from(schema.financeInvoices).where(eq(schema.financeInvoices.invoiceNumber, 'INV-2'))
+    const base = { workspaceId: inv1.workspaceId, currency: 'USD', createdByUserId: co.users.owner.id }
+    await db.insert(schema.invoicePaymentLinks).values([
+      { ...base, invoiceId: inv1.id, provider: 'stripe', url: 'https://buy.stripe.com/test_balance', label: 'Pay the balance', amount: '600.00' },
+      { ...base, invoiceId: inv1.id, provider: 'other', url: 'https://pay.example.test/cancelled', status: 'cancelled' },
+      { ...base, invoiceId: inv1.id, provider: 'other', url: 'http://insecure.example.test/x' },
+      { ...base, invoiceId: inv2.id, provider: 'stripe', url: 'https://buy.stripe.com/test_paid' },
+    ])
+    const res = (await get('client1', '/api/client-portal/finance')).body
+    const links = (n: string) => res.invoices.find((i: { number: string }) => i.number === n).payLinks
+    expect(links('INV-1')).toEqual([expect.objectContaining({ url: 'https://buy.stripe.com/test_balance', label: 'Pay the balance', amount: '600.00' })])
+    expect(links('INV-2')).toEqual([])
+  })
   it('shows nothing to a client without a project, and refuses staff', async () => {
     expect((await get('client2', '/api/client-portal/finance')).body).toEqual({ summary: [], invoices: [], payments: [] })
     expect((await get('owner', '/api/client-portal/finance')).status).toBe(403)

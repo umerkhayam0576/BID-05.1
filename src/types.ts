@@ -24,6 +24,7 @@ export interface RfiItem {
   resolvedNote?: string;
   linkedBidId?: string;
   bimOverlayAvailable?: boolean;
+  deltaApplied?: boolean;
 }
 
 export interface BidItem {
@@ -42,7 +43,8 @@ export interface BidItem {
   rfiBlocker?: string;
   specValidated?: boolean;
   estimator?: string;
-  status: 'active' | 'submitted' | 'under_review' | 'awarded';
+  currency?: string;
+  status: 'active' | 'submitted' | 'under_review' | 'awarded' | 'lost';
 }
 
 export interface ClientItem {
@@ -64,22 +66,24 @@ export interface ClientItem {
     phone?: string;
     email?: string;
   };
+  /** Invoices past their due date and not paid, when the client record comes from the company's books. */
+  overdueInvoices?: number;
 }
 
 export interface MetricSummary {
   pipelineTotal: number;
-  pipelineMom: number;
+  pipelineMom: number | null;
   submittedEstimatesCount: number;
   activeClientsCount: number;
   tier1Count: number;
-  masterContractsCount: number;
-  retainedPercent: number;
+  masterContractsCount: number | null;
+  retainedPercent: number | null;
   openRfiCount: number;
-  slaMaxHours: number;
-  avgTurnHours: number;
+  slaMaxHours: number | null;
+  avgTurnHours: number | null;
   overdueRiskCount: number;
-  winRatePercent: number;
-  winRateBenchmarkDelta: number;
+  winRatePercent: number | null;
+  winRateBenchmarkDelta: number | null;
   bidsTrackedCount: number;
 }
 
@@ -147,6 +151,8 @@ export interface CashTransaction {
   paymentMethod: string;
   account: string;
   referenceNumber?: string;
+  /** The currency of the account this moved through. Totals are never mixed across currencies. */
+  currency?: string;
 }
 
 export interface EmployeeItem {
@@ -154,8 +160,9 @@ export interface EmployeeItem {
   name: string;
   initials: string;
   role: string;
-  department: 'Pre-Construction' | 'VDC & BIM' | 'Estimating Operations' | 'Finance & Legal' | 'Executive Leadership' | 'Client Relations';
-  type: 'Full-Time W-2' | 'Part-Time W-2' | 'Contractor 1099';
+  /** A department name. Companies set up their own departments, so this is free text. */
+  department: string;
+  type: 'Full-Time W-2' | 'Part-Time W-2' | 'Contractor 1099' | string;
   annualSalary: number;
   monthlyGross: number;
   deductions: {
@@ -174,6 +181,15 @@ export interface EmployeeItem {
   ptoDaysRemaining: number;
   performanceRating: number;
   manager: string;
+  /** Set on records that come from the company's real staff list. Anything the server does not hold is left out instead of invented. */
+  live?: {
+    departmentId: string | null;
+    currency: string | null;
+    payKnown: boolean;
+    hasLogin: boolean;
+    employeeNumber: string | null;
+    leaveDaysAvailable: number | null;
+  };
 }
 
 export interface PayrollRunItem {

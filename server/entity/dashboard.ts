@@ -47,7 +47,7 @@ const money = (c: number) => (c / 100).toFixed(2)
 const MONTHS = (year: number) => Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`)
 
 /** Income and expenses from the double-entry ledger for one year, per currency: by month and by account. Reversals and corrections net out. */
-async function profitAndLoss(workspaceId: string, year: number) {
+export async function profitAndLoss(workspaceId: string, year: number) {
   const from = `${year}-01-01`
   const to = `${year}-12-31`
   const rows = await db.select({

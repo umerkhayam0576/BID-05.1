@@ -58,12 +58,11 @@ describe('HR and payroll constraints', () => {
     expect(await insert('2026-05-04', 'present', '2026-05-04T09:00:00Z', '2026-05-04T17:00:00Z')).toBe('ok')
   })
 
-  it('leave must end after it starts and use known types and statuses', async () => {
+  it('leave must end after it starts and use a known status (types are company-configured, checked by the API)', async () => {
     const insert = (start: string, end: string, type: string, status: string) =>
       attempt('INSERT INTO app_hr_leave_requests (workspace_id, employee_id, leave_type, start_date, end_date, status, created_by_user_id) VALUES ($1,$2,$3,$4,$5,$6,$7)',
         [workspaceId, employeeId, type, start, end, status, 'tester'])
     expect(await insert('2026-06-10', '2026-06-09', 'annual', 'pending')).toBe('app_hr_leave_requests_dates_check')
-    expect(await insert('2026-06-10', '2026-06-11', 'sabbatical', 'pending')).toBe('app_hr_leave_requests_type_check')
     expect(await insert('2026-06-10', '2026-06-11', 'annual', 'maybe')).toBe('app_hr_leave_requests_status_check')
     expect(await insert('2026-06-10', '2026-06-11', 'annual', 'pending')).toBe('ok')
   })

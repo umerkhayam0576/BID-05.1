@@ -6,6 +6,7 @@ import { memberships, userSessions } from '../db/app-schema'
 import { readCookie } from './routes'
 import { hashSessionToken, SESSION_COOKIE_NAME } from './service'
 import { ACCESS_PREFIX, authenticateAccessToken } from '../mobile/service'
+import { mustSetUpMfa } from './mfa'
 
 // Opt-in only: the legacy x-user-id header lets any caller impersonate any user, so it must be enabled explicitly and never in production.
 const devHeaderAuthEnabled = () => process.env.NODE_ENV !== 'production' && process.env.ALLOW_DEV_HEADER_AUTH === 'true'
@@ -42,6 +43,18 @@ export function getAuthenticatedUserId(req: Request): string {
   return userId
 }
 
+/**
+ * People whose role requires two-step sign-in cannot use the app until they have set it up (when enforcement is on: the default in
+ * production). Only the sign-in and two-step setup routes stay open, so they can finish setting it up.
+ */
+async function blockedUntilTwoStep(req: Request, res: Response, userId: string): Promise<boolean> {
+  const path = req.originalUrl.split('?')[0]
+  if (path.startsWith('/api/auth/') || path.startsWith('/api/mobile/auth/') || path === '/api/health') return false
+  if (!(await mustSetUpMfa(userId))) return false
+  res.status(403).json({ error: 'Your role needs two-step sign-in. Set it up under Profile, Security, then continue.', code: 'mfa_required' })
+  return true
+}
+
 export async function requireAuthentication(req: Request, res: Response, next: NextFunction) {
   try {
     const authorization = req.header('authorization')
@@ -52,7 +65,13 @@ export async function requireAuthentication(req: Request, res: Response, next: N
         const mobile = await authenticateAccessToken(token)
         if (!mobile) return res.status(401).json({ error: 'Authentication required', code: 'token_expired' })
         req.auth = { userId: mobile.userId, mobileSessionId: mobile.sessionId, mobileDeviceId: mobile.deviceId }
+        if (await blockedUntilTwoStep(req, res, mobile.userId)) return
         return next()
+      }
+      // Signed bearer tokens are for tests and service use only. No part of the product issues them, and one would skip the second
+      // step if AUTH_SECRET ever leaked, so production refuses them unless ALLOW_JWT_BEARER=true is set on purpose.
+      if (process.env.NODE_ENV === 'production' && process.env.ALLOW_JWT_BEARER !== 'true') {
+        return res.status(401).json({ error: 'Authentication required' })
       }
       const payload = jwt.verify(token, authSecret())
       if (typeof payload === 'string' || !payload.sub) {
@@ -75,6 +94,7 @@ export async function requireAuthentication(req: Request, res: Response, next: N
 
       if (session) {
         req.auth = { userId: session.userId }
+        if (await blockedUntilTwoStep(req, res, session.userId)) return
         return next()
       }
     }

@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm'
 import request from 'supertest'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { assertTestDatabase, bearer, createEmployee, createTenant, type TestTenant } from '../testing/fixtures'
@@ -38,6 +39,9 @@ async function invoice(projectId: string, amount: number, pay: boolean) {
   }
   return invoiceNumber
 }
+
+const statusOf = async (projectId: string) => (await db.select().from(schema.projects).where(eq(schema.projects.id, projectId)))[0].status as string
+const activatedAutomatically = async (projectId: string) => (await db.select().from(schema.projectEvents).where(eq(schema.projectEvents.projectId, projectId))).some((e: { eventType: string; detail: any }) => e.eventType === 'activated' && e.detail?.automatic === true)
 
 beforeAll(async () => {
   assertTestDatabase()
@@ -117,9 +121,10 @@ describe('deposit rule', () => {
     expect(partial.body.error).toMatch(/100\.00 more/)
     await invoice(id, 100, true)
     expect((await get('owner', `/${id}/readiness`)).body.readiness).toMatchObject({ satisfied: true, collected: '300.00' })
-    const ok = await post('owner', `/${id}/activate`)
-    expect(ok.status).toBe(200)
-    expect(ok.body.overridden).toBe(false)
+    // The payment that completed the deposit started the project by itself; starting it again is refused.
+    expect(await statusOf(id)).toBe('active')
+    expect(await activatedAutomatically(id)).toBe(true)
+    expect((await post('owner', `/${id}/activate`)).status).toBe(409)
   })
   it('a project with no budget cannot be checked, so it is blocked rather than waved through', async () => {
     const id = await newProject({ budget: 0 })
@@ -151,6 +156,14 @@ describe('full payment, purchase order and credit rules', () => {
     expect(blocked.status).toBe(409)
     expect(blocked.body.error).toMatch(/0\.01 more/)
     await invoice(id, 0.01, true)
+    expect(await statusOf(id)).toBe('active')
+    expect(await activatedAutomatically(id)).toBe(true)
+  })
+  it('a project whose company has no payment rule is never started by a payment', async () => {
+    expect((await setRule({ startRule: 'none' })).status).toBe(200)
+    const id = await newProject({ budget: 400 })
+    await invoice(id, 400, true)
+    expect(await statusOf(id)).toBe('planning')
     expect((await post('owner', `/${id}/activate`)).status).toBe(200)
   })
   it('purchase_order needs a recorded reference', async () => {

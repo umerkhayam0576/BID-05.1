@@ -5,7 +5,8 @@ import { db } from '../db'
 import { recordSystemAudit } from '../audit/auditLog'
 import { memberships, mobileDevices, userCredentials, users } from '../db/app-schema'
 import { requireAuthentication } from '../auth/middleware'
-import { normalizeEmail, verifyPassword } from '../auth/service'
+import { burnPasswordTime, normalizeEmail, verifyPassword } from '../auth/service'
+import { checkSecondFactor, isMfaEnabled, mfaEnforced, roleRequiresMfa } from '../auth/mfa'
 import { bodyEmail, rateLimit } from '../middleware/rateLimit'
 import {
   MobileAuthError, checkDevicePolicy, issueSession, markStepUp, mobilePolicy, parseDevice, requireStepUp, revokeAllForUser, revokeDevice, revokeSession, rotateRefresh, upsertDevice,
@@ -33,7 +34,7 @@ mobileRoutes.get('/policy', (_req, res) => {
   res.json(mobilePolicy())
 })
 
-mobileRoutes.post('/auth/login', rateLimit({ name: 'mobile-login', windowMs: 900_000, max: 10, keyOf: bodyEmail }), async (req, res) => {
+mobileRoutes.post('/auth/login', rateLimit({ name: 'mobile-login-address', windowMs: 900_000, max: 60 }), rateLimit({ name: 'mobile-login-account', windowMs: 900_000, max: 20, keyOf: bodyEmail, ignoreIp: true }), rateLimit({ name: 'mobile-login', windowMs: 900_000, max: 10, keyOf: bodyEmail }), async (req, res) => {
   try {
     const email = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : ''
     const password = typeof req.body?.password === 'string' ? req.body.password : ''
@@ -42,7 +43,18 @@ mobileRoutes.post('/auth/login', rateLimit({ name: 'mobile-login', windowMs: 900
     checkDevicePolicy(device)
     const [user] = await db.select({ id: users.id, email: users.email, displayName: users.displayName, status: users.status }).from(users).where(eq(users.email, email)).limit(1)
     const [credential] = user ? await db.select({ passwordHash: userCredentials.passwordHash }).from(userCredentials).where(eq(userCredentials.userId, user.id)).limit(1) : []
+    if (!user || !credential) await burnPasswordTime(password)
     if (!user || user.status !== 'active' || !credential || !(await verifyPassword(password, credential.passwordHash))) throw new MobileAuthError(401, 'Invalid email or password')
+    // Two-step sign-in: with it on, the app must also send the 6-digit code (or a recovery code); with it required for the person's role
+    // but not yet set up, they finish setting it up on the website first.
+    if (await isMfaEnabled(user.id)) {
+      const mfaCode = typeof req.body?.mfaCode === 'string' ? req.body.mfaCode.trim() : ''
+      const recoveryCode = typeof req.body?.recoveryCode === 'string' ? req.body.recoveryCode.trim() : ''
+      if (!mfaCode && !recoveryCode) throw new MobileAuthError(401, 'Enter the 6-digit code from your authenticator app.', 'mfa_required')
+      if (!(await checkSecondFactor(user.id, { code: mfaCode, recoveryCode }))) throw new MobileAuthError(401, 'That code is not right.', 'mfa_invalid')
+    } else if (mfaEnforced() && await roleRequiresMfa(user.id)) {
+      throw new MobileAuthError(403, 'Your role needs two-step sign-in. Set it up on the website under Profile, Security, then sign in here.', 'mfa_setup_required')
+    }
     const row = await upsertDevice(user.id, device, req.ip ?? null)
     const tokens = await issueSession(user.id, row.id)
     await auditEverywhere(user.id, 'mobile.signed_in', row.id, { device: row.name, platform: row.platform, appVersion: row.appVersion })

@@ -6,7 +6,7 @@ import { and, desc, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm'
 import { db } from '../db'
 import { assertPermission, resolveAuthorizationContext } from '../auth/authorization'
 import { recordAudit } from '../audit/auditLog'
-import { clients, memberships, notifications, projectAccess, projects, salesActivities, salesLeadOwnershipEvents, salesLeads, salesQuoteItems, salesQuotes, services, projectTemplates, telephonyCalls, users } from '../db/app-schema'
+import { clients, memberships, notifications, projectAccess, projects, salesActivities, salesLeadOwnershipEvents, salesLeads, salesQuoteItems, salesQuotes, services, projectTemplates, telephonyCalls, users, workspaces } from '../db/app-schema'
 import { findDuplicateLeads, isEmail, normalizeEmail } from './leadMatching'
 import { normalizePhone } from '../telephony/adapters'
 import { recordClientAcquisition } from '../commissions/engine'
@@ -20,6 +20,8 @@ type QuoteItemRow = typeof salesQuoteItems.$inferSelect
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const STAGES = ['new', 'qualified', 'discovery', 'proposal', 'negotiation', 'won', 'lost'] as const
+const DEFAULT_STAGES = STAGES.map((key) => ({ key, label: key.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase()) }))
+type SalesStage = { key: string; label: string }
 const TEMPERATURES = ['cold', 'warm', 'hot'] as const
 const ACTIVITY_TYPES = ['call', 'email', 'meeting', 'task', 'note'] as const
 
@@ -137,6 +139,23 @@ function currencyCode(value: unknown): string {
   return currency
 }
 
+async function salesStagesFor(workspaceId: string): Promise<SalesStage[]> {
+  const [workspace] = await db.select({ metadata: workspaces.metadata }).from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1)
+  const configured = (workspace?.metadata as Record<string, unknown> | undefined)?.salesStages
+  if (configured === undefined) return DEFAULT_STAGES
+  if (!Array.isArray(configured) || configured.length < 2 || configured.length > 20) throw new HttpError(500, 'Company sales stage configuration is invalid')
+  const stages = configured.map((item) => {
+    if (!item || typeof item !== 'object' || !('key' in item) || !('label' in item) ||
+      typeof item.key !== 'string' || typeof item.label !== 'string') throw new HttpError(500, 'Company sales stage configuration is invalid')
+    return { key: item.key, label: item.label }
+  })
+  if (stages.some((stage) => !/^[a-z][a-z0-9_]{0,39}$/.test(stage.key) || !stage.label.trim() || stage.label.length > 60) ||
+    new Set(stages.map((stage) => stage.key)).size !== stages.length || !stages.some((stage) => stage.key === 'won') || !stages.some((stage) => stage.key === 'lost')) {
+    throw new HttpError(500, 'Company sales stage configuration is invalid')
+  }
+  return stages
+}
+
 function emailAddress(value: unknown): string {
   const email = requiredText(value, 'clientEmail', 254).toLowerCase()
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, 'clientEmail must be a valid email address')
@@ -248,11 +267,58 @@ async function ownedLead(workspaceId: string, leadId: string) {
   return lead
 }
 
+salesRoutes.get('/stages', async (req, res) => {
+  try {
+    const { workspaceId, context } = await authorize(req, 'sales.view')
+    return res.json({ stages: await salesStagesFor(workspaceId), canManage: context.permissions.includes('sales.manage') })
+  } catch (error) {
+    return errorResponse(res, error, 'Failed to load sales stages')
+  }
+})
+
+salesRoutes.put('/stages', async (req, res) => {
+  try {
+    const { workspaceId } = await authorize(req, 'sales.manage')
+    const raw = req.body?.stages
+    if (!Array.isArray(raw) || raw.length < 2 || raw.length > 20) throw new HttpError(400, 'Provide between 2 and 20 sales stages')
+    const stages = raw.map((item: unknown) => {
+      if (!item || typeof item !== 'object') throw new HttpError(400, 'Invalid sales stage')
+      const value = item as Record<string, unknown>
+      const key = typeof value.key === 'string' ? value.key.trim() : ''
+      const label = typeof value.label === 'string' ? value.label.trim() : ''
+      if (!/^[a-z][a-z0-9_]{0,39}$/.test(key)) throw new HttpError(400, 'Stage keys must use lowercase letters, numbers, and underscores')
+      if (!label || label.length > 60) throw new HttpError(400, 'Stage labels must be between 1 and 60 characters')
+      return { key, label }
+    })
+    if (new Set(stages.map((stage) => stage.key)).size !== stages.length) throw new HttpError(400, 'Stage keys must be unique')
+    if (new Set(stages.map((stage) => stage.label.toLowerCase())).size !== stages.length) throw new HttpError(400, 'Stage labels must be unique')
+    if (!stages.some((stage) => stage.key === 'won') || !stages.some((stage) => stage.key === 'lost')) {
+      throw new HttpError(400, 'Keep both Won and Lost stages so completed sales remain distinguishable')
+    }
+
+    const current = await salesStagesFor(workspaceId)
+    const removed = current.map((stage) => stage.key).filter((key) => !stages.some((stage) => stage.key === key))
+    for (const key of removed) {
+      const [lead] = await db.select({ id: salesLeads.id }).from(salesLeads)
+        .where(and(eq(salesLeads.workspaceId, workspaceId), eq(salesLeads.stage, key))).limit(1)
+      if (lead) throw new HttpError(409, `Move leads out of "${current.find((stage) => stage.key === key)?.label ?? key}" before removing that stage`)
+    }
+    await db.update(workspaces).set({
+      metadata: sql`jsonb_set(coalesce(${workspaces.metadata}, '{}'::jsonb), '{salesStages}', ${JSON.stringify(stages)}::jsonb, true)`,
+    }).where(eq(workspaces.id, workspaceId))
+    await recordAudit(req, { workspaceId, action: 'sales.stages_updated', entityType: 'workspace', entityId: workspaceId, before: current, after: stages })
+    return res.json({ stages })
+  } catch (error) {
+    return errorResponse(res, error, 'Failed to save sales stages')
+  }
+})
+
 salesRoutes.get('/leads', async (req, res) => {
   try {
     const { workspaceId, context } = await authorize(req, 'sales.view')
+    const stages = await salesStagesFor(workspaceId)
     const rawStage = typeof req.query.stage === 'string' ? req.query.stage : ''
-    if (rawStage && rawStage !== 'all' && !STAGES.includes(rawStage as typeof STAGES[number])) {
+    if (rawStage && rawStage !== 'all' && !stages.some((stage) => stage.key === rawStage)) {
       throw new HttpError(400, 'Invalid lead stage')
     }
     const rawLimit = typeof req.query.limit === 'string' ? Number(req.query.limit) : 50
@@ -280,13 +346,15 @@ salesRoutes.get('/leads', async (req, res) => {
 salesRoutes.post('/leads', async (req, res) => {
   try {
     const { workspaceId, context } = await authorize(req, 'sales.manage')
+    const stages = await salesStagesFor(workspaceId)
     const body = req.body ?? {}
     if (body.ownerUserId != null && body.ownerUserId !== context.userId) {
       assertPermission(context, 'sales.leads.assign')
     }
     const ownerUserId = body.ownerUserId == null ? context.userId : requiredText(body.ownerUserId, 'ownerUserId', 200)
     await requireActiveMember(workspaceId, ownerUserId)
-    const stage = body.stage == null ? 'new' : enumValue(body.stage, STAGES, 'lead stage')
+    const stage = body.stage == null ? (stages.find((item) => !['won', 'lost'].includes(item.key))?.key ?? 'new') : requiredText(body.stage, 'lead stage', 40)
+    if (!stages.some((item) => item.key === stage)) throw new HttpError(400, 'Invalid lead stage')
     const temperature = body.temperature == null ? 'warm' : enumValue(body.temperature, TEMPERATURES, 'lead temperature')
 
     const email = optionalEmail(body.email)
@@ -338,6 +406,7 @@ salesRoutes.post('/leads', async (req, res) => {
 salesRoutes.patch('/leads/:leadId', async (req, res) => {
   try {
     const { workspaceId } = await authorize(req, 'sales.manage')
+    const stages = await salesStagesFor(workspaceId)
     const leadId = idParam(req.params.leadId, 'Lead not found')
     const lead = await ownedLead(workspaceId, leadId)
     const body = req.body ?? {}
@@ -351,7 +420,9 @@ salesRoutes.patch('/leads/:leadId', async (req, res) => {
     if (Object.prototype.hasOwnProperty.call(body, 'notes')) updates.notes = optionalText(body.notes, 'notes')
     if (Object.prototype.hasOwnProperty.call(body, 'estimatedValue')) updates.estimatedValue = money(body.estimatedValue)
     if (Object.prototype.hasOwnProperty.call(body, 'stage')) {
-      updates.stage = enumValue(body.stage, STAGES, 'lead stage')
+      const stage = requiredText(body.stage, 'lead stage', 40)
+      if (!stages.some((item) => item.key === stage)) throw new HttpError(400, 'Invalid lead stage')
+      updates.stage = stage
     }
     if (Object.prototype.hasOwnProperty.call(body, 'temperature')) {
       updates.temperature = enumValue(body.temperature, TEMPERATURES, 'lead temperature')

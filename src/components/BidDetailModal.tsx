@@ -16,12 +16,14 @@ interface BidDetailModalProps {
   bid: BidItem | null;
   onClose: () => void;
   onOpenDeltaModal?: () => void;
+  onSetStatus?: (bidId: string, status: BidItem['status']) => void;
 }
 
 export const BidDetailModal: React.FC<BidDetailModalProps> = ({
   bid,
   onClose,
   onOpenDeltaModal,
+  onSetStatus,
 }) => {
   if (!bid) return null;
 
@@ -135,6 +137,21 @@ export const BidDetailModal: React.FC<BidDetailModalProps> = ({
             </div>
           )}
         </div>
+
+        {onSetStatus && (
+          <div className="px-5 py-3 border-t border-[#222a3d] flex flex-wrap items-center gap-2">
+            <span className="text-[10px] font-mono uppercase text-[#86948a] mr-1">Stage</span>
+            {([['active', 'Estimating'], ['submitted', 'Submitted'], ['under_review', 'Under review'], ['awarded', 'Awarded'], ['lost', 'Lost']] as const).map(([value, text]) => (
+              <button
+                key={value}
+                onClick={() => onSetStatus(bid.id, value)}
+                className={`px-2.5 py-1 rounded text-[11px] font-mono border cursor-pointer ${bid.status === value ? 'bg-[#4edea3]/20 text-[#4edea3] border-[#4edea3]/40' : 'text-[#86948a] border-[#222a3d] hover:text-[#dae2fd]'}`}
+              >
+                {text}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Footer */}
         <div className="px-5 py-3 border-t border-[#222a3d] bg-[#171f33] flex justify-end">

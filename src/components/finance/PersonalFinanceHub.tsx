@@ -6,13 +6,6 @@ import {
   GovernanceChangeRequest,
   WealthNavTabId,
 } from '../../types/wealth';
-import {
-  INITIAL_COMPANIES,
-  INITIAL_WEALTH_METRICS,
-  INITIAL_LEDGER_EVENTS,
-  INITIAL_GOVERNANCE_REQUESTS,
-} from '../../data/wealthData';
-
 // Layout and Views
 import { WealthSidebar } from '../wealth/WealthSidebar';
 import { WealthTopHeader } from '../wealth/WealthTopHeader';
@@ -68,6 +61,34 @@ const EMPTY_WORKSPACE_PRESENTATION: Omit<CompanyEntity, 'id' | 'name'> = {
   capTable: [],
 };
 
+const EMPTY_METRICS: KeyWealthMetrics = {
+  currency: 'USD',
+  personalCash: 0, chaseChecking: 0, hysa: 0, companyInterests: 0, capitalInvested: 0, profitAttributed: 0,
+  distributionsReceived: 0, unpaidDeclaredDistributions: 0, personalNetWorth: 0, investmentPortfolios: 0,
+  realEstateProperty: 0, personalLiabilities: 0, personalOperatingInflow: 0, monthlySalary: 0, monthlyAdvisory: 0,
+};
+
+interface LiveWealthPayload {
+  currency: string;
+  counts: { accountCount: number; assetCount: number; liabilityCount: number };
+  totals: Record<string, string>;
+  accounts: Array<{ id: string; name: string; accountType: string; currency: string; balance: string }>;
+  inflowByCategory: Array<{ category: string; amount: string }>;
+  ledger: Array<{ id: string; classification: LedgerEvent['classification']; entityName: string; entityId: string; referenceId: string; scopeDetails: string; accountingDate: string; cashEffect: number; currency: string; isAccruedNonCash?: boolean }>;
+  governance: Array<{ id: string; workspaceId: string; entityName: string; status: string; title: string; proposedChange: string; effectiveDate: string; summary: string; priorOwnership: GovernanceChangeRequest['priorOwnership']; proposedOwnership: GovernanceChangeRequest['proposedOwnership']; votingStatus: GovernanceChangeRequest['votingStatus'] }>;
+}
+
+interface PersonalWealthSummary {
+  accountCount: number;
+  cashBalance: number;
+  assetTotal: number;
+  assetCount: number;
+  liabilityTotal: number;
+  liabilityCount: number;
+  income: number;
+  expenses: number;
+}
+
 export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
   onSwitchWorkspace,
   onOpenStudio,
@@ -75,30 +96,18 @@ export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
   activeWorkspace,
   onLogout,
 }) => {
-  const [companies, setCompanies] = useState<CompanyEntity[]>(() => {
-    // Only companies that really exist on the server are kept between visits; sample companies are never shown.
-    try {
-      const saved = JSON.parse(localStorage.getItem('bid_exact_wealth_companies') || '[]') as CompanyEntity[];
-      return saved.filter((c) => !!c.workspaceId);
-    } catch {
-      return [];
-    }
-  });
-
-  const [metrics, setMetrics] = useState<KeyWealthMetrics>(() => {
-    const saved = localStorage.getItem('bid_exact_wealth_metrics');
-    return saved ? JSON.parse(saved) : INITIAL_WEALTH_METRICS;
-  });
-
-  const [ledgerEvents, setLedgerEvents] = useState<LedgerEvent[]>(() => {
-    const saved = localStorage.getItem('bid_exact_wealth_ledger');
-    return saved ? JSON.parse(saved) : INITIAL_LEDGER_EVENTS;
-  });
-
-  const [governanceRequests, setGovernanceRequests] = useState<GovernanceChangeRequest[]>(() => {
-    const saved = localStorage.getItem('bid_exact_wealth_governance');
-    return saved ? JSON.parse(saved) : INITIAL_GOVERNANCE_REQUESTS;
-  });
+  const [companies, setCompanies] = useState<CompanyEntity[]>([]);
+  const [metrics, setMetrics] = useState<KeyWealthMetrics>(EMPTY_METRICS);
+  const [ledgerEvents, setLedgerEvents] = useState<LedgerEvent[]>([]);
+  const [governanceRequests, setGovernanceRequests] = useState<GovernanceChangeRequest[]>([]);
+  const [wealthLoading, setWealthLoading] = useState(true);
+  const [wealthError, setWealthError] = useState('');
+  const [companyError, setCompanyError] = useState('');
+  const [personalAccounts, setPersonalAccounts] = useState<LiveWealthPayload['accounts']>([]);
+  const [personalSummary, setPersonalSummary] = useState<PersonalWealthSummary | null>(null);
+  const [wealthRevision, setWealthRevision] = useState(0);
+  const [companyRevision, setCompanyRevision] = useState(0);
+  const [companiesLoaded, setCompaniesLoaded] = useState(false);
 
   const [activeEntityId, setActiveEntityId] = useState<string | null>(() => {
     const saved = localStorage.getItem('bid_exact_wealth_active_entity');
@@ -123,10 +132,6 @@ export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
-  useEffect(() => {
-    localStorage.setItem('bid_exact_wealth_companies', JSON.stringify(companies));
-  }, [companies]);
-
   // Tenant source of truth: company workspaces come from the SaaS API.
   // Keep existing local company data only as presentation/finance metadata; never use
   // the legacy UI id as the tenant identity for secured backend requests.
@@ -134,8 +139,10 @@ export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
     let cancelled = false;
 
     const loadWorkspaceCompanies = async () => {
+      setCompaniesLoaded(false);
+      setCompanyError('');
       try {
-        const response = await fetch('/api/entities', { credentials: 'include' });
+        const response = await fetch('/api/entities?scope=owned', { credentials: 'include' });
         const payload = await response.json().catch(() => ({}));
         if (!response.ok || !Array.isArray(payload.entities)) {
           throw new Error(payload.error || 'Unable to load company workspaces');
@@ -145,6 +152,7 @@ export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
           id: string;
           name: string;
           legalStructure?: string;
+          currency?: string;
           industryType?: string;
           industryLabel?: string | null;
           ownershipPercent?: string | number;
@@ -153,13 +161,12 @@ export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
         }>;
 
         if (cancelled) return;
-
+        setCompanyError('');
         setCompanies((currentCompanies) =>
           serverEntities.map((entity, index) => {
             const existing = currentCompanies.find(
               (company) =>
-                company.workspaceId === entity.id ||
-                company.name.trim().toLowerCase() === entity.name.trim().toLowerCase()
+                company.workspaceId === entity.id
             );
 
             const ownershipPercent = Number(entity.ownershipPercent ?? existing?.legalOwnershipPercent ?? 0);
@@ -176,6 +183,7 @@ export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
               }),
               id: existing?.id || 'workspace-' + entity.id,
               workspaceId: entity.id,
+              currency: entity.currency,
               name: entity.name,
               industry: entity.industryLabel?.trim() || {
                 services: 'Services',
@@ -214,12 +222,13 @@ export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
 
         // Fill in each company's figures from its dashboard: what it is worth, its profit, what has been paid out and who owns it.
         const dashboards = await Promise.all(serverEntities.map(async (entity) => {
-          try {
-            const r = await fetch(`/api/entities/${encodeURIComponent(entity.id)}/dashboard`, { credentials: 'include' });
-            return r.ok ? { id: entity.id, data: await r.json() } : null;
-          } catch { return null; }
+          const r = await fetch(`/api/entities/${encodeURIComponent(entity.id)}/dashboard`, { credentials: 'include' });
+          const data = await r.json().catch(() => null);
+          if (!r.ok) throw new Error(data?.error || `Unable to load ${entity.name}'s company records (${r.status})`);
+          return { id: entity.id, data };
         }));
         if (cancelled) return;
+        setCompaniesLoaded(true);
         setCompanies((current) => current.map((company) => {
           const hit = dashboards.find((d) => d && d.id === company.workspaceId);
           if (!hit) return company;
@@ -245,8 +254,10 @@ export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
           } as CompanyEntity;
         }));
       } catch (error) {
-        // Keep the last local snapshot visible if the workspace API is temporarily unavailable.
-        // Ownership & Legal will still refuse tenant-scoped requests without workspaceId.
+        if (cancelled) return;
+        setCompanies([]);
+        setCompaniesLoaded(true);
+        setCompanyError(error instanceof Error ? error.message : 'Unable to load your registered companies.')
         console.error('Unable to load SaaS company workspaces', error);
       }
     };
@@ -255,19 +266,76 @@ export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [companyRevision]);
 
   useEffect(() => {
-    localStorage.setItem('bid_exact_wealth_metrics', JSON.stringify(metrics));
-  }, [metrics]);
+    let cancelled = false;
+    const load = async () => {
+      setWealthLoading(true);
+      setWealthError('');
+      try {
+        const response = await fetch('/api/personal-finance/wealth', { credentials: 'include', headers: { Accept: 'application/json' } });
+        const payload = await response.json().catch(() => null) as LiveWealthPayload | { error?: string } | null;
+        if (!response.ok || !payload || !('totals' in payload)) throw new Error(payload && 'error' in payload && payload.error ? payload.error : `Unable to load personal wealth (${response.status})`);
+        if (cancelled) return;
+        setPersonalAccounts(payload.accounts);
+        const total = (key: string) => Number(payload.totals[key] ?? 0);
+        setPersonalSummary({
+          accountCount: payload.counts.accountCount,
+          cashBalance: total('cash'),
+          assetTotal: total('investments') + total('otherAssets') + total('propertyValue'),
+          assetCount: payload.counts.assetCount,
+          liabilityTotal: total('liabilities'),
+          liabilityCount: payload.counts.liabilityCount,
+          income: total('inflow30Days'),
+          expenses: total('outflow30Days'),
+        });
+        const salary = payload.inflowByCategory?.filter((x) => /salary/i.test(x.category)).reduce((sum, x) => sum + Number(x.amount), 0) ?? 0;
+        const advisory = payload.inflowByCategory?.filter((x) => /advisory/i.test(x.category)).reduce((sum, x) => sum + Number(x.amount), 0) ?? 0;
+        setMetrics({
+          currency: payload.currency || 'USD',
+          personalCash: total('cash'),
+          chaseChecking: payload.accounts.filter((a) => a.accountType === 'checking' && a.currency === payload.currency).reduce((sum, a) => sum + Number(a.balance), 0),
+          hysa: payload.accounts.filter((a) => a.accountType === 'savings' && a.currency === payload.currency).reduce((sum, a) => sum + Number(a.balance), 0),
+          companyInterests: total('companyInterests'),
+          capitalInvested: total('capitalInvested'),
+          profitAttributed: total('profitAttributed'),
+          distributionsReceived: total('distributionsReceived'),
+          unpaidDeclaredDistributions: total('unpaidDeclaredDistributions'),
+          personalNetWorth: total('personalNetWorth'),
+          investmentPortfolios: total('investments'),
+          realEstateProperty: total('propertyValue'),
+          personalLiabilities: total('liabilities'),
+          personalOperatingInflow: total('inflow30Days'),
+          monthlySalary: salary,
+          monthlyAdvisory: advisory,
+        });
+        setLedgerEvents(payload.ledger.map((event) => ({ ...event })));
+        setGovernanceRequests(payload.governance.map((request) => ({
+          id: request.id, entityId: request.workspaceId, entityName: request.entityName, title: request.title,
+          proposedChange: request.proposedChange, effectiveDate: request.effectiveDate, status: request.status, summary: request.summary,
+          priorOwnership: request.priorOwnership, proposedOwnership: request.proposedOwnership, votingStatus: request.votingStatus,
+        })));
+      } catch (error) {
+        if (cancelled) return;
+        setMetrics(EMPTY_METRICS);
+        setLedgerEvents([]);
+        setGovernanceRequests([]);
+        setPersonalAccounts([]);
+        setPersonalSummary(null);
+        setWealthError(error instanceof Error ? error.message : 'Unable to load personal wealth figures.');
+      } finally {
+        if (!cancelled) setWealthLoading(false);
+      }
+    };
+    void load();
+    return () => { cancelled = true; };
+  }, [wealthRevision]);
 
   useEffect(() => {
-    localStorage.setItem('bid_exact_wealth_ledger', JSON.stringify(ledgerEvents));
-  }, [ledgerEvents]);
-
-  useEffect(() => {
-    localStorage.setItem('bid_exact_wealth_governance', JSON.stringify(governanceRequests));
-  }, [governanceRequests]);
+    if (!companiesLoaded) return;
+    if (activeEntityId && !companies.some((company) => company.id === activeEntityId)) setActiveEntityId(null);
+  }, [activeEntityId, companies, companiesLoaded]);
 
   useEffect(() => {
     localStorage.setItem('bid_exact_wealth_active_entity', JSON.stringify(activeEntityId));
@@ -298,154 +366,48 @@ export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
   const handleAddCompany = (
     newCompanyData: Omit<CompanyEntity, 'id' | 'equityPositionValue' | 'attributedProfit'>
   ) => {
-    const equityValue = (newCompanyData.enterpriseValuation * newCompanyData.legalOwnershipPercent) / 100;
-    const attrProfit = (newCompanyData.companyNetProfit * newCompanyData.profitSharePercent) / 100;
-
-    const newCompany: CompanyEntity = {
-      ...newCompanyData,
-      // Keep the id given by the registration (it matches the company's workspace), so the next sync with the server finds it instead of adding a copy.
-      id: (newCompanyData as Partial<CompanyEntity>).id || `comp-${Date.now()}`,
-      equityPositionValue: equityValue,
-      attributedProfit: attrProfit,
-    };
-
-    setCompanies((prev) => [...prev, newCompany]);
-    setMetrics((prev) => ({
-      ...prev,
-      personalNetWorth: prev.personalNetWorth + equityValue,
-      companyInterests: prev.companyInterests + equityValue,
-      capitalInvested: prev.capitalInvested + newCompanyData.contributedCapital,
-      profitAttributed: prev.profitAttributed + attrProfit,
-      distributionsReceived: prev.distributionsReceived + newCompanyData.distributionsReceived,
-    }));
-    setPendingEntityId(newCompany.id);
+    const workspaceId = newCompanyData.workspaceId;
+    if (!workspaceId) {
+      setCompanyError('The company was created without a workspace id and cannot be opened.');
+      return;
+    }
+    setPendingEntityId(`workspace-${workspaceId}`);
+    setCompaniesLoaded(false);
+    setCompanyRevision((revision) => revision + 1);
   };
 
-  const handleDeleteCompany = (id: string) => {
-    const toRemove = companies.find((c) => c.id === id);
-    if (!toRemove) return;
-
-    setCompanies((prev) => prev.filter((c) => c.id !== id));
-    if (activeEntityId === id) {
-      setActiveEntityId(null);
-    }
-    setMetrics((prev) => ({
-      ...prev,
-      personalNetWorth: Math.max(0, prev.personalNetWorth - toRemove.equityPositionValue),
-      companyInterests: Math.max(0, prev.companyInterests - toRemove.equityPositionValue),
-      capitalInvested: Math.max(0, prev.capitalInvested - toRemove.contributedCapital),
-      profitAttributed: Math.max(0, prev.profitAttributed - toRemove.attributedProfit),
-    }));
+  const handleRecordCapital = async (event: { classification: 'Capital Contribution' | 'Loan Repayment'; workspaceId: string; amount: string; eventDate: string; accountId: string; notes: string }) => {
+    const response = await fetch('/api/personal-finance/wealth/events', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        kind: event.classification === 'Capital Contribution' ? 'capital_contribution' : 'loan_repayment',
+        workspaceId: event.workspaceId, amount: event.amount, eventDate: event.eventDate, accountId: event.accountId, notes: event.notes,
+      }),
+    });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(payload?.error || `Could not record this transaction (${response.status})`);
+    setWealthRevision((revision) => revision + 1);
+    setCompanyRevision((revision) => revision + 1);
   };
 
-  const handleRecordCapital = (eventData: Omit<LedgerEvent, 'id'>) => {
-    const newEvent: LedgerEvent = {
-      ...eventData,
-      id: `evt-${Date.now()}`,
-    };
-    setLedgerEvents((prev) => [newEvent, ...prev]);
-
-    if (eventData.classification === 'Distribution Payout') {
-      const amount = eventData.cashEffect;
-      setMetrics((prev) => ({
-        ...prev,
-        personalCash: prev.personalCash + amount,
-        chaseChecking: prev.chaseChecking + amount,
-        distributionsReceived: prev.distributionsReceived + amount,
-        personalNetWorth: prev.personalNetWorth + amount,
-      }));
-      setCompanies((prev) =>
-        prev.map((c) =>
-          c.id === eventData.entityId
-            ? {
-                ...c,
-                distributionsReceived: c.distributionsReceived + amount,
-                distributionsPending: Math.max(0, c.distributionsPending - amount),
-              }
-            : c
-        )
-      );
-    } else if (eventData.classification === 'Capital Contribution') {
-      const injectedAmount = Math.abs(eventData.cashEffect);
-      setMetrics((prev) => ({
-        ...prev,
-        personalCash: Math.max(0, prev.personalCash - injectedAmount),
-        chaseChecking: Math.max(0, prev.chaseChecking - injectedAmount),
-        capitalInvested: prev.capitalInvested + injectedAmount,
-      }));
-      setCompanies((prev) =>
-        prev.map((c) =>
-          c.id === eventData.entityId
-            ? {
-                ...c,
-                contributedCapital: c.contributedCapital + injectedAmount,
-                enterpriseValuation: c.enterpriseValuation + injectedAmount,
-                equityPositionValue:
-                  ((c.enterpriseValuation + injectedAmount) * c.legalOwnershipPercent) / 100,
-              }
-            : c
-        )
-      );
-    } else if (eventData.classification === 'Profit Allocation') {
-      const profit = eventData.cashEffect;
-      setMetrics((prev) => ({
-        ...prev,
-        profitAttributed: prev.profitAttributed + profit,
-      }));
+  const openGovernanceWorkspace = (request: GovernanceChangeRequest) => {
+    const company = companies.find((item) => item.workspaceId === request.entityId);
+    if (!company?.workspaceId || !onOpenLiveStudio) {
+      setCompanyError('Open the company workspace to review this ownership change.');
+      return;
     }
-  };
-
-  const handleResolveGovernance = (reqId: string, approved: boolean) => {
-    setGovernanceRequests((prev) =>
-      prev.map((r) =>
-        r.id === reqId
-          ? {
-              ...r,
-              status: approved ? 'Approved by Board' : 'Rejected by Principal',
-            }
-          : r
-      )
-    );
-
-    if (approved) {
-      const target = governanceRequests.find((r) => r.id === reqId);
-      if (target && target.entityId === 'be-llc') {
-        setCompanies((prev) =>
-          prev.map((c) =>
-            c.id === 'be-llc'
-              ? {
-                  ...c,
-                  legalOwnershipPercent: 40.0,
-                  equityPositionValue: (c.enterpriseValuation * 40.0) / 100,
-                  capTable: [
-                    {
-                      name: 'Ahmad Khan',
-                      role: 'Co-Founder & CEO',
-                      percentage: 60.0,
-                      initialInvestment: 50000,
-                      votingRights: true,
-                    },
-                    {
-                      name: 'Umer (Principal)',
-                      role: 'Co-Founder & Partner',
-                      percentage: 40.0,
-                      initialInvestment: 50000,
-                      votingRights: true,
-                    },
-                  ],
-                }
-              : c
-          )
-        );
-      }
-    }
+    onOpenLiveStudio({ workspaceId: company.workspaceId, name: company.name, industry: company.industry });
   };
 
   const currentCompany = companies.find((c) => c.id === activeEntityId) || null;
-  // A real company opens the Studio on its own records. Only the demo company (or a person with no real company yet) gets the sample Studio.
+  // The Studio opens the original (sample-data) Studio for every company. The live-records Studio is still available through
+  // onOpenLiveStudio (used by governance links); set localStorage 'bid_exact_use_live_studio' to 'true' to send real companies there again.
+  const USE_LIVE_STUDIO = (() => { try { return localStorage.getItem('bid_exact_use_live_studio') === 'true' } catch { return false } })();
   const openStudio = () => {
     const real = (c: typeof companies[number] | null | undefined) => (c && c.id !== 'bid-exact' && c.workspaceId ? c : null);
-    const target = real(currentCompany) ?? companies.map(real).find(Boolean);
+    const target = USE_LIVE_STUDIO ? (real(currentCompany) ?? companies.map(real).find(Boolean)) : null;
     if (target?.workspaceId && onOpenLiveStudio) onOpenLiveStudio({ workspaceId: target.workspaceId, name: target.name, industry: target.industry });
     else onOpenStudio();
   };
@@ -474,6 +436,7 @@ export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
           isOpen={isRecordCapitalOpen}
           onClose={() => setIsRecordCapitalOpen(false)}
           companies={companies}
+          accounts={personalAccounts}
           activeEntityId={currentCompany.id}
           onRecordEvent={handleRecordCapital}
         />
@@ -511,13 +474,19 @@ export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
         />
 
         <main id="wealth-main-scroll" className="flex-1 overflow-y-auto bg-[#0b1326] relative">
+          {(wealthError || companyError) && <div role="alert" className="mx-4 mt-4 rounded-lg border border-red-400/30 bg-red-950/30 px-4 py-3 text-sm text-red-200">
+            {wealthError && <p>Personal wealth figures are unavailable: {wealthError}</p>}
+            {companyError && <p>Registered company data is unavailable: {companyError}</p>}
+          </div>}
+          {wealthLoading && <p role="status" className="mx-4 mt-4 text-xs text-[#86948a]">Loading live personal wealth records…</p>}
           {activeTab === 'personal-financial-overview' ? (
             <WealthCommandDashboard
               companies={companies}
               metrics={metrics}
+              personalSummary={personalSummary}
               ledgerEvents={ledgerEvents}
               governanceRequests={governanceRequests.filter(
-                (r) => r.status.includes('Awaiting') || r.status.includes('Pending')
+                (r) => ['pending', 'draft', 'needs_revision'].includes(r.status.toLowerCase())
               )}
               onSelectEntity={handleSelectEntity}
               onOpenAddCompany={() => setIsAddCompanyOpen(true)}
@@ -536,7 +505,6 @@ export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
               companies={companies}
               onSelectEntity={handleSelectEntity}
               onOpenAddCompany={() => setIsAddCompanyOpen(true)}
-              onDeleteCompany={handleDeleteCompany}
               privacyMode={privacyMode}
             />
           ) : activeTab === 'group-command-center' ? (
@@ -588,6 +556,7 @@ export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
         isOpen={isRecordCapitalOpen}
         onClose={() => setIsRecordCapitalOpen(false)}
         companies={companies}
+        accounts={personalAccounts}
         activeEntityId={activeEntityId}
         onRecordEvent={handleRecordCapital}
       />
@@ -599,7 +568,7 @@ export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
           setSelectedGovRequest(null);
         }}
         request={selectedGovRequest}
-        onResolve={handleResolveGovernance}
+        onOpenWorkspace={openGovernanceWorkspace}
       />
 
       <WealthExportPdfModal

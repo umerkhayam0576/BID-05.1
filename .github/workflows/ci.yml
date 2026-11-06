@@ -23,3 +23,15 @@ jobs:
         run: npm run test:int
       - name: Production build
         run: npm run build
+      - name: Dependency advisories (production dependencies; high and critical fail the build)
+        run: npm audit --omit=dev --audit-level=high
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Scan the whole history for committed secrets
+        run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest detect --source /repo --no-banner --redact --exit-code 1

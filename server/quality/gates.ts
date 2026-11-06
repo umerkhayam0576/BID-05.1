@@ -4,6 +4,7 @@ import {
   deliverableDefects, deliverableReviews, deliveries, deliveryEvents, projectDeliverables, projectSettings, users, workspaces,
 } from '../db/app-schema'
 import { enqueue } from '../jobs/queue'
+import { moneyText, owingOnProject, queueClientTexts } from '../payments/links'
 
 /**
  * Rules and records for quality review and delivery. Kept free of HTTP so the project routes, the quality routes and the
@@ -19,14 +20,15 @@ export interface QualitySettings {
   notifyClientsByEmail: boolean
   acceptanceReminderDays: number | null
   remindClients: boolean
+  smsClients: boolean
 }
 
-export const DEFAULT_QUALITY_SETTINGS: QualitySettings = { qaRequired: false, notifyClientsByEmail: true, acceptanceReminderDays: null, remindClients: false }
+export const DEFAULT_QUALITY_SETTINGS: QualitySettings = { qaRequired: false, notifyClientsByEmail: true, acceptanceReminderDays: null, remindClients: false, smsClients: false }
 
 export async function qualitySettings(workspaceId: string): Promise<QualitySettings> {
   const [row] = await db.select().from(projectSettings).where(eq(projectSettings.workspaceId, workspaceId)).limit(1)
   if (!row) return DEFAULT_QUALITY_SETTINGS
-  return { qaRequired: row.qaRequired, notifyClientsByEmail: row.notifyClientsByEmail, acceptanceReminderDays: row.acceptanceReminderDays, remindClients: row.remindClients }
+  return { qaRequired: row.qaRequired, notifyClientsByEmail: row.notifyClientsByEmail, acceptanceReminderDays: row.acceptanceReminderDays, remindClients: row.remindClients, smsClients: row.smsClients }
 }
 
 type DeliverableRow = typeof projectDeliverables.$inferSelect
@@ -94,6 +96,14 @@ export async function recordDelivery(args: {
   }).returning()
   await db.insert(deliveryEvents).values({ workspaceId, deliveryId: delivery.id, eventType: 'published', actorUserId: args.publishedByUserId, detail: { version: deliverable.currentVersion } })
   const settings = await qualitySettings(workspaceId)
+  // If money is still owing on this project the client is told so in the same message; a project that is paid up gets no payment wording at all.
+  const owing = await owingOnProject(workspaceId, args.projectId)
+  const owingLines = owing.map((o) => `Still to pay: ${moneyText(o.amount, o.currency)} (invoice ${o.invoices.join(', ')})`)
+  if (settings.smsClients && args.clientUserIds.length) {
+    const [company] = await db.select({ name: workspaces.name }).from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1)
+    const balance = owing.length ? ` ${owing.map((o) => moneyText(o.amount, o.currency)).join(' and ')} is still to be paid.` : ''
+    await queueClientTexts(workspaceId, args.clientUserIds, `${company?.name ?? 'Your supplier'}: your deliverable "${deliverable.title}" for ${args.projectName} has been sent to your email.${balance}`.slice(0, 320), `sms:delivery:${delivery.id}`)
+  }
   if (settings.notifyClientsByEmail && args.clientUserIds.length) {
     const [company] = await db.select({ name: workspaces.name }).from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1)
     const [publisher] = await db.select({ name: users.displayName }).from(users).where(eq(users.id, args.publishedByUserId)).limit(1)
@@ -110,7 +120,7 @@ export async function recordDelivery(args: {
           emailText: [
             `${company?.name ?? 'Your supplier'} has delivered work for your review.`, '',
             `Project: ${reference}`, `Delivery: ${deliverable.title} (version ${deliverable.currentVersion})`, `Delivered: ${when} UTC`,
-            `Status: waiting for your review`, '',
+            `Status: waiting for your review`, ...(owingLines.length ? ['', ...owingLines] : []), '',
             `Contact: ${publisher?.name ?? 'your project contact'} at ${company?.name ?? 'the company'}`,
           ].join('\n'),
         },

@@ -6,7 +6,6 @@ import {
   Users,
   CheckCircle2,
   Clock,
-  ArrowRight,
   ShieldCheck,
   Building2,
   Layers,
@@ -14,24 +13,53 @@ import {
   ArrowUpRight,
   AlertTriangle,
   CalendarClock,
-  PhoneCall,
-  Landmark
+  ArrowRight,
 } from 'lucide-react';
 import { NavTabId } from '../Sidebar';
+
+/** Figures for the cockpit, taken from the company's real records by the screens that own them. */
+export interface OverviewData {
+  hasWorkspace: boolean;
+  companyName: string;
+  pipeline: { currency: string; total: number }[];
+  bidsTracked: number;
+  openRfis: number;
+  overdueRfis: number;
+  averageRfiTurnHours: number | null;
+  winRatePercent: number | null;
+  pipelineMomPercent: number | null;
+  people: number;
+  activePeople: number;
+  clients: number;
+  overdueInvoices: number;
+  openReminders: number;
+  /** Open RFIs marked critical, and bids that cannot go out because of an RFI. */
+  holdPoints: Array<{ id: string; title: string; detail: string; tab: NavTabId }>;
+}
 
 interface OperationsOverviewViewProps {
   onNavigateTab: (tab: NavTabId) => void;
   onOpenNewRfi: () => void;
   onOpenNewBid: () => void;
   onOpenNewClient: () => void;
+  data: OverviewData;
 }
+
+const symbolOf = (currency: string) => (currency === 'USD' ? '$' : `${currency} `);
+const money = (n: number, currency: string) => `${symbolOf(currency)}${Math.round(n).toLocaleString()}`;
+const quarter = () => { const d = new Date(); return `Q${Math.floor(d.getUTCMonth() / 3) + 1} ${d.getUTCFullYear()}`; };
 
 export const OperationsOverviewView: React.FC<OperationsOverviewViewProps> = ({
   onNavigateTab,
-  onOpenNewRfi,
   onOpenNewBid,
-  onOpenNewClient,
+  data,
 }) => {
+  const main = [...data.pipeline].sort((a, b) => b.total - a.total)[0];
+  const alerts: Array<{ key: string; tag: string; title: string; detail: string; tab: NavTabId; action: string; urgent?: boolean }> = [];
+  if (data.openReminders > 0) alerts.push({ key: 'reminders', tag: 'REMINDERS DUE', title: `${data.openReminders} open ${data.openReminders === 1 ? 'reminder' : 'reminders'}`, detail: 'Reminders you set, or that were shared with you, that are not marked done yet.', tab: 'company-reminders', action: 'Manage Reminders →', urgent: true });
+  for (const hold of data.holdPoints.slice(0, 2)) alerts.push({ key: hold.id, tag: 'RFI HOLD POINT', title: hold.title, detail: hold.detail, tab: hold.tab, action: 'View Matrix →' });
+  if (data.overdueInvoices > 0) alerts.push({ key: 'invoices', tag: 'OVERDUE INVOICES', title: `${data.overdueInvoices} overdue ${data.overdueInvoices === 1 ? 'invoice' : 'invoices'}`, detail: 'Clients who are past the due date on an invoice.', tab: 'invoices', action: 'Open Invoices →' });
+
   return (
     <div className="space-y-6">
       {/* Header & Status Banner */}
@@ -47,7 +75,7 @@ export const OperationsOverviewView: React.FC<OperationsOverviewViewProps> = ({
             Operations Command Center
           </h1>
           <p className="text-xs sm:text-sm text-[#86948a] mt-0.5">
-            Real-time pre-construction throughput, RFI clearance velocity, and estimating pipelines
+            Bid pipeline, RFI clearance and what needs attention, from your company's records
           </p>
         </div>
 
@@ -68,7 +96,9 @@ export const OperationsOverviewView: React.FC<OperationsOverviewViewProps> = ({
         </div>
       </div>
 
-      {/* Top 4 Real-Time Metrics */}
+      {!data.hasWorkspace && <div className="rounded border border-[#222a3d] bg-[#131b2e] p-3 text-xs text-[#86948a]">Open a company workspace to see its figures.</div>}
+
+      {/* Top 4 Metrics */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="bg-[#131b2e] border border-[#222a3d] rounded-lg p-4 relative overflow-hidden">
           <div className="flex items-center justify-between mb-2">
@@ -77,10 +107,10 @@ export const OperationsOverviewView: React.FC<OperationsOverviewViewProps> = ({
               <TrendingUp className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-2xl font-bold font-mono text-white">$12,450,000</div>
+          <div className="text-2xl font-bold font-mono text-white">{main ? money(main.total, main.currency) : '—'}</div>
           <div className="flex items-center gap-1.5 mt-2 text-[11px] text-[#4edea3]">
-            <span>↑ 14.8% vs last month</span>
-            <span className="text-[#86948a]">• 7 Bids in play</span>
+            {data.pipelineMomPercent !== null && <span>{data.pipelineMomPercent >= 0 ? '↑' : '↓'} {Math.abs(data.pipelineMomPercent)}% vs last month</span>}
+            <span className="text-[#86948a]">{data.pipelineMomPercent !== null ? '• ' : ''}{data.bidsTracked} {data.bidsTracked === 1 ? 'bid' : 'bids'} tracked{data.pipeline.length > 1 ? ` • ${data.pipeline.length} currencies` : ''}</span>
           </div>
         </div>
 
@@ -91,10 +121,10 @@ export const OperationsOverviewView: React.FC<OperationsOverviewViewProps> = ({
               <FileQuestion className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-2xl font-bold font-mono text-[#ffb4ab]">14 Pending</div>
+          <div className="text-2xl font-bold font-mono text-[#ffb4ab]">{data.openRfis} Pending</div>
           <div className="flex items-center gap-1.5 mt-2 text-[11px] text-[#86948a]">
-            <span className="text-[#ff7886] font-semibold">3 Critical Holds</span>
-            <span>• 4.2h avg turnaround</span>
+            <span className={`${data.overdueRfis > 0 ? 'text-[#ff7886]' : 'text-[#4edea3]'} font-semibold`}>{data.overdueRfis} Overdue</span>
+            <span>• {data.averageRfiTurnHours === null ? 'no turnaround yet' : `${data.averageRfiTurnHours}h avg turnaround`}</span>
           </div>
         </div>
 
@@ -105,22 +135,22 @@ export const OperationsOverviewView: React.FC<OperationsOverviewViewProps> = ({
               <CheckCircle2 className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-2xl font-bold font-mono text-white">68.4%</div>
+          <div className="text-2xl font-bold font-mono text-white">{data.winRatePercent === null ? '—' : `${data.winRatePercent}%`}</div>
           <div className="flex items-center gap-1.5 mt-2 text-[11px] text-[#adc6ff]">
-            <span>Verified 99.2% Takeoff Accuracy</span>
+            <span>Awarded bids against lost bids</span>
           </div>
         </div>
 
         <div className="bg-[#131b2e] border border-[#222a3d] rounded-lg p-4 relative overflow-hidden">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-mono text-[#86948a] uppercase font-semibold">Staffing Utilization</span>
+            <span className="text-xs font-mono text-[#86948a] uppercase font-semibold">Team</span>
             <div className="p-1.5 rounded bg-[#9747ff]/10 text-[#d0bcff]">
               <Users className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-2xl font-bold font-mono text-white">100% Deployed</div>
+          <div className="text-2xl font-bold font-mono text-white">{data.people} {data.people === 1 ? 'Person' : 'People'}</div>
           <div className="flex items-center gap-1.5 mt-2 text-[11px] text-[#86948a]">
-            <span>14 Senior & Staff Estimators</span>
+            <span>{data.activePeople} active on the staff list</span>
           </div>
         </div>
       </div>
@@ -136,69 +166,30 @@ export const OperationsOverviewView: React.FC<OperationsOverviewViewProps> = ({
                 <Sparkles className="w-4 h-4 text-[#4edea3]" />
                 Direct Module Launchpad
               </h2>
-              <span className="text-xs text-[#86948a]">14 Integrated Enterprise Modules</span>
+              <span className="text-xs text-[#86948a]">Jump to any module</span>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <button
-                onClick={() => onNavigateTab('rfis-bids')}
-                className="p-3 bg-[#0b1326] hover:bg-[#171f33] border border-[#222a3d] hover:border-[#4edea3]/40 rounded-lg text-left transition-all group cursor-pointer"
-              >
-                <div className="flex items-center justify-between mb-2">
-                  <FileQuestion className="w-4 h-4 text-[#ff7886]" />
-                  <ArrowUpRight className="w-3.5 h-3.5 text-[#86948a] group-hover:text-[#4edea3] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-                </div>
-                <div className="text-xs font-semibold text-white">RFIs & Bids</div>
-                <div className="text-[10px] text-[#86948a] mt-0.5">RFI Resolution Matrix</div>
-              </button>
-
-              <button
-                onClick={() => onNavigateTab('projects')}
-                className="p-3 bg-[#0b1326] hover:bg-[#171f33] border border-[#222a3d] hover:border-[#4edea3]/40 rounded-lg text-left transition-all group cursor-pointer"
-              >
-                <div className="flex items-center justify-between mb-2">
-                  <Layers className="w-4 h-4 text-[#4edea3]" />
-                  <ArrowUpRight className="w-3.5 h-3.5 text-[#86948a] group-hover:text-[#4edea3] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-                </div>
-                <div className="text-xs font-semibold text-white">Project Tracking</div>
-                <div className="text-[10px] text-[#86948a] mt-0.5">8 In-Flight Takeoffs</div>
-              </button>
-
-              <button
-                onClick={() => onNavigateTab('proposals')}
-                className="p-3 bg-[#0b1326] hover:bg-[#171f33] border border-[#222a3d] hover:border-[#4edea3]/40 rounded-lg text-left transition-all group cursor-pointer"
-              >
-                <div className="flex items-center justify-between mb-2">
-                  <FileSpreadsheet className="w-4 h-4 text-[#adc6ff]" />
-                  <ArrowUpRight className="w-3.5 h-3.5 text-[#86948a] group-hover:text-[#4edea3] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-                </div>
-                <div className="text-xs font-semibold text-white">Proposals</div>
-                <div className="text-[10px] text-[#86948a] mt-0.5">$12.4M Estimates</div>
-              </button>
-
-              <button
-                onClick={() => onNavigateTab('payroll')}
-                className="p-3 bg-[#0b1326] hover:bg-[#171f33] border border-[#222a3d] hover:border-[#4edea3]/40 rounded-lg text-left transition-all group cursor-pointer"
-              >
-                <div className="flex items-center justify-between mb-2">
-                  <Users className="w-4 h-4 text-[#d0bcff]" />
-                  <ArrowUpRight className="w-3.5 h-3.5 text-[#86948a] group-hover:text-[#4edea3] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-                </div>
-                <div className="text-xs font-semibold text-white">Staff Payroll</div>
-                <div className="text-[10px] text-[#86948a] mt-0.5">Next run: Aug 31</div>
-              </button>
-
-              <button
-                onClick={() => onNavigateTab('clients')}
-                className="p-3 bg-[#0b1326] hover:bg-[#171f33] border border-[#222a3d] hover:border-[#4edea3]/40 rounded-lg text-left transition-all group cursor-pointer"
-              >
-                <div className="flex items-center justify-between mb-2">
-                  <Building2 className="w-4 h-4 text-[#4edea3]" />
-                  <ArrowUpRight className="w-3.5 h-3.5 text-[#86948a] group-hover:text-[#4edea3] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-                </div>
-                <div className="text-xs font-semibold text-white">Clients & GCs</div>
-                <div className="text-[10px] text-[#86948a] mt-0.5">Turner, Clark, Skanska</div>
-              </button>
+              {([
+                ['rfis-bids', <FileQuestion key="i" className="w-4 h-4 text-[#ff7886]" />, 'RFIs & Bids', `${data.openRfis} open ${data.openRfis === 1 ? 'RFI' : 'RFIs'}`],
+                ['projects', <Layers key="i" className="w-4 h-4 text-[#4edea3]" />, 'Project Tracking', 'Deliveries and projects'],
+                ['proposals', <FileSpreadsheet key="i" className="w-4 h-4 text-[#adc6ff]" />, 'Proposals', main ? `${money(main.total, main.currency)} in bids` : 'No bids yet'],
+                ['payroll', <Users key="i" className="w-4 h-4 text-[#d0bcff]" />, 'Staff Payroll', 'Monthly runs'],
+                ['clients', <Building2 key="i" className="w-4 h-4 text-[#4edea3]" />, 'Clients & GCs', `${data.clients} ${data.clients === 1 ? 'account' : 'accounts'}`],
+              ] as Array<[NavTabId, React.ReactNode, string, string]>).map(([tab, icon, title, sub]) => (
+                <button
+                  key={tab}
+                  onClick={() => onNavigateTab(tab)}
+                  className="p-3 bg-[#0b1326] hover:bg-[#171f33] border border-[#222a3d] hover:border-[#4edea3]/40 rounded-lg text-left transition-all group cursor-pointer"
+                >
+                  <div className="flex items-center justify-between mb-2">
+                    {icon}
+                    <ArrowUpRight className="w-3.5 h-3.5 text-[#86948a] group-hover:text-[#4edea3] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                  </div>
+                  <div className="text-xs font-semibold text-white">{title}</div>
+                  <div className="text-[10px] text-[#86948a] mt-0.5">{sub}</div>
+                </button>
+              ))}
 
               <button
                 onClick={() => onNavigateTab('company-reminders')}
@@ -206,12 +197,14 @@ export const OperationsOverviewView: React.FC<OperationsOverviewViewProps> = ({
               >
                 <div className="flex items-center justify-between mb-2">
                   <CalendarClock className="w-4 h-4 text-[#4edea3]" />
-                  <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-[#f43f5e]/20 text-[#f43f5e] font-bold border border-[#f43f5e]/30">
-                    URGENT DUE
-                  </span>
+                  {data.openReminders > 0 && (
+                    <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-[#f43f5e]/20 text-[#f43f5e] font-bold border border-[#f43f5e]/30">
+                      {data.openReminders} OPEN
+                    </span>
+                  )}
                 </div>
                 <div className="text-xs font-semibold text-white">Company Reminders</div>
-                <div className="text-[10px] text-[#4edea3] mt-0.5">Taxes, Client Calls & Filings</div>
+                <div className="text-[10px] text-[#4edea3] mt-0.5">{data.openReminders === 0 ? 'Nothing waiting' : 'Reminders waiting for you'}</div>
               </button>
 
               <button
@@ -223,7 +216,7 @@ export const OperationsOverviewView: React.FC<OperationsOverviewViewProps> = ({
                   <ArrowUpRight className="w-3.5 h-3.5 text-[#86948a] group-hover:text-[#4edea3] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                 </div>
                 <div className="text-xs font-semibold text-white">Invoices & AR</div>
-                <div className="text-[10px] text-[#86948a] mt-0.5">0 Overdue accounts</div>
+                <div className="text-[10px] text-[#86948a] mt-0.5">{data.overdueInvoices} overdue {data.overdueInvoices === 1 ? 'invoice' : 'invoices'}</div>
               </button>
 
               <button
@@ -247,7 +240,7 @@ export const OperationsOverviewView: React.FC<OperationsOverviewViewProps> = ({
                   <ArrowUpRight className="w-3.5 h-3.5 text-[#86948a] group-hover:text-[#4edea3] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                 </div>
                 <div className="text-xs font-semibold text-white">Audit Trail</div>
-                <div className="text-[10px] text-[#86948a] mt-0.5">ISO 9001 Compliance</div>
+                <div className="text-[10px] text-[#86948a] mt-0.5">Who did what, and when</div>
               </button>
             </div>
           </div>
@@ -259,71 +252,32 @@ export const OperationsOverviewView: React.FC<OperationsOverviewViewProps> = ({
                 <AlertTriangle className="w-4 h-4 text-[#e0b44a]" />
                 Operations Radar & Live Alerts
               </h2>
-              <span className="font-mono text-xs text-[#4edea3] bg-[#4edea3]/10 px-2 py-0.5 rounded border border-[#4edea3]/20">
-                ALL SYSTEMS NOMINAL
+              <span className={`font-mono text-xs px-2 py-0.5 rounded border ${alerts.length === 0 ? 'text-[#4edea3] bg-[#4edea3]/10 border-[#4edea3]/20' : 'text-[#e0b44a] bg-[#e0b44a]/10 border-[#e0b44a]/30'}`}>
+                {alerts.length === 0 ? 'ALL CLEAR' : `${alerts.length} NEED ATTENTION`}
               </span>
             </div>
 
             <div className="space-y-3">
-              <div className="p-3.5 bg-[#131b2e] border border-[#f43f5e]/40 rounded-lg flex items-start justify-between gap-4 shadow-sm">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-[#f43f5e]/20 text-[#f43f5e] border border-[#f43f5e]/30 animate-pulse">
-                      COMPLIANCE & CALLS DUE
-                    </span>
-                    <span className="text-xs font-semibold text-white">Q3 Federal Corporate Tax ($42.5k) & Turner Client Call</span>
+              {alerts.length === 0 && <p className="text-xs text-[#86948a]">Nothing needs attention right now: no open reminders, no RFI holding up a bid, and no overdue invoices.</p>}
+              {alerts.map((alert) => (
+                <div key={alert.key} className={`p-3.5 rounded-lg flex items-start justify-between gap-4 ${alert.urgent ? 'bg-[#131b2e] border border-[#f43f5e]/40 shadow-sm' : 'bg-[#0b1326] border border-[#222a3d]'}`}>
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border ${alert.urgent ? 'bg-[#f43f5e]/20 text-[#f43f5e] border-[#f43f5e]/30' : 'bg-[#ff7886]/15 text-[#ffb4ab] border-[#ff7886]/30'}`}>
+                        {alert.tag}
+                      </span>
+                      <span className="text-xs font-semibold text-white">{alert.title}</span>
+                    </div>
+                    <p className="text-xs text-[#86948a]">{alert.detail}</p>
                   </div>
-                  <p className="text-xs text-[#86948a]">
-                    IRS Form 1120-S estimated tax deposit due via EFTPS. Scheduled follow-up call with David Miller (Turner Construction) on BID-8849 ($2.45M).
-                  </p>
+                  <button
+                    onClick={() => onNavigateTab(alert.tab)}
+                    className="px-3 py-1.5 bg-[#171f33] hover:bg-[#222a3d] text-xs font-mono text-[#dae2fd] rounded border border-[#2d3449] shrink-0 cursor-pointer"
+                  >
+                    {alert.action}
+                  </button>
                 </div>
-                <button
-                  onClick={() => onNavigateTab('company-reminders')}
-                  className="px-3 py-1.5 bg-[#f43f5e]/15 hover:bg-[#f43f5e]/25 text-xs font-mono text-[#f43f5e] font-bold rounded border border-[#f43f5e]/40 shrink-0 cursor-pointer"
-                >
-                  Manage Reminders →
-                </button>
-              </div>
-
-              <div className="p-3.5 bg-[#0b1326] border border-[#222a3d] rounded-lg flex items-start justify-between gap-4">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-[#ff7886]/15 text-[#ffb4ab] border border-[#ff7886]/30">
-                      RFI HOLD POINT
-                    </span>
-                    <span className="text-xs font-semibold text-white">RFI-104: Grade Variance on ASTM A992</span>
-                  </div>
-                  <p className="text-xs text-[#86948a]">
-                    Harbor Logistics Warehouse bid delivery delayed until Balfour Beatty architect confirms structural steel spec.
-                  </p>
-                </div>
-                <button
-                  onClick={() => onNavigateTab('rfis-bids')}
-                  className="px-3 py-1.5 bg-[#171f33] hover:bg-[#222a3d] text-xs font-mono text-[#dae2fd] rounded border border-[#2d3449] shrink-0"
-                >
-                  View Matrix →
-                </button>
-              </div>
-
-              <div className="p-3.5 bg-[#0b1326] border border-[#222a3d] rounded-lg flex items-start justify-between gap-4">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-[#4edea3]/15 text-[#4edea3] border border-[#4edea3]/30">
-                      TAKEOFF MILESTONE
-                    </span>
-                    <span className="text-xs font-semibold text-white">Metro Heights Tower: Structural Concrete 100% Cleared</span>
-                  </div>
-                  <p className="text-xs text-[#86948a]">
-                    Lead Estimator Marcus Vance completed dual-model audit. Scope value $1,420,000 ready for submission.
-                  </p>
-                </div>
-                <button
-                  onClick={() => onNavigateTab('projects')}
-                  className="px-3 py-1.5 bg-[#171f33] hover:bg-[#222a3d] text-xs font-mono text-[#dae2fd] rounded border border-[#2d3449] shrink-0"
-                >
-                  Inspect →
-                </button>
-              </div>
+              ))}
             </div>
           </div>
         </div>
@@ -336,24 +290,24 @@ export const OperationsOverviewView: React.FC<OperationsOverviewViewProps> = ({
             </h3>
             <div className="space-y-3 font-mono text-xs">
               <div className="flex justify-between py-2 border-b border-[#222a3d]">
-                <span className="text-[#86948a]">Legal Entity:</span>
-                <span className="text-white font-semibold">Bid Exact LLC (Delaware)</span>
+                <span className="text-[#86948a]">Company:</span>
+                <span className="text-white font-semibold">{data.companyName || '—'}</span>
               </div>
               <div className="flex justify-between py-2 border-b border-[#222a3d]">
-                <span className="text-[#86948a]">Active GCs:</span>
-                <span className="text-[#4edea3] font-semibold">6 Partner GCs</span>
+                <span className="text-[#86948a]">Client Accounts:</span>
+                <span className="text-[#4edea3] font-semibold">{data.clients}</span>
               </div>
               <div className="flex justify-between py-2 border-b border-[#222a3d]">
-                <span className="text-[#86948a]">Audited Accuracy:</span>
-                <span className="text-white font-semibold">99.2% (ISO 9001)</span>
+                <span className="text-[#86948a]">Bids Tracked:</span>
+                <span className="text-white font-semibold">{data.bidsTracked}</span>
               </div>
               <div className="flex justify-between py-2 border-b border-[#222a3d]">
-                <span className="text-[#86948a]">Active Estimators:</span>
-                <span className="text-white font-semibold">14 Headcount</span>
+                <span className="text-[#86948a]">People:</span>
+                <span className="text-white font-semibold">{data.people}</span>
               </div>
               <div className="flex justify-between py-2">
                 <span className="text-[#86948a]">Fiscal Quarter:</span>
-                <span className="text-[#4edea3] font-semibold">Q3 2024 (In Progress)</span>
+                <span className="text-[#4edea3] font-semibold">{quarter()}</span>
               </div>
             </div>
 

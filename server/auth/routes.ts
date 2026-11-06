@@ -1,4 +1,9 @@
 import { revokeAllForUser } from '../mobile/service'
+import { passwordProblem } from './passwordPolicy'
+import { InfectedFileError, ScannerUnavailableError, scanBytes } from '../security/virusScan'
+import { beginSetup, challengeOwner, checkSecondFactor, completeChallenge, confirmSetup, createChallenge, disableMfa, isMfaEnabled, issueRecoveryCodes, MfaError, mfaEnforced, mfaStatus, roleRequiresMfa } from './mfa'
+import { recordSystemAudit } from '../audit/auditLog'
+import { memberships as membershipsTable } from '../db/app-schema'
 import { Request, Router } from 'express'
 import { emailConfigured, sendEmail } from '../jobs/email'
 import { bodyEmail, rateLimit } from '../middleware/rateLimit'
@@ -26,6 +31,7 @@ import {
   sessionExpiry,
   SESSION_COOKIE_NAME,
   verifyPassword,
+  burnPasswordTime,
 } from './service'
 
 function readCookie(req: Request, name: string) {
@@ -156,7 +162,8 @@ authRoutes.post('/register', rateLimit({ name: 'register', windowMs: 3_600_000, 
 
     if (!displayName || !email || !password || !phone || !country) return res.status(400).json({ error: 'Name, email, phone, country, and password are required' })
     if (displayName.length < 2) return res.status(400).json({ error: 'Name must be at least 2 characters' })
-    if (password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' })
+    const weakPassword = passwordProblem(password, email)
+    if (weakPassword) return res.status(400).json({ error: weakPassword })
 
     const [existingUser] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1)
     if (existingUser) return res.status(409).json({ error: 'An account with that email already exists' })
@@ -290,9 +297,10 @@ authRoutes.post('/reset-password', rateLimit({ name: 'reset', windowMs: 3_600_00
       })
     }
 
-    if (newPassword.length < 8) {
+    const weakReset = passwordProblem(newPassword)
+    if (weakReset) {
       return res.status(400).json({
-        error: 'Password must be at least 8 characters',
+        error: weakReset,
       })
     }
 
@@ -369,7 +377,8 @@ authRoutes.post('/reset-password', rateLimit({ name: 'reset', windowMs: 3_600_00
     })
   }
 })
-authRoutes.post('/login', rateLimit({ name: 'login', windowMs: 900_000, max: 10, keyOf: bodyEmail }), async (req, res) => {
+// Three limits together: one address trying many accounts, one account attacked from many addresses, and one address against one account.
+authRoutes.post('/login', rateLimit({ name: 'login-address', windowMs: 900_000, max: 60 }), rateLimit({ name: 'login-account', windowMs: 900_000, max: 20, keyOf: bodyEmail, ignoreIp: true }), rateLimit({ name: 'login', windowMs: 900_000, max: 10, keyOf: bodyEmail }), async (req, res) => {
   try {
     const email = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : ''
     const password = typeof req.body?.password === 'string' ? req.body.password : ''
@@ -384,6 +393,7 @@ authRoutes.post('/login', rateLimit({ name: 'login', windowMs: 900_000, max: 10,
     }).from(users).where(eq(users.email, email)).limit(1)
 
     if (!user || user.status !== 'active') {
+      await burnPasswordTime(password)
       return res.status(401).json({ error: 'Invalid email or password' })
     }
 
@@ -393,7 +403,14 @@ authRoutes.post('/login', rateLimit({ name: 'login', windowMs: 900_000, max: 10,
       .limit(1)
 
     if (!credential || !(await verifyPassword(password, credential.passwordHash))) {
+      await auditSignIn(user.id, 'auth.sign_in_failed')
       return res.status(401).json({ error: 'Invalid email or password' })
+    }
+
+    // The password was right. If this person has two-step sign-in on, no session is created yet: they get a short-lived, single-use
+    // token and must send the code from their authenticator app (or a recovery code) to /login/mfa.
+    if (await isMfaEnabled(user.id)) {
+      return res.json({ mfaRequired: true, mfaToken: await createChallenge(user.id) })
     }
 
     const token = createSessionToken()
@@ -404,9 +421,157 @@ authRoutes.post('/login', rateLimit({ name: 'login', windowMs: 900_000, max: 10,
     })
 
     res.cookie(SESSION_COOKIE_NAME, token, sessionCookieOptions())
+    await auditSignIn(user.id, 'auth.signed_in')
     return res.json({ user: { id: user.id, email: user.email, displayName: user.displayName } })
   } catch {
     return res.status(500).json({ error: 'Unable to sign in' })
+  }
+})
+
+// Ends every sign-in of this person: other browsers and the phone app as well as this one. For a lost device or a suspected leak.
+/**
+ * Sign-ins are written to the audit trail of every company the person belongs to, so each company can see who got in and when a known account
+ * was attacked. A failed attempt is recorded at most once per person per 15 minutes, so someone guessing passwords cannot fill the log.
+ */
+const failedSignInRecorded = new Map<string, number>()
+type SignInEvent = 'auth.signed_in' | 'auth.sign_in_failed' | 'auth.mfa_enabled' | 'auth.mfa_disabled' | 'auth.mfa_failed' | 'auth.mfa_recovery_used' | 'auth.mfa_recovery_codes_replaced'
+async function auditSignIn(userId: string, action: SignInEvent) {
+  if (action.endsWith('_failed')) {
+    const now = Date.now()
+    const key = `${userId}:${action}`
+    if (now - (failedSignInRecorded.get(key) ?? 0) < 900_000) return
+    failedSignInRecorded.set(key, now)
+    if (failedSignInRecorded.size > 5_000) for (const [id, at] of failedSignInRecorded) if (now - at >= 900_000) failedSignInRecorded.delete(id)
+  }
+  try {
+    const rows = await db.select({ workspaceId: membershipsTable.workspaceId }).from(membershipsTable).where(and(eq(membershipsTable.userId, userId), eq(membershipsTable.status, 'active')))
+    for (const { workspaceId } of rows) await recordSystemAudit({ workspaceId, action, entityType: 'user_session', entityId: userId, after: { userId, channel: 'web' } }).catch(() => undefined)
+  } catch { /* the audit trail must never stop someone signing in */ }
+}
+
+/** The person behind the session cookie, or null. */
+async function signedInUser(req: Request): Promise<{ userId: string } | null> {
+  const token = readCookie(req, SESSION_COOKIE_NAME)
+  if (!token) return null
+  const [session] = await db.select({ userId: userSessions.userId }).from(userSessions)
+    .where(and(eq(userSessions.tokenHash, hashSessionToken(token)), isNull(userSessions.revokedAt), gt(userSessions.expiresAt, new Date())))
+    .limit(1)
+  return session ?? null
+}
+
+const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '')
+function mfaFail(res: import('express').Response, error: unknown, fallback: string) {
+  if (error instanceof MfaError) return res.status(error.status).json({ error: error.message, ...(error.code ? { code: error.code } : {}) })
+  return res.status(500).json({ error: fallback })
+}
+
+/** Second step of signing in: the token from /login plus a code from the authenticator app, or a recovery code. */
+authRoutes.post('/login/mfa', rateLimit({ name: 'login-mfa-address', windowMs: 900_000, max: 60 }), async (req, res) => {
+  try {
+    const mfaToken = text(req.body?.mfaToken)
+    const done = await completeChallenge(mfaToken, { code: text(req.body?.code), recoveryCode: text(req.body?.recoveryCode) })
+    if (!done) {
+      const owner = await challengeOwner(mfaToken)
+      if (owner) await auditSignIn(owner, 'auth.mfa_failed')
+      return res.status(401).json({ error: 'That code is not right, or the sign-in took too long. Please sign in again.' })
+    }
+    const [user] = await db.select({ id: users.id, email: users.email, displayName: users.displayName, status: users.status }).from(users).where(eq(users.id, done.userId)).limit(1)
+    if (!user || user.status !== 'active') return res.status(401).json({ error: 'Invalid email or password' })
+    const token = createSessionToken()
+    await db.insert(userSessions).values({ userId: user.id, tokenHash: hashSessionToken(token), expiresAt: sessionExpiry() })
+    res.cookie(SESSION_COOKIE_NAME, token, sessionCookieOptions())
+    if (done.method === 'recovery') await auditSignIn(user.id, 'auth.mfa_recovery_used')
+    await auditSignIn(user.id, 'auth.signed_in')
+    return res.json({ user: { id: user.id, email: user.email, displayName: user.displayName }, usedRecoveryCode: done.method === 'recovery' })
+  } catch (error) {
+    return mfaFail(res, error, 'Unable to sign in')
+  }
+})
+
+authRoutes.get('/mfa', async (req, res) => {
+  try {
+    const who = await signedInUser(req)
+    if (!who) return res.status(401).json({ error: 'Authentication required' })
+    return res.json(await mfaStatus(who.userId))
+  } catch (error) { return mfaFail(res, error, 'Unable to read the two-step sign-in status') }
+})
+
+// Setup, step 1: a new secret for the authenticator app. It is shown once here and kept encrypted.
+authRoutes.post('/mfa/setup', rateLimit({ name: 'mfa-setup', windowMs: 3_600_000, max: 20 }), async (req, res) => {
+  try {
+    const who = await signedInUser(req)
+    if (!who) return res.status(401).json({ error: 'Authentication required' })
+    const [user] = await db.select({ email: users.email }).from(users).where(eq(users.id, who.userId)).limit(1)
+    res.setHeader('Cache-Control', 'no-store')
+    return res.json(await beginSetup(who.userId, user?.email ?? 'account'))
+  } catch (error) { return mfaFail(res, error, 'Unable to start two-step sign-in setup') }
+})
+
+// Setup, step 2: the first code proves the authenticator works. Recovery codes are shown once, here.
+authRoutes.post('/mfa/enable', rateLimit({ name: 'mfa-enable', windowMs: 900_000, max: 10 }), async (req, res) => {
+  try {
+    const who = await signedInUser(req)
+    if (!who) return res.status(401).json({ error: 'Authentication required' })
+    const recoveryCodes = await confirmSetup(who.userId, text(req.body?.code))
+    await auditSignIn(who.userId, 'auth.mfa_enabled')
+    res.setHeader('Cache-Control', 'no-store')
+    return res.json({ recoveryCodes })
+  } catch (error) { return mfaFail(res, error, 'Unable to turn on two-step sign-in') }
+})
+
+/** The password and a current code (or a recovery code) are needed to change two-step settings. */
+async function confirmIdentity(req: Request, userId: string): Promise<string | null> {
+  const password = typeof req.body?.password === 'string' ? req.body.password : ''
+  const [credential] = await db.select({ passwordHash: userCredentials.passwordHash }).from(userCredentials).where(eq(userCredentials.userId, userId)).limit(1)
+  if (!password || !credential || !(await verifyPassword(password, credential.passwordHash))) return 'Your password is not right.'
+  const method = await checkSecondFactor(userId, { code: text(req.body?.code), recoveryCode: text(req.body?.recoveryCode) })
+  if (!method) {
+    await auditSignIn(userId, 'auth.mfa_failed')
+    return 'That code is not right.'
+  }
+  return null
+}
+
+authRoutes.post('/mfa/disable', rateLimit({ name: 'mfa-disable', windowMs: 900_000, max: 10 }), async (req, res) => {
+  try {
+    const who = await signedInUser(req)
+    if (!who) return res.status(401).json({ error: 'Authentication required' })
+    if (mfaEnforced() && await roleRequiresMfa(who.userId)) return res.status(409).json({ error: 'Your role requires two-step sign-in, so it cannot be turned off.' })
+    const problem = await confirmIdentity(req, who.userId)
+    if (problem) return res.status(400).json({ error: problem })
+    await disableMfa(who.userId)
+    await auditSignIn(who.userId, 'auth.mfa_disabled')
+    return res.json({ ok: true })
+  } catch (error) { return mfaFail(res, error, 'Unable to turn off two-step sign-in') }
+})
+
+authRoutes.post('/mfa/recovery-codes', rateLimit({ name: 'mfa-recovery', windowMs: 900_000, max: 10 }), async (req, res) => {
+  try {
+    const who = await signedInUser(req)
+    if (!who) return res.status(401).json({ error: 'Authentication required' })
+    const problem = await confirmIdentity(req, who.userId)
+    if (problem) return res.status(400).json({ error: problem })
+    const recoveryCodes = await issueRecoveryCodes(who.userId)
+    await auditSignIn(who.userId, 'auth.mfa_recovery_codes_replaced')
+    res.setHeader('Cache-Control', 'no-store')
+    return res.json({ recoveryCodes })
+  } catch (error) { return mfaFail(res, error, 'Unable to make new recovery codes') }
+})
+
+authRoutes.post('/logout-all', async (req, res) => {
+  try {
+    const token = readCookie(req, SESSION_COOKIE_NAME)
+    if (!token) return res.status(401).json({ error: 'Authentication required' })
+    const [session] = await db.select({ userId: userSessions.userId }).from(userSessions)
+      .where(and(eq(userSessions.tokenHash, hashSessionToken(token)), isNull(userSessions.revokedAt), gt(userSessions.expiresAt, new Date())))
+      .limit(1)
+    if (!session) return res.status(401).json({ error: 'Authentication required' })
+    await db.update(userSessions).set({ revokedAt: new Date() }).where(and(eq(userSessions.userId, session.userId), isNull(userSessions.revokedAt)))
+    await revokeAllForUser(session.userId, 'signed_out_everywhere')
+    res.clearCookie(SESSION_COOKIE_NAME, sessionCookieOptions())
+    return res.json({ ok: true })
+  } catch {
+    return res.status(500).json({ error: 'Unable to sign out everywhere' })
   }
 })
 
@@ -471,6 +636,17 @@ authRoutes.post('/profile/photo', async (req, res) => {
     const bytes = Buffer.from(base64, 'base64')
     if (!bytes.length || bytes.length > 5 * 1024 * 1024) {
       return res.status(400).json({ error: 'Profile photo must be 5 MB or smaller.' })
+    }
+
+    // The first bytes of the file must really be that image type; the type the browser claims is not enough.
+    const isJpeg = bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
+    const isPng = bytes.length > 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+    const isWebp = bytes.length > 12 && bytes.subarray(0, 4).toString('ascii') === 'RIFF' && bytes.subarray(8, 12).toString('ascii') === 'WEBP'
+    const genuine = mime === 'image/jpeg' ? isJpeg : mime === 'image/png' ? isPng : isWebp
+    if (!genuine) return res.status(400).json({ error: 'That file is not a valid JPG, PNG, or WebP image.' })
+    try { await scanBytes(bytes) } catch (error) {
+      if (error instanceof InfectedFileError || error instanceof ScannerUnavailableError) return res.status(400).json({ error: error.message })
+      throw error
     }
 
     const extension = mime === 'image/jpeg' ? 'jpg' : mime === 'image/png' ? 'png' : 'webp'
@@ -548,7 +724,9 @@ authRoutes.post('/change-password', async (req, res) => {
 
     const currentPassword = typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : ''
     const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : ''
-    if (!currentPassword || newPassword.length < 8) return res.status(400).json({ error: 'Current password and a new password of at least 8 characters are required' })
+    if (!currentPassword || !newPassword) return res.status(400).json({ error: 'Current password and a new password are required' })
+    const weakChange = passwordProblem(newPassword)
+    if (weakChange) return res.status(400).json({ error: weakChange })
 
     const [credential] = await db.select({ passwordHash: userCredentials.passwordHash }).from(userCredentials).where(eq(userCredentials.userId, session.userId)).limit(1)
     if (!credential || !(await verifyPassword(currentPassword, credential.passwordHash))) return res.status(400).json({ error: 'Current password is incorrect' })

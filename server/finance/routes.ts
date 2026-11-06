@@ -14,6 +14,7 @@ import {
   financeExpenses,
   financeInvoices,
   financePayments,
+  invoicePaymentLinks,
   financeReconciliations,
   financeTasks,
   clients,
@@ -35,6 +36,10 @@ import { allocateRepayment, createSchedule, registerLoanDeps, submitLoanApproval
 import { ensureBankAccount, ensureSystemAccount, postJournal } from '../ledger/service'
 import { selectPolicy } from '../approvals/engine'
 import { calculateStripeFees } from '../../src/utils/financialRulesEngine'
+import { afterInvoicePayment, companyName, moneyText, owingOf, paymentLinkRecipients, clientUsersOfProject, queueClientTexts } from '../payments/links'
+import { enqueue } from '../jobs/queue'
+import { isDeliverableAddress } from '../jobs/email'
+import { stripe, stripeIsConfigured } from '../stripe/client'
 import { addMoney, getScope, getUserId, handleRouteError, money, positiveInteger, positiveMoney, requiredText } from './validation'
 const router = Router()
 
@@ -1907,7 +1912,10 @@ router.post('/company/transactions', async (req, res) => {
               clientId,
               createdByUserId: userId,
               status: 'posted',
-              metadata: {},
+              metadata: {
+                ...(typeof req.body.counterparty === 'string' && req.body.counterparty.trim() ? { counterparty: req.body.counterparty.trim().slice(0, 160) } : {}),
+                ...(typeof req.body.paymentMethod === 'string' && req.body.paymentMethod.trim() ? { paymentMethod: req.body.paymentMethod.trim().slice(0, 60) } : {}),
+              },
             })
             .returning()
         const newBalance = addMoney(account.currentBalance, amount)
@@ -1935,6 +1943,36 @@ router.post('/company/transactions', async (req, res) => {
       })
     await recordAudit(req, { workspaceId, action: 'ledger.entry', entityType: 'ledger_transaction', entityId: result.id, after: { transactionType, amount, accountId, category } })
     res.status(201).json(result)
+  } catch (error) {
+    handleRouteError(res, error)
+  }
+})
+/** Every posted cash movement of the company, newest first: money in and out of its accounts (internal transfers between its own accounts left out). */
+router.get('/company/cash-movements', async (req, res) => {
+  try {
+    const workspaceId = workspaceIdFromRequest(req)
+    await requireCompanyFinanceAccess(req, workspaceId)
+    const rows = await db
+      .select({
+        id: companyFinanceTransactions.id, date: companyFinanceTransactions.transactionDate, type: companyFinanceTransactions.transactionType,
+        category: companyFinanceTransactions.category, description: companyFinanceTransactions.description, amount: companyFinanceTransactions.amount,
+        reference: companyFinanceTransactions.reference, metadata: companyFinanceTransactions.metadata, createdAt: companyFinanceTransactions.createdAt,
+        account: companyFinanceAccounts.name, currency: companyFinanceAccounts.currency, clientName: clients.company, clientContact: clients.name,
+      })
+      .from(companyFinanceTransactions)
+      .innerJoin(companyFinanceAccounts, eq(companyFinanceAccounts.id, companyFinanceTransactions.accountId))
+      .leftJoin(clients, eq(clients.id, companyFinanceTransactions.clientId))
+      .where(and(eq(companyFinanceTransactions.workspaceId, workspaceId), eq(companyFinanceTransactions.status, 'posted'), sql`${companyFinanceTransactions.transactionType} <> 'transfer'`))
+      .orderBy(desc(companyFinanceTransactions.transactionDate), desc(companyFinanceTransactions.createdAt))
+      .limit(2000)
+    res.json({
+      movements: rows.map((r: any) => ({
+        id: r.id, date: r.date, type: r.type, category: r.category, description: r.description, amount: r.amount, currency: r.currency,
+        account: r.account, reference: r.reference,
+        counterparty: (r.metadata && typeof r.metadata.counterparty === 'string' && r.metadata.counterparty) || r.clientName || r.clientContact || null,
+        paymentMethod: (r.metadata && typeof r.metadata.paymentMethod === 'string' && r.metadata.paymentMethod) || null,
+      })),
+    })
   } catch (error) {
     handleRouteError(res, error)
   }
@@ -2089,12 +2127,20 @@ router.post('/company/invoices', async (req, res) => {
       linkedProject = found
     }
 
+    // With no project, a client typed by name is tied to the company's client record when the name matches one exactly (company or contact name).
+    let clientId = linkedProject?.clientId ?? null
+    if (!clientId) {
+      const matches = await db.select({ id: clients.id }).from(clients)
+        .where(and(eq(clients.workspaceId, workspaceId), sql`(lower(${clients.company}) = lower(${client}) or lower(${clients.name}) = lower(${client}))`)).limit(2)
+      if (matches.length === 1) clientId = matches[0].id
+    }
+
     const [invoice] = await db
       .insert(financeInvoices)
       .values({
         workspaceId,
         projectId: linkedProject?.id ?? null,
-        clientId: linkedProject?.clientId ?? null,
+        clientId,
         invoiceNumber,
         issueDate,
         dueDate,
@@ -2299,6 +2345,10 @@ export interface InvoicePaymentInput {
   paymentDate: string
   /** The fee the payment provider actually charged. When omitted the Stripe-rate estimate is used, as before. */
   feeOverride?: number
+  /** A part payment (a deposit, an instalment): any amount up to what is still owing. Without it the whole balance must be paid at once, as before. */
+  partial?: boolean
+  /** The payment gateway's id for this payment. The same one is never recorded twice. */
+  externalRef?: string
 }
 
 /** Records the full payment of one invoice, posts it to the ledger and accrues commission. Runs inside the caller's transaction. */
@@ -2317,12 +2367,17 @@ export async function recordInvoicePaymentTx(tx: any, p: InvoicePaymentInput) {
     .for('update')
 
   if (!invoice) throw new Error('Invoice not found')
-  if (Number(invoice.paidAmount) > 0 || invoice.status === 'paid') {
+  if (invoice.status === 'paid' || (Number(invoice.paidAmount) > 0 && !p.partial)) {
     throw new Error('This invoice already has a recorded payment')
   }
-  if (Number(amount) !== Number(invoice.totalAmount)) {
+  const owingCents = Math.round((Number(invoice.totalAmount) - Number(invoice.paidAmount)) * 100)
+  const paidCents = Math.round(Number(amount) * 100)
+  if (p.partial) {
+    if (paidCents <= 0 || paidCents > owingCents) throw new Error(`Payment amount must be above zero and at most the ${(owingCents / 100).toFixed(2)} still owing`)
+  } else if (Number(amount) !== Number(invoice.totalAmount)) {
     throw new Error('Payment amount must match the full outstanding invoice balance')
   }
+  const fullyPaid = paidCents === owingCents
 
   const fees = calculateStripeFees({
     invoiceAmount: Number(amount),
@@ -2342,6 +2397,7 @@ export async function recordInvoicePaymentTx(tx: any, p: InvoicePaymentInput) {
       reference: invoice.invoiceNumber,
       status: 'recorded',
       recordedByUserId: userId,
+      externalRef: p.externalRef ?? null,
       notes: JSON.stringify({
         stripeFee: p.feeOverride === undefined ? fees.stripeFeeDeduction : feeValue.toFixed(2),
         feeSource: p.feeOverride === undefined ? 'estimate' : 'provider',
@@ -2353,8 +2409,8 @@ export async function recordInvoicePaymentTx(tx: any, p: InvoicePaymentInput) {
   const [updatedInvoice] = await tx
     .update(financeInvoices)
     .set({
-      paidAmount: invoice.totalAmount,
-      status: 'paid',
+      paidAmount: ((Math.round(Number(invoice.paidAmount) * 100) + paidCents) / 100).toFixed(2),
+      status: fullyPaid ? 'paid' : 'partial',
       updatedAt: new Date(),
     })
     .where(
@@ -2487,8 +2543,9 @@ router.post('/company/invoices/:invoiceNumber/payments', async (req, res) => {
     }
 
     const result = await db.transaction(async (tx: any) => recordInvoicePaymentTx(tx, {
-      workspaceId, userId, invoiceNumber: req.params.invoiceNumber, amount, paymentMethod, requestedAccountId, paymentDate,
+      workspaceId, userId, invoiceNumber: req.params.invoiceNumber, amount, paymentMethod, requestedAccountId, paymentDate, partial: req.body.partial === true,
     }))
+    await afterInvoicePayment(workspaceId, result.invoice, result.payment).catch((error) => console.error('[payments] follow-up failed', error instanceof Error ? error.message : error))
 
     await recordAudit(req, { workspaceId, action: 'invoice.payment_recorded', entityType: 'invoice_payment', entityId: result.payment.id, after: { invoiceNumber: req.params.invoiceNumber, amount, paymentMethod, ledger: result.ledger } })
     res.status(201).json(result)
@@ -2496,6 +2553,118 @@ router.post('/company/invoices/:invoiceNumber/payments', async (req, res) => {
     handleRouteError(res, error)
   }
 })
+// ============================================================
+// PAYMENT LINKS: a link the client pays through (Stripe made here, or any other gateway's link pasted in)
+// ============================================================
+const WHOLE_CURRENCIES = new Set(['JPY', 'KRW', 'VND', 'CLP', 'ISK', 'UGX', 'XAF', 'XOF', 'HUF', 'BHD', 'KWD', 'JOD', 'OMR', 'TND', 'LYD', 'IQD'])
+
+async function openInvoice(workspaceId: string, invoiceNumber: string) {
+  const [invoice] = await db.select().from(financeInvoices).where(and(eq(financeInvoices.workspaceId, workspaceId), eq(financeInvoices.invoiceNumber, invoiceNumber))).limit(1)
+  if (!invoice) throw new Error('Invoice not found')
+  return invoice
+}
+
+router.get('/company/invoices/:invoiceNumber/payment-links', async (req, res) => {
+  try {
+    const workspaceId = workspaceIdFromRequest(req)
+    await requireCompanyFinanceAccess(req, workspaceId)
+    const invoice = await openInvoice(workspaceId, req.params.invoiceNumber)
+    const links = await db.select().from(invoicePaymentLinks).where(and(eq(invoicePaymentLinks.workspaceId, workspaceId), eq(invoicePaymentLinks.invoiceId, invoice.id))).orderBy(desc(invoicePaymentLinks.createdAt))
+    res.json({ invoiceNumber: invoice.invoiceNumber, currency: invoice.currency, total: invoice.totalAmount, paid: invoice.paidAmount, owing: (owingOf(invoice) / 100).toFixed(2), stripeAvailable: stripeIsConfigured(), links })
+  } catch (error) { handleRouteError(res, error) }
+})
+
+router.post('/company/invoices/:invoiceNumber/payment-links', async (req, res) => {
+  try {
+    const workspaceId = workspaceIdFromRequest(req)
+    const { userId } = await requireCompanyFinanceAccess(req, workspaceId)
+    const invoice = await openInvoice(workspaceId, req.params.invoiceNumber)
+    if (['draft', 'void', 'cancelled', 'paid'].includes(invoice.status)) throw new Error(`A ${invoice.status} invoice cannot be paid through a link`)
+    const owingCents = owingOf(invoice)
+    const provider = req.body.provider === 'stripe' ? 'stripe' : req.body.provider === 'other' ? 'other' : null
+    if (!provider) throw new Error('provider must be stripe or other')
+    const label = typeof req.body.label === 'string' ? req.body.label.trim().slice(0, 120) || null : null
+    let amount: string | null = null
+    if (req.body.amount !== undefined && req.body.amount !== null && req.body.amount !== '') {
+      amount = money(req.body.amount, 'amount')
+      const asked = Math.round(Number(amount) * 100)
+      if (asked <= 0 || asked > owingCents) throw new Error(`amount must be above zero and at most the ${(owingCents / 100).toFixed(2)} still owing`)
+    }
+    const id = randomUUID()
+    let url = ''
+    let externalRef: string | null = null
+    if (provider === 'other') {
+      let parsed: URL
+      try { parsed = new URL(String(req.body.url ?? '').trim()) } catch { throw new Error('Paste the full payment link (https://...)') }
+      if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.href.length > 2000) throw new Error('The payment link must be an https address without a username or password')
+      url = parsed.href
+    } else {
+      if (!stripeIsConfigured()) throw new Error('Stripe is not set up on this server. Paste a link from your payment gateway instead')
+      if (WHOLE_CURRENCIES.has(invoice.currency)) throw new Error(`Stripe links made here support two-decimal currencies; paste a link from your gateway for ${invoice.currency}`)
+      const unit = amount ? Math.round(Number(amount) * 100) : owingCents
+      const meta = { linkId: id, workspaceId, invoiceId: invoice.id, invoiceNumber: invoice.invoiceNumber }
+      const created = await stripe.paymentLinks.create({
+        line_items: [{ price_data: { currency: invoice.currency.toLowerCase(), product_data: { name: label ?? `Invoice ${invoice.invoiceNumber}` }, unit_amount: unit }, quantity: 1 }],
+        metadata: meta,
+        payment_intent_data: { metadata: { ...meta, referenceId: invoice.invoiceNumber }, description: `Invoice ${invoice.invoiceNumber}` },
+      })
+      url = created.url
+      externalRef = created.id
+      amount = (unit / 100).toFixed(2)
+    }
+    const [link] = await db.insert(invoicePaymentLinks).values({ id, workspaceId, invoiceId: invoice.id, provider, url, label, amount, currency: invoice.currency, externalRef, createdByUserId: userId }).returning()
+    await recordAudit(req, { workspaceId, action: 'invoice.payment_link_created', entityType: 'invoice', entityId: invoice.id, after: { invoiceNumber: invoice.invoiceNumber, provider, amount } })
+    res.status(201).json(link)
+  } catch (error) { handleRouteError(res, error) }
+})
+
+router.post('/company/payment-links/:id/cancel', async (req, res) => {
+  try {
+    const workspaceId = workspaceIdFromRequest(req)
+    await requireCompanyFinanceAccess(req, workspaceId)
+    const [link] = await db.update(invoicePaymentLinks).set({ status: 'cancelled', updatedAt: new Date() })
+      .where(and(eq(invoicePaymentLinks.id, req.params.id), eq(invoicePaymentLinks.workspaceId, workspaceId), eq(invoicePaymentLinks.status, 'active'))).returning()
+    if (!link) throw new Error('Active payment link not found')
+    if (link.provider === 'stripe' && link.externalRef && stripeIsConfigured()) await stripe.paymentLinks.update(link.externalRef, { active: false }).catch((error: unknown) => console.error('[stripe] could not switch off a payment link', error instanceof Error ? error.message : error))
+    await recordAudit(req, { workspaceId, action: 'invoice.payment_link_cancelled', entityType: 'invoice', entityId: link.invoiceId, after: { linkId: link.id } })
+    res.json(link)
+  } catch (error) { handleRouteError(res, error) }
+})
+
+/** Sends the link to the client by email (and by text when the company has texts on). Several can go out; each send is its own message. */
+router.post('/company/payment-links/:id/send', async (req, res) => {
+  try {
+    const workspaceId = workspaceIdFromRequest(req)
+    await requireCompanyFinanceAccess(req, workspaceId)
+    const [link] = await db.select().from(invoicePaymentLinks).where(and(eq(invoicePaymentLinks.id, req.params.id), eq(invoicePaymentLinks.workspaceId, workspaceId))).limit(1)
+    if (!link || link.status !== 'active') throw new Error('Active payment link not found')
+    const [invoice] = await db.select().from(financeInvoices).where(and(eq(financeInvoices.id, link.invoiceId), eq(financeInvoices.workspaceId, workspaceId))).limit(1)
+    if (!invoice) throw new Error('Invoice not found')
+    const given: unknown[] = Array.isArray(req.body.to) ? req.body.to : []
+    const recipients = given.length ? Array.from(new Set(given.map((v) => String(v).trim().toLowerCase()))) : await paymentLinkRecipients(workspaceId, invoice)
+    if (!recipients.length) throw new Error("There is nobody to send it to. Add the client's email address or a client contact on the project")
+    if (recipients.length > 10 || !recipients.every(isDeliverableAddress)) throw new Error('Enter up to 10 valid email addresses')
+    const note = typeof req.body.message === 'string' ? req.body.message.trim().slice(0, 1000) : ''
+    const company = await companyName(workspaceId)
+    const owingText = moneyText((owingOf(invoice) / 100).toFixed(2), invoice.currency)
+    const asked = link.amount ? moneyText(link.amount, invoice.currency) : owingText
+    const text = [
+      `${company} has sent you a payment link for invoice ${invoice.invoiceNumber}.`, '',
+      `Amount to pay: ${asked}`, `Still owing on the invoice: ${owingText}`,
+      ...(note ? ['', note] : []), '',
+      `Pay here: ${link.url}`, '',
+      'You can pay with any method the page offers. We receive the payment automatically and will confirm it to you.',
+      'We never ask for your password or card details by email.',
+    ].join('\n')
+    const batch = randomUUID()
+    for (const to of recipients) await enqueue({ workspaceId, kind: 'plain_email', dedupeKey: `paylink-mail:${link.id}:${batch}:${to}`, payload: { to, subject: `${company}: payment link for invoice ${invoice.invoiceNumber}`, text } })
+    const texts = invoice.projectId ? await queueClientTexts(workspaceId, await clientUsersOfProject(invoice.projectId), `${company}: pay invoice ${invoice.invoiceNumber} (${asked}) here: ${link.url}`.slice(0, 320), `paylink-sms:${link.id}:${batch}`) : 0
+    await db.update(invoicePaymentLinks).set({ sentAt: new Date(), updatedAt: new Date() }).where(eq(invoicePaymentLinks.id, link.id))
+    await recordAudit(req, { workspaceId, action: 'invoice.payment_link_sent', entityType: 'invoice', entityId: invoice.id, after: { linkId: link.id, recipients: recipients.length, texts } })
+    res.json({ queued: recipients.length, texts })
+  } catch (error) { handleRouteError(res, error) }
+})
+
 // ============================================================
 // COMPANY RECONCILIATIONS
 // ============================================================

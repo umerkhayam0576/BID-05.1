@@ -1,6 +1,6 @@
 import { and, eq, inArray, lte, gte } from 'drizzle-orm'
 import { db } from '../db'
-import { hrLeavePolicies, hrLeaveRequests } from '../db/app-schema'
+import { hrLeavePolicies, hrLeaveRequests, workspaces } from '../db/app-schema'
 
 /**
  * Leave policies and balances. A policy gives a leave type an annual allowance in WORKING days (Monday to Friday); public holidays are
@@ -13,7 +13,33 @@ import { hrLeavePolicies, hrLeaveRequests } from '../db/app-schema'
  */
 
 export const LEAVE_TYPES = ['annual', 'sick', 'unpaid', 'other'] as const
-export type LeaveType = typeof LEAVE_TYPES[number]
+export type LeaveType = string
+export interface WorkspaceLeaveType { key: string; label: string; active: boolean }
+const DEFAULT_LEAVE_TYPES: WorkspaceLeaveType[] = [
+  { key: 'annual', label: 'Annual', active: true },
+  { key: 'sick', label: 'Sick', active: true },
+  { key: 'unpaid', label: 'Unpaid', active: true },
+  { key: 'other', label: 'Other', active: true },
+]
+
+export async function leaveTypesForWorkspace(workspaceId: string): Promise<WorkspaceLeaveType[]> {
+  const [workspace] = await db.select({ metadata: workspaces.metadata }).from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1)
+  const configured = (workspace?.metadata as Record<string, unknown> | undefined)?.hrLeaveTypes
+  if (configured === undefined) return DEFAULT_LEAVE_TYPES
+  if (!Array.isArray(configured) || configured.length < 1 || configured.length > 30) throw new LeaveBalanceError(500, 'Company leave type configuration is invalid')
+  const types = configured.map((item) => {
+    if (!item || typeof item !== 'object') throw new LeaveBalanceError(500, 'Company leave type configuration is invalid')
+    const value = item as Record<string, unknown>
+    if (typeof value.key !== 'string' || typeof value.label !== 'string' || typeof value.active !== 'boolean') throw new LeaveBalanceError(500, 'Company leave type configuration is invalid')
+    return { key: value.key, label: value.label, active: value.active }
+  })
+  if (types.some((type) => !/^[a-z][a-z0-9_]{0,39}$/.test(type.key) || !type.label.trim() || type.label.length > 60) ||
+    new Set(types.map((type) => type.key)).size !== types.length ||
+    DEFAULT_LEAVE_TYPES.some((builtin) => !types.some((type) => type.key === builtin.key))) {
+    throw new LeaveBalanceError(500, 'Company leave type configuration is invalid')
+  }
+  return types
+}
 
 const DAY_MS = 86_400_000
 const toUtc = (date: string) => new Date(`${date}T00:00:00Z`).getTime()
@@ -99,12 +125,13 @@ export class LeaveBalanceError extends Error {
  * when approving, pass the request's own id so it is not counted twice, and only approved days count against it.
  */
 export async function assertLeaveAvailable(input: { workspaceId: string; employeeId: string; leaveType: string; startDate: string; endDate: string; forApprovalOf?: string }) {
-  if (!(LEAVE_TYPES as readonly string[]).includes(input.leaveType)) throw new LeaveBalanceError(400, 'Invalid leave type')
+  const configuredType = (await leaveTypesForWorkspace(input.workspaceId)).find((type) => type.key === input.leaveType)
+  if (!configuredType || (!configuredType.active && !input.forApprovalOf)) throw new LeaveBalanceError(400, 'Invalid or inactive leave type')
   const spans = daysByYear(input.startDate, input.endDate)
   const noWorkingDays = spans.every((s) => s.days === 0)
   for (const span of spans) {
     if (span.days === 0 && !noWorkingDays) continue
-    const balance = await balanceFor(input.workspaceId, input.employeeId, input.leaveType as LeaveType, span.year, input.forApprovalOf)
+    const balance = await balanceFor(input.workspaceId, input.employeeId, input.leaveType, span.year, input.forApprovalOf)
     if (!balance.tracked) continue
     if (noWorkingDays) throw new LeaveBalanceError(400, 'The dates you chose contain no working days (Monday to Friday)')
     // When approving, other pending requests do not stand in the way: they have not been granted. Approved days and this request do.

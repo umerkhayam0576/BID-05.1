@@ -22,24 +22,51 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { CashTransaction, ConnectedBankAccount } from '../../types';
+import type { CashAccount, NewCashMovement } from '../cash/cashApi';
 
 interface InflowOutflowViewProps {
   transactions: CashTransaction[];
-  onAddTransaction: (txn: CashTransaction) => void;
+  /** Saves a movement on the company's records; rejects with the server's message. */
+  onRecordMovement: (movement: NewCashMovement) => Promise<void>;
   onNavigateTab: (tab: any) => void;
   connectedAccounts?: ConnectedBankAccount[];
+  /** The company's real accounts, for the account picker. */
+  accounts?: CashAccount[];
+  /** False when no company workspace is open: nothing is loaded and the user is told so. */
+  hasWorkspace?: boolean;
+  loading?: boolean;
+  error?: string;
 }
 
 export const InflowOutflowView: React.FC<InflowOutflowViewProps> = ({
-  transactions,
-  onAddTransaction,
+  transactions: allTransactions,
+  onRecordMovement,
   onNavigateTab,
   connectedAccounts = [],
+  accounts = [],
+  hasWorkspace = true,
+  loading = false,
+  error = '',
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedFilter, setSelectedFilter] = useState<'all' | 'inflow' | 'outflow'>('all');
   const [selectedMonth, setSelectedMonth] = useState('all');
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState('');
+
+  // Totals are never mixed across currencies: when the company moves money in more than one, the screen shows one at a time.
+  const currencies = useMemo(() => {
+    const counts = new Map<string, number>();
+    allTransactions.forEach((t) => counts.set(t.currency ?? 'USD', (counts.get(t.currency ?? 'USD') ?? 0) + 1));
+    accounts.forEach((a) => { if (!counts.has(a.currency)) counts.set(a.currency, 0); });
+    return Array.from(counts, ([code, count]) => ({ code, count })).sort((a, b) => b.count - a.count).map((c) => c.code);
+  }, [allTransactions, accounts]);
+  const [chosenCurrency, setChosenCurrency] = useState('');
+  const currency = currencies.includes(chosenCurrency) ? chosenCurrency : (currencies[0] ?? 'USD');
+  const symbol = currency === 'USD' ? '$' : `${currency} `;
+  const transactions = useMemo(() => allTransactions.filter((t) => (t.currency ?? 'USD') === currency), [allTransactions, currency]);
+  const currencyAccounts = useMemo(() => accounts.filter((a) => a.currency === currency), [accounts, currency]);
 
   // New Transaction Form State
   const [formType, setFormType] = useState<'inflow' | 'outflow'>('inflow');
@@ -47,9 +74,10 @@ export const InflowOutflowView: React.FC<InflowOutflowViewProps> = ({
   const [formCategory, setFormCategory] = useState('Client Milestone Revenue');
   const [formCounterparty, setFormCounterparty] = useState('');
   const [formAmount, setFormAmount] = useState('');
-  const [formAccount, setFormAccount] = useState('Chase Operating ••8491');
+  const [formAccountId, setFormAccountId] = useState('');
   const [formPaymentMethod, setFormPaymentMethod] = useState('ACH Credit');
   const [formReference, setFormReference] = useState('');
+  const formAccount = currencyAccounts.find((a) => a.id === formAccountId) ?? currencyAccounts[0];
 
   // Extract distinct available months from transactions
   const availableMonths = useMemo(() => {
@@ -123,32 +151,28 @@ export const InflowOutflowView: React.FC<InflowOutflowViewProps> = ({
     });
   }, [monthTransactions, searchTerm, selectedFilter]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const parsedAmount = parseFloat(formAmount);
-    if (isNaN(parsedAmount) || parsedAmount <= 0) return;
-
-    const newTxn: CashTransaction = {
-      id: `TXN-2024-${Math.floor(1000 + Math.random() * 9000)}`,
-      date: new Date().toISOString().slice(0, 10),
-      description: formDescription || (formType === 'inflow' ? 'General Cash Inflow' : 'Operational Expense'),
-      category: formCategory,
-      counterparty: formCounterparty || 'General Counterparty',
-      type: formType,
-      amount: parsedAmount,
-      status: 'reconciled',
-      paymentMethod: formPaymentMethod,
-      account: formAccount,
-      referenceNumber: formReference || `REF-${Math.floor(100000 + Math.random() * 900000)}`,
-    };
-
-    onAddTransaction(newTxn);
-    setIsModalOpen(false);
-    // Reset form
-    setFormDescription('');
-    setFormCounterparty('');
-    setFormAmount('');
-    setFormReference('');
+    if (isNaN(parsedAmount) || parsedAmount <= 0 || !formAccount || saving) return;
+    setSaving(true);
+    setProblem('');
+    try {
+      await onRecordMovement({
+        type: formType, amount: parsedAmount, accountId: formAccount.id, category: formCategory, description: formDescription,
+        counterparty: formCounterparty, paymentMethod: formPaymentMethod, reference: formReference,
+      });
+      setIsModalOpen(false);
+      // Reset form
+      setFormDescription('');
+      setFormCounterparty('');
+      setFormAmount('');
+      setFormReference('');
+    } catch (saveError) {
+      setProblem(saveError instanceof Error ? saveError.message : 'The movement could not be saved');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const exportCsv = () => {
@@ -190,6 +214,16 @@ export const InflowOutflowView: React.FC<InflowOutflowViewProps> = ({
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
+          {currencies.length > 1 && (
+            <select
+              aria-label="Currency"
+              value={currency}
+              onChange={(e) => setChosenCurrency(e.target.value)}
+              className="h-9 px-2 bg-[#171f33] border border-[#2d3449] rounded-md text-xs font-mono text-[#dae2fd]"
+            >
+              {currencies.map((code) => <option key={code} value={code}>{code}</option>)}
+            </select>
+          )}
           <MonthPrecisionFilter
             selectedMonth={selectedMonth}
             onSelectMonth={setSelectedMonth}
@@ -203,15 +237,21 @@ export const InflowOutflowView: React.FC<InflowOutflowViewProps> = ({
             <Download className="w-3.5 h-3.5 text-[#86948a]" />
             <span>Export Cash Flow CSV</span>
           </button>
-          <button
-            onClick={() => setIsModalOpen(true)}
-            className="h-9 px-4 bg-[#4edea3] hover:bg-[#40cf95] active:scale-[0.98] text-[#003824] rounded-md text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
-          >
-            <Plus className="w-4 h-4 stroke-[2.5]" />
-            <span>Record Inflow / Outflow</span>
-          </button>
+          {hasWorkspace && (
+            <button
+              onClick={() => { setProblem(''); setIsModalOpen(true); }}
+              className="h-9 px-4 bg-[#4edea3] hover:bg-[#40cf95] active:scale-[0.98] text-[#003824] rounded-md text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+            >
+              <Plus className="w-4 h-4 stroke-[2.5]" />
+              <span>Record Inflow / Outflow</span>
+            </button>
+          )}
         </div>
       </div>
+
+      {!hasWorkspace && <div className="rounded border border-[#222a3d] bg-[#131b2e] p-3 text-xs text-[#86948a]">Open a company workspace to see its cash movements.</div>}
+      {error && <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-2 text-xs text-red-300">{error}</div>}
+      {hasWorkspace && loading && <div className="text-xs text-[#86948a]">Loading cash movements…</div>}
 
       {/* 4 Key Treasury Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -226,10 +266,10 @@ export const InflowOutflowView: React.FC<InflowOutflowViewProps> = ({
             </div>
           </div>
           <div className="text-2xl font-bold font-mono text-[#4edea3]">
-            ${totalInflows.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            {symbol}{totalInflows.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </div>
           <div className="text-[11px] text-[#86948a] mt-2 flex items-center gap-1">
-            <span className="text-[#4edea3] font-semibold">100% Collected</span> • Client retainers & milestones
+            <span className="text-[#4edea3] font-semibold">{monthTransactions.filter((t) => t.type === 'inflow').length} receipts</span> • Money received into company accounts
           </div>
         </div>
 
@@ -244,10 +284,10 @@ export const InflowOutflowView: React.FC<InflowOutflowViewProps> = ({
             </div>
           </div>
           <div className="text-2xl font-bold font-mono text-[#ffb4ab]">
-            ${totalOutflows.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            {symbol}{totalOutflows.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </div>
           <div className="text-[11px] text-[#86948a] mt-2 flex items-center gap-1">
-            <span>Salaries, debt servicing & partner draws</span>
+            <span>{monthTransactions.filter((t) => t.type === 'outflow').length} payments • Salaries, loans, expenses & partner draws</span>
           </div>
         </div>
 
@@ -262,7 +302,7 @@ export const InflowOutflowView: React.FC<InflowOutflowViewProps> = ({
             </div>
           </div>
           <div className={`text-2xl font-bold font-mono ${netCashFlow >= 0 ? 'text-white' : 'text-[#ffb4ab]'}`}>
-            {netCashFlow >= 0 ? '+' : '-'}${Math.abs(netCashFlow).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            {netCashFlow >= 0 ? '+' : '-'}{symbol}{Math.abs(netCashFlow).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </div>
           <div className="text-[11px] text-[#4edea3] mt-2 font-medium">
             {netCashFlow >= 0 ? 'Positive Net Cash Surplus' : 'Operating Deficit'}
@@ -283,7 +323,7 @@ export const InflowOutflowView: React.FC<InflowOutflowViewProps> = ({
             {totalOutflows > 0 ? (totalInflows / totalOutflows).toFixed(2) : '0.00'}x
           </div>
           <div className="text-[11px] text-[#86948a] mt-2">
-            Target benchmark: &gt;1.50x coverage
+            Money in for every 1.00 going out
           </div>
         </div>
       </div>
@@ -347,7 +387,7 @@ export const InflowOutflowView: React.FC<InflowOutflowViewProps> = ({
               <p className="text-[11px] text-[#86948a]">Active revenue lines & incoming liquidity</p>
             </div>
             <span className="font-mono text-xs font-bold text-[#4edea3]">
-              ${totalInflows.toLocaleString()}
+              {symbol}{totalInflows.toLocaleString()}
             </span>
           </div>
 
@@ -361,7 +401,7 @@ export const InflowOutflowView: React.FC<InflowOutflowViewProps> = ({
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-[#dae2fd]">{item.label}</span>
                     <span className="font-mono font-semibold text-white">
-                      ${item.amount.toLocaleString()} ({pct.toFixed(1)}%)
+                      {symbol}{item.amount.toLocaleString()} ({pct.toFixed(1)}%)
                     </span>
                   </div>
                   <div className="w-full h-1.5 bg-[#0b1326] rounded-full overflow-hidden">
@@ -384,7 +424,7 @@ export const InflowOutflowView: React.FC<InflowOutflowViewProps> = ({
               <p className="text-[11px] text-[#86948a]">Operating expenses, debt service, payroll & reserve</p>
             </div>
             <span className="font-mono text-xs font-bold text-[#ffb4ab]">
-              ${totalOutflows.toLocaleString()}
+              {symbol}{totalOutflows.toLocaleString()}
             </span>
           </div>
 
@@ -398,7 +438,7 @@ export const InflowOutflowView: React.FC<InflowOutflowViewProps> = ({
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-[#dae2fd]">{item.label}</span>
                     <span className="font-mono font-semibold text-white">
-                      ${item.amount.toLocaleString()} ({pct.toFixed(1)}%)
+                      {symbol}{item.amount.toLocaleString()} ({pct.toFixed(1)}%)
                     </span>
                   </div>
                   <div className="w-full h-1.5 bg-[#0b1326] rounded-full overflow-hidden">
@@ -504,13 +544,13 @@ export const InflowOutflowView: React.FC<InflowOutflowViewProps> = ({
                     </td>
                     <td className="py-3 px-4 text-right font-mono font-bold">
                       <span className={t.type === 'inflow' ? 'text-[#4edea3]' : 'text-[#ffb4ab]'}>
-                        {t.type === 'inflow' ? '+' : '-'}${t.amount.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                        {t.type === 'inflow' ? '+' : '-'}{symbol}{t.amount.toLocaleString(undefined, { minimumFractionDigits: 2 })}
                       </span>
                     </td>
                     <td className="py-3 px-4 text-center">
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-[#4edea3]/10 text-[#4edea3] border border-[#4edea3]/20">
                         <CheckCircle2 className="w-2.5 h-2.5" />
-                        Reconciled
+                        Posted
                       </span>
                     </td>
                   </tr>
@@ -586,7 +626,7 @@ export const InflowOutflowView: React.FC<InflowOutflowViewProps> = ({
               {/* Amount & Counterparty */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-mono text-[#86948a] mb-1">Amount ($ USD)*</label>
+                  <label className="block text-[11px] font-mono text-[#86948a] mb-1">Amount ({currency})*</label>
                   <input
                     type="number"
                     step="0.01"
@@ -602,7 +642,7 @@ export const InflowOutflowView: React.FC<InflowOutflowViewProps> = ({
                   <input
                     type="text"
                     required
-                    placeholder="e.g. Turner Construction"
+                    placeholder="Who paid or was paid"
                     value={formCounterparty}
                     onChange={(e) => setFormCounterparty(e.target.value)}
                     className="w-full px-3 py-2 bg-[#0b1326] border border-[#222a3d] rounded text-white focus:outline-none focus:border-[#4edea3]"
@@ -659,14 +699,13 @@ export const InflowOutflowView: React.FC<InflowOutflowViewProps> = ({
                 <div>
                   <label className="block text-[11px] font-mono text-[#86948a] mb-1">Company Account</label>
                   <select
-                    value={formAccount}
-                    onChange={(e) => setFormAccount(e.target.value)}
+                    value={formAccount?.id ?? ''}
+                    onChange={(e) => setFormAccountId(e.target.value)}
+                    required
                     className="w-full px-3 py-2 bg-[#0b1326] border border-[#222a3d] rounded text-white focus:outline-none focus:border-[#4edea3]"
                   >
-                    <option value="Chase Operating ••8491">Chase Operating ••8491</option>
-                    <option value="Chase Payroll Reserve ••2041">Chase Payroll Reserve ••2041</option>
-                    <option value="Ally Emergency Vault ••9021">Ally Emergency Vault ••9021</option>
-                    <option value="Corporate Amex ••4102">Corporate Amex ••4102</option>
+                    {currencyAccounts.length === 0 && <option value="">No {currency} account yet</option>}
+                    {currencyAccounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                   </select>
                 </div>
                 <div>
@@ -685,6 +724,8 @@ export const InflowOutflowView: React.FC<InflowOutflowViewProps> = ({
                 </div>
               </div>
 
+              {problem && <div role="alert" className="rounded border border-red-500/30 bg-red-500/10 px-3 py-2 text-red-300">{problem}</div>}
+
               <div className="pt-3 border-t border-[#222a3d] flex items-center justify-end gap-2.5">
                 <button
                   type="button"
@@ -695,9 +736,10 @@ export const InflowOutflowView: React.FC<InflowOutflowViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 bg-[#4edea3] hover:bg-[#40cf95] text-[#003824] rounded font-semibold shadow-sm transition-all"
+                  disabled={saving || !formAccount}
+                  className="px-4 py-1.5 bg-[#4edea3] hover:bg-[#40cf95] text-[#003824] rounded font-semibold shadow-sm transition-all disabled:opacity-60"
                 >
-                  Post Transaction
+                  {saving ? 'Posting…' : 'Post Transaction'}
                 </button>
               </div>
             </form>

@@ -15,9 +15,29 @@ const isPlaceholderDb = !rawDbUrl ||
   rawDbUrl.includes('your_username') ||
   rawDbUrl.includes('example.com')
 
+/** A positive whole number from the environment, or the fallback. */
+const envNumber = (name: string, fallback: number) => {
+  const value = Number(process.env[name])
+  return Number.isInteger(value) && value > 0 ? value : fallback
+}
+
+/** True for a database on this machine, where encryption in transit is not needed. */
+const isLocalDatabase = (url: string) => /@(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(url) || !/@/.test(url)
+
 if (!isPlaceholderDb) {
+  // Production traffic to a database on another machine must be encrypted (sslmode=require, verify-ca or verify-full in DATABASE_URL).
+  if (process.env.NODE_ENV === 'production' && !isLocalDatabase(rawDbUrl) && !/[?&]sslmode=(require|verify-ca|verify-full)/i.test(rawDbUrl)) {
+    throw new Error('DATABASE_URL must require TLS in production: add ?sslmode=require (or verify-full) to the connection string')
+  }
   try {
-    const testPool = new Pool({ connectionString: rawDbUrl, connectionTimeoutMillis: 2000 })
+    // Limits so one runaway query or a flood of requests cannot hold the database: a cap on connections and a time limit per statement.
+    const testPool = new Pool({
+      connectionString: rawDbUrl,
+      connectionTimeoutMillis: 2000,
+      max: envNumber('DB_POOL_MAX', 20),
+      idleTimeoutMillis: 30_000,
+      statement_timeout: envNumber('DB_STATEMENT_TIMEOUT_MS', 60_000),
+    })
     testPool.on('error', (err) => {
       console.error('[db] PostgreSQL pool error:', err.message)
       // Never switch an authenticated production application to the mock store.

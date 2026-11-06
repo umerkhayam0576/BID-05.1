@@ -26,6 +26,13 @@ export async function verifyPassword(password: string, storedHash: string) {
   return storedKey.length === derivedKey.length && timingSafeEqual(storedKey, derivedKey)
 }
 
+let placeholderHash: Promise<string> | null = null
+/** Does the same work as checking a real password, so an unknown address takes as long to refuse as a wrong password does. */
+export async function burnPasswordTime(password: string) {
+  placeholderHash ??= hashPassword('not-a-real-account-password')
+  await verifyPassword(password, await placeholderHash)
+}
+
 export function createSessionToken() {
   return randomBytes(32).toString('base64url')
 }

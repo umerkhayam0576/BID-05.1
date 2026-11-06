@@ -1,5 +1,5 @@
 import { router } from 'expo-router'
-import { Text } from 'react-native'
+import { Linking, Text } from 'react-native'
 import { useLoad } from '../hooks/useLoad'
 import { useAuth } from '../state/auth'
 import { useWorkspace } from '../state/workspace'
@@ -7,7 +7,7 @@ import { colors } from '../theme'
 import { Body, Button, Card, Chip, Empty, Heading, Loading, Notice, Row, Screen, Title } from '../ui'
 
 interface Summary { currency: string; invoiced: string; paid: string; outstanding: string; overdue: string }
-interface Invoice { id: string; number: string; issueDate: string; dueDate: string | null; projectName: string | null; currency: string; total: string; paid: string; balance: string; status: string; overdue: boolean }
+interface Invoice { id: string; number: string; issueDate: string; dueDate: string | null; projectName: string | null; currency: string; total: string; paid: string; balance: string; status: string; overdue: boolean; payLinks?: Array<{ id: string; label: string | null; url: string; amount: string | null }> }
 interface Payment { id: string; invoiceNumber: string | null; amount: string; currency: string; date: string; method: string | null; reference: string | null }
 interface Finance { summary: Summary[]; invoices: Invoice[]; payments: Payment[] }
 
@@ -47,6 +47,7 @@ export default function MyMoneyScreen() {
           </Row>
           <Body>{i.number}{i.projectName ? ` · ${i.projectName}` : ''}</Body>
           <Body muted small>Issued {i.issueDate}{i.dueDate ? ` · due ${i.dueDate}` : ''}{Number(i.balance) > 0 ? ` · ${amountText(i.balance, i.currency)} left to pay` : ''}</Body>
+          {(i.payLinks ?? []).map((l) => <Button key={l.id} title={`${l.label || 'Pay now'}${l.amount ? ` · ${amountText(l.amount, i.currency)}` : ''}`} onPress={() => { void Linking.openURL(l.url).catch(() => undefined) }} />)}
         </Card>
       ))}
       {d && d.payments.length > 0 ? <Heading>Payments received</Heading> : null}
@@ -56,7 +57,7 @@ export default function MyMoneyScreen() {
           <Body muted small>{p.date}{p.method ? ` · ${p.method.replace(/_/g, ' ')}` : ''}{p.reference ? ` · ${p.reference}` : ''}</Body>
         </Card>
       ))}
-      <Body muted small>Paying online is not part of this app yet. Please pay using the details on your invoice.</Body>
+      <Body muted small>Pay now opens a secure payment page. Once the payment is confirmed it appears here.</Body>
     </Screen>
   )
 }

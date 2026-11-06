@@ -49,6 +49,9 @@ export async function verifyDatabase(options: { connectionString?: string; stora
     const triggers = new Set((await client.query(`select tgname from pg_trigger where not tgisinternal`)).rows.map((r) => r.tgname as string))
     const missingTriggers = REQUIRED_TRIGGERS.filter((t) => !triggers.has(t))
     add('Audit log and ledger protections are in place', missingTriggers.length === 0, missingTriggers.length === 0 ? 'The audit log and ledger refuse edits and deletes, and unbalanced entries' : `Missing triggers: ${list(missingTriggers)}. Apply database/audit_immutability.sql and database/ledger_integrity.sql`)
+    // The application should connect as an ordinary account, never as a superuser, so a mistake or an injection cannot drop tables or switch off the protections above.
+    const role = (await client.query(`select current_user as name, r.rolsuper from pg_roles r where r.rolname = current_user`)).rows[0] as { name: string; rolsuper: boolean } | undefined
+    if (role) add('The database account is not a superuser', !role.rolsuper, role.rolsuper ? `${role.name} is a superuser. Connect the application as an ordinary account that owns only its own tables.` : `${role.name} is an ordinary account`, 'warn')
     if (missingTables.length > 0) return { ok: false, checks }
 
     // 3. Ledger
