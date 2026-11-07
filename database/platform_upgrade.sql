@@ -78,3 +78,22 @@ CREATE TABLE IF NOT EXISTS app_company_subscriptions (
   CONSTRAINT app_company_subscriptions_interval_check CHECK (billing_interval IN ('month', 'year')),
   CONSTRAINT app_company_subscriptions_price_check CHECK (price_amount >= 0)
 );
+
+-- What platform staff are told is happening across companies (a company registered, someone joined or was hired, someone left).
+CREATE TABLE IF NOT EXISTS app_platform_feed (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  kind text NOT NULL,
+  workspace_id uuid,
+  company_name text,
+  title text NOT NULL,
+  body text,
+  details jsonb,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS app_platform_feed_created_idx ON app_platform_feed (created_at);
+CREATE INDEX IF NOT EXISTS app_platform_feed_workspace_idx ON app_platform_feed (workspace_id);
+
+CREATE TABLE IF NOT EXISTS app_platform_staff_state (
+  user_id uuid PRIMARY KEY,
+  feed_seen_at timestamptz NOT NULL DEFAULT now()
+);

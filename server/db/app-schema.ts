@@ -29,6 +29,27 @@ export const platformSettings = pgTable('app_platform_settings', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 })
 
+// What platform staff are told is happening across companies: a company registered, someone joined or was hired, someone left.
+// Counts and who/where only; never HR details (pay, reviews, documents). Newest first; each staff member has their own "seen up to" time.
+export const platformFeed = pgTable('app_platform_feed', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  kind: text('kind').notNull(),
+  workspaceId: uuid('workspace_id'),
+  companyName: text('company_name'),
+  title: text('title').notNull(),
+  body: text('body'),
+  details: jsonb('details'),
+  createdAt: timestamps.createdAt,
+}, (table) => ({
+  createdIndex: index('app_platform_feed_created_idx').on(table.createdAt),
+  workspaceIndex: index('app_platform_feed_workspace_idx').on(table.workspaceId),
+}))
+
+export const platformStaffState = pgTable('app_platform_staff_state', {
+  userId: uuid('user_id').primaryKey(),
+  feedSeenAt: timestamp('feed_seen_at', { withTimezone: true }).defaultNow().notNull(),
+})
+
 // What BidExact charges companies. A plan is a price list entry; a company's subscription copies the price it agreed to, so changing
 // a plan later never silently changes what an existing company pays. Recorded by the platform: no card is charged from here.
 export const platformPlans = pgTable('app_platform_plans', {

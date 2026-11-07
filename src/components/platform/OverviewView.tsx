@@ -1,5 +1,6 @@
 import { card, Empty, Heading, Loading, Notice, Stat, td, th, TableWrap } from './ui';
-import { money, useStats, type PlatformStats } from './platformApi';
+import { FeedRow } from './ActivityView';
+import { money, useFeed, useStats, type PlatformStats } from './platformApi';
 
 /** Weekly sign-ups as plain bars with the number on each, so nothing depends on colour or hover. */
 function Weekly({ title, rows }: { title: string; rows: Array<{ week: string; count: number }> }) {
@@ -30,8 +31,9 @@ function Revenue({ stats }: { stats: PlatformStats }) {
   ))}</>;
 }
 
-export function OverviewView({ onOpen }: { onOpen: (view: 'approvals' | 'companies' | 'people' | 'plans') => void }) {
+export function OverviewView({ onOpen }: { onOpen: (view: 'activity' | 'approvals' | 'companies' | 'people' | 'plans') => void }) {
   const { data: stats, error, loading } = useStats();
+  const { data: feed } = useFeed();
   if (loading && !stats) return <Loading what="the platform numbers" />;
   if (!stats) return <Notice kind="error">{error || 'Could not load the platform numbers'}</Notice>;
   const { companies, users, usage, subscriptions } = stats;
@@ -54,7 +56,7 @@ export function OverviewView({ onOpen }: { onOpen: (view: 'approvals' | 'compani
         <Stat label="People with an account" value={users.total} sub={`${users.registeredLast30Days} new in 30 days · ${users.twoStepOn} use two-step sign-in`} />
         <Stat label="Platform staff" value={users.platformStaff} sub="Hold a platform role" />
         <Revenue stats={stats} />
-        <Stat label="Subscriptions" value={subscriptions.counts.active} sub={`${subscriptions.counts.trialing} on trial · ${subscriptions.counts.past_due} overdue · ${subscriptions.counts.cancelled} cancelled`} />
+        <Stat label="Paying companies" value={subscriptions.payingCompanies} tone="good" sub={`of ${companies.total} registered · ${subscriptions.counts.trialing} on trial · ${subscriptions.counts.past_due} overdue · ${subscriptions.counts.cancelled} cancelled`} />
         <Stat label="Without a plan" value={subscriptions.companiesWithoutPlan} tone={subscriptions.companiesWithoutPlan > 0 ? 'warn' : undefined} sub="Companies not on any plan" />
         <Stat label="Usage across companies" value={usage.projects} sub={`projects · ${usage.staffSeats} staff seats · ${usage.clientLogins} client logins · ${usage.clientRecords} client records`} />
       </div>
@@ -63,6 +65,30 @@ export function OverviewView({ onOpen }: { onOpen: (view: 'approvals' | 'compani
         <Weekly title="Companies registered" rows={stats.signups.companies} />
         <Weekly title="People signed up" rows={stats.signups.users} />
       </div>
+
+
+      <h2 className="mb-2 mt-6 text-sm font-semibold text-white">Companies by plan</h2>
+      {subscriptions.byPlan.length === 0 ? <Empty>No plans yet. Create one under Plans &amp; revenue.</Empty> : (
+        <TableWrap>
+          <thead><tr><th className={th}>Plan</th><th className={th}>Price</th><th className={th}>Paying</th><th className={th}>On trial</th><th className={th}>Overdue</th><th className={th}>Cancelled</th><th className={th}>Per month</th></tr></thead>
+          <tbody>{subscriptions.byPlan.map((p) => (
+            <tr key={p.planId} className="border-t border-[#2d3449]">
+              <td className={td}>{p.name}{p.planStatus === 'retired' && <span className="ml-2 text-xs text-[#86948a]">retired</span>}</td>
+              <td className={td}>{money(p.price, p.currency)}<span className="text-xs text-[#86948a]"> / {p.interval}</span></td>
+              <td className={td}>{p.active}</td><td className={td}>{p.trialing}</td><td className={td}>{p.pastDue}</td><td className={td}>{p.cancelled}</td>
+              <td className={td}>{p.monthly.length === 0 ? <span className="text-[#86948a]">—</span> : p.monthly.map((m) => <div key={m.currency}>{money(m.amount, m.currency)}</div>)}</td>
+            </tr>))}
+          </tbody>
+        </TableWrap>
+      )}
+
+      <div className="mb-2 mt-6 flex items-center justify-between">
+        <h2 className="text-sm font-semibold text-white">Latest activity</h2>
+        <button type="button" className="text-xs text-[#4edea3] underline-offset-2 hover:underline" onClick={() => onOpen('activity')}>See all{feed && feed.unread > 0 ? ` (${feed.unread} new)` : ''} →</button>
+      </div>
+      {!feed || feed.events.length === 0 ? <Empty>Nothing yet. New companies and people appear here as they happen.</Empty> : (
+        <ul className={`${card} divide-y divide-[#2d3449] overflow-hidden`}>{feed.events.slice(0, 5).map((e) => <FeedRow key={e.id} event={e} />)}</ul>
+      )}
 
       <h2 className="mb-2 mt-6 text-sm font-semibold text-white">What companies invoiced and collected from their own clients</h2>
       {stats.companyMoney.length === 0 ? <Empty>No company has issued an invoice yet.</Empty> : (

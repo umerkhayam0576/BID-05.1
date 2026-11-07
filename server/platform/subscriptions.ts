@@ -158,8 +158,28 @@ export async function subscriptionSummary() {
     revenue.set(row.currency, entry)
   }
   const [{ n: withoutPlan }] = await db.select({ n: sql<number>`count(*)::int` }).from(workspaces).where(sql`not exists (select 1 from ${companySubscriptions} s where s.workspace_id = ${workspaces.id})`)
+  // Paying = on an active subscription with a real price (a free deal is active but not paying).
+  const [{ n: paying }] = await db.select({ n: sql<number>`count(*)::int` }).from(companySubscriptions).where(sql`${companySubscriptions.status} = 'active' and ${companySubscriptions.priceAmount} > 0`)
+
+  // Each plan: how many companies are in each state and what the paying ones add up to per month (in the currency they pay in).
+  const grouped = await db.select({ planId: companySubscriptions.planId, status: companySubscriptions.status, currency: companySubscriptions.currency, n: sql<number>`count(*)::int`, monthly })
+    .from(companySubscriptions).groupBy(companySubscriptions.planId, companySubscriptions.status, companySubscriptions.currency)
+  const everyPlan = await listPlans(true)
+  const byPlan = everyPlan.map((plan) => {
+    const rows = (grouped as Array<{ planId: string; status: string; currency: string; n: number; monthly: string }>).filter((g) => g.planId === plan.id)
+    const count = (status: string) => rows.filter((g) => g.status === status).reduce((a, g) => a + g.n, 0)
+    const perCurrency = new Map<string, number>()
+    for (const g of rows) if (g.status === 'active') perCurrency.set(g.currency, (perCurrency.get(g.currency) ?? 0) + Number(g.monthly))
+    return {
+      planId: plan.id, name: plan.name, code: plan.code, planStatus: plan.status, price: plan.priceAmount, currency: plan.currency, interval: plan.billingInterval,
+      active: count('active'), trialing: count('trialing'), pastDue: count('past_due'), cancelled: count('cancelled'),
+      monthly: [...perCurrency.entries()].map(([currency, amount]) => ({ currency, amount: amount.toFixed(2) })),
+    }
+  })
   return {
     counts,
+    payingCompanies: paying as number,
+    byPlan,
     companiesWithoutPlan: withoutPlan as number,
     revenue: [...revenue.values()].sort((a, b) => a.currency.localeCompare(b.currency)).map((r) => ({ currency: r.currency, monthlyRecurring: r.mrr.toFixed(2), yearlyRecurring: (r.mrr * 12).toFixed(2), pastDueMonthly: r.atRisk.toFixed(2) })),
   }

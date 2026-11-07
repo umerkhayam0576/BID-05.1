@@ -2,9 +2,10 @@ import { useState, Fragment } from 'react';
 import { announceChange, dayTime, platformCall, usePeople, type PersonRow } from './platformApi';
 import { dangerButton, Empty, Heading, input, Loading, Notice, quietButton, TableWrap, td, th } from './ui';
 
-type Action = 'sign-out' | 'reset-two-step' | 'suspend' | 'reactivate';
+type Action = 'send-password-reset' | 'sign-out' | 'reset-two-step' | 'suspend' | 'reactivate';
 
 const COPY: Record<Action, { button: string; explain: string; needsReason: boolean; done: string }> = {
+  'send-password-reset': { button: 'Send password reset link', explain: "Emails the person a link to choose a new password. The link goes only to their own email address and is never shown here, and nobody can see anyone's password. Ask them to check their inbox.", needsReason: false, done: 'Reset link sent to their email.' },
   'sign-out': { button: 'Sign out everywhere', explain: 'Ends every web and phone sign-in this person has. They sign in again with their password.', needsReason: false, done: 'Signed out everywhere.' },
   'reset-two-step': { button: 'Reset two-step sign-in', explain: 'For someone who lost their authenticator and recovery codes. Removes their codes and signs them out; they set it up again after signing in. Check it is really them first.', needsReason: true, done: 'Two-step sign-in was reset.' },
   suspend: { button: 'Suspend account', explain: 'The person cannot sign in anywhere until you reactivate them, and every sign-in they have is ended. Their companies and data are untouched.', needsReason: true, done: 'Account suspended.' },
@@ -16,7 +17,7 @@ function Help({ person, onDone }: { person: PersonRow; onDone: () => void }) {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: 'good' | 'error'; text: string } | null>(null);
-  const actions: Action[] = person.status === 'suspended' ? ['reactivate'] : person.twoStepOn ? ['sign-out', 'reset-two-step', 'suspend'] : ['sign-out', 'suspend'];
+  const actions: Action[] = person.status === 'suspended' ? ['reactivate'] : person.twoStepOn ? ['send-password-reset', 'sign-out', 'reset-two-step', 'suspend'] : ['send-password-reset', 'sign-out', 'suspend'];
 
   const run = async () => {
     if (!action) return;

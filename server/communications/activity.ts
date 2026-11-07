@@ -61,6 +61,8 @@ const RULES: Record<string, Rule> = {
 
 /** Called after an audit event is saved. Never throws: a failed notice must not undo or hide what actually happened. */
 export async function onAuditEvent(event: Event): Promise<void> {
+  // People who run the platform hear about a few of these too (a person joining, being hired or leaving); it never affects anything below.
+  void import('../platform/feed').then(({ FEED_ACTIONS, feedFromAudit }) => (FEED_ACTIONS.has(event.action) ? feedFromAudit(event) : undefined)).catch(() => undefined)
   const rule = RULES[event.action]
   if (!rule) return
   const e = { ...event, after: event.after ?? {} }

@@ -34,12 +34,24 @@ export interface CompanyList { companies: CompanyRow[]; counts: Record<CompanySt
 export interface MoneyLine { currency: string; invoiced: string; collected: string; outstanding: string }
 export interface RevenueLine { currency: string; monthlyRecurring: string; yearlyRecurring: string; pastDueMonthly: string }
 
+/** One plan with how many companies are in each state and what its paying companies add up to per month. */
+export interface PlanSummary {
+  planId: string; name: string; code: string; planStatus: 'active' | 'retired'; price: string; currency: string; interval: 'month' | 'year';
+  active: number; trialing: number; pastDue: number; cancelled: number; monthly: Array<{ currency: string; amount: string }>;
+}
+
+export type FeedKind = 'company_registered' | 'person_joined' | 'client_joined' | 'employee_added' | 'employee_left';
+export interface FeedEvent { id: string; kind: FeedKind; workspaceId: string | null; companyName: string | null; title: string; body: string | null; createdAt: string; unread: boolean }
+export interface FeedPage { events: FeedEvent[]; more: boolean; unread: number }
+
+export interface Member { userId: string; name: string; email: string; role: string; since: string; accountStatus: string }
+
 export interface PlatformStats {
   companies: Record<CompanyStatus, number> & { total: number; registeredLast7Days: number; registeredLast30Days: number };
   users: { total: number; active: number; platformStaff: number; registeredLast7Days: number; registeredLast30Days: number; twoStepOn: number };
   usage: { staffSeats: number; clientLogins: number; clientRecords: number; projects: number };
   companyMoney: MoneyLine[];
-  subscriptions: { counts: Record<SubscriptionStatus, number>; companiesWithoutPlan: number; revenue: RevenueLine[] };
+  subscriptions: { counts: Record<SubscriptionStatus, number>; payingCompanies: number; companiesWithoutPlan: number; revenue: RevenueLine[]; byPlan: PlanSummary[] };
   signups: { users: Array<{ week: string; count: number }>; companies: Array<{ week: string; count: number }> };
 }
 
@@ -59,6 +71,7 @@ export interface CompanyDetail {
   id: string; name: string; country: string | null; currency: string; legalStructure: string; industryType: string; status: CompanyStatus; statusReason: string | null;
   statusChangedAt: string | null; createdAt: string; owners: Array<{ userId: string; name: string; email: string }>;
   people: { staff: number; clientLogins: number; byRole: Record<string, number> };
+  members: Member[];
   usage: { clientRecords: number; projects: number; issuedInvoices: number };
   money: MoneyLine[]; subscription: Subscription | null; history: HistoryEvent[];
 }
@@ -78,7 +91,10 @@ export const useCompanies = (status: string) => useLive(() => platformCall<Compa
 export const useCompany = (id: string | null) => useLive(() => (id ? platformCall<CompanyDetail>(`/companies/${id}`) : Promise.resolve(null)), [id], 30_000);
 export const usePlans = () => useLive(() => platformCall<{ plans: Plan[] }>('/plans'), [], 60_000);
 export const usePeople = (search: string) => useLive(() => platformCall<{ total: number; users: PersonRow[] }>(`/users?limit=100&search=${encodeURIComponent(search)}`), [search], 60_000);
-export const useRegistrationMode = () => useLive(() => platformCall<{ registrationMode: 'approval' | 'open' }>('/settings'), [], 60_000);
+export const useFeed = () => useLive(() => platformCall<FeedPage>('/feed?limit=100'), [], 30_000);
+/** Just the number for the badge in the menu. */
+export const useUnread = () => useLive(() => platformCall<{ unread: number }>('/feed/unread'), [], 30_000);
+export const useRegistrationMode =() => useLive(() => platformCall<{ registrationMode: 'approval' | 'open' }>('/settings'), [], 60_000);
 
 /** After the platform changes something, tell every open screen to load again. */
 export const announceChange = () => window.dispatchEvent(new Event('bidexact:data-changed'));

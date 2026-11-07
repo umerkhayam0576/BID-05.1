@@ -2006,6 +2006,17 @@ CREATE TABLE "app_platform_audit_logs" (
 	CONSTRAINT "app_platform_audit_logs_source_check" CHECK ("app_platform_audit_logs"."source" in ('human', 'cli'))
 );
 
+CREATE TABLE "app_platform_feed" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"kind" text NOT NULL,
+	"workspace_id" uuid,
+	"company_name" text,
+	"title" text NOT NULL,
+	"body" text,
+	"details" jsonb,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
 CREATE TABLE "app_platform_plans" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"code" text NOT NULL,
@@ -2030,6 +2041,11 @@ CREATE TABLE "app_platform_settings" (
 	"value" jsonb NOT NULL,
 	"updated_by_user_id" uuid,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "app_platform_staff_state" (
+	"user_id" uuid PRIMARY KEY NOT NULL,
+	"feed_seen_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
 CREATE TABLE "app_project_access" (
@@ -2780,6 +2796,8 @@ CREATE INDEX "app_payment_movements_workspace_idx" ON "app_payment_movements" US
 CREATE INDEX "app_payment_requests_workspace_idx" ON "app_payment_requests" USING btree ("workspace_id","status","currency");
 CREATE INDEX "app_payment_requests_budget_idx" ON "app_payment_requests" USING btree ("budget_id","status");
 CREATE INDEX "app_personal_wealth_events_user_idx" ON "app_personal_wealth_events" USING btree ("user_id","event_date");
+CREATE INDEX "app_platform_feed_created_idx" ON "app_platform_feed" USING btree ("created_at");
+CREATE INDEX "app_platform_feed_workspace_idx" ON "app_platform_feed" USING btree ("workspace_id");
 CREATE INDEX "app_project_deliverables_project_idx" ON "app_project_deliverables" USING btree ("workspace_id","project_id");
 CREATE INDEX "app_project_events_project_idx" ON "app_project_events" USING btree ("workspace_id","project_id","created_at");
 CREATE INDEX "app_project_messages_project_time_idx" ON "app_project_messages" USING btree ("project_id","created_at");

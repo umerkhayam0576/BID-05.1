@@ -9,6 +9,7 @@ import { encryptSecret, secretStorageAvailable } from '../telephony/crypto'
 import { initializeWorkspaceRbac, syncMembershipToRbac } from '../auth/workspaceRbac'
 import { getAuthenticatedUserId, getMembership, requireWorkspaceRole } from '../auth/middleware'
 import { statusForNewCompany } from '../platform/companyStatus'
+import { recordFeed } from '../platform/feed'
 import { companyLoanEligibilityPolicies, departments, entityInvitations, entityOwnerships, memberships, permissions, rolePermissions, roles, userRoles, users, workspaces } from '../db/app-schema'
 
 export const entityRoutes = Router()
@@ -206,6 +207,12 @@ entityRoutes.post('/', async (req, res) => {
       return { id: entity.id, name: entity.name, status: entity.status }
     })
 
+    // Platform staff are told a company registered (and emailed, if it is waiting for approval). Never affects the registration itself.
+    const [founder] = await db.select({ name: users.displayName, email: users.email }).from(users).where(eq(users.id, userId)).limit(1)
+    await recordFeed({
+      kind: 'company_registered', workspaceId: result.id, title: (company) => `${company} registered${result.status === 'pending' ? ' and is waiting for approval' : ''}`,
+      body: `Owner: ${founder?.name ?? 'unknown'}${founder?.email ? ` (${founder.email})` : ''} · ${country} · ${currency}`, details: { status: result.status, country, currency },
+    })
     return res.status(201).json({ entity: result })
   } catch (error: any) {
     const status = Number(error?.status) || 500

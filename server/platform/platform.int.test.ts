@@ -153,7 +153,8 @@ describe('nobody can give themselves the role', () => {
       'POST /api/platform/companies/:id/reactivate', 'POST /api/platform/companies/:id/reject', 'POST /api/platform/companies/:id/suspend', 'POST /api/platform/plans',
       'POST /api/platform/users/:id/reactivate', 'POST /api/platform/users/:id/reset-two-step', 'POST /api/platform/users/:id/sign-out', 'POST /api/platform/users/:id/suspend',
       'PUT /api/platform/companies/:id/subscription', 'PUT /api/platform/settings/registration-mode',
-    ])
+      'GET /api/platform/feed', 'GET /api/platform/feed/unread', 'POST /api/platform/feed/seen', 'POST /api/platform/users/:id/send-password-reset',
+    ].sort())
   })
 })
 

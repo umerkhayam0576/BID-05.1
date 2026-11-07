@@ -1,6 +1,8 @@
 import { and, eq, isNull } from 'drizzle-orm'
 import { db } from '../db'
-import { mfaChallenges, mobileSessions, userMfa, userRecoveryCodes, userSessions, users } from '../db/app-schema'
+import { mfaChallenges, mobileSessions, passwordResetTokens, userMfa, userRecoveryCodes, userSessions, users } from '../db/app-schema'
+import { createSessionToken, hashSessionToken } from '../auth/service'
+import { emailConfigured, sendEmail } from '../jobs/email'
 import { forgetMfaState } from '../auth/mfa'
 import { appendPlatformEvent } from './audit'
 import { PlatformActionError } from './companies'
@@ -70,4 +72,30 @@ export async function setAccountStatus(actor: PlatformIdentity, userId: string, 
     await appendPlatformEvent({ actorUserId: actor.userId, actorRole: actor.role, action: to === 'suspended' ? 'platform.user_suspended' : 'platform.user_reactivated', targetType: 'user', targetId: userId, details: { email: target.email, sessionsEnded: ended }, reason: why || null }, tx)
     return { id: userId, status: to, sessionsEnded: ended }
   })
+}
+
+/**
+ * Emails the person a link to choose a new password. The link goes ONLY to the account's own address: it is never returned to the
+ * console, so nobody at the platform can use it to take over an account. Passwords themselves can never be read by anyone.
+ */
+export async function sendPasswordReset(actor: PlatformIdentity, userId: string) {
+  if (!emailConfigured()) throw new PlatformActionError(409, 'Email is not set up on the server, so a reset link cannot be sent. Set up mail first (SMTP_HOST, SMTP_FROM).')
+  const token = createSessionToken()
+  const target = await db.transaction(async (tx: any) => {
+    const row = await loadTarget(tx, actor, userId)
+    if (row.status !== 'active') throw new PlatformActionError(409, `This account is ${row.status}. Reactivate it first.`)
+    await tx.update(passwordResetTokens).set({ usedAt: new Date() }).where(and(eq(passwordResetTokens.userId, userId), isNull(passwordResetTokens.usedAt)))
+    await tx.insert(passwordResetTokens).values({ userId, tokenHash: hashSessionToken(token), expiresAt: new Date(Date.now() + 60 * 60 * 1000) })
+    await appendPlatformEvent({ actorUserId: actor.userId, actorRole: actor.role, action: 'platform.user_password_reset_requested', targetType: 'user', targetId: userId, details: { email: row.email } }, tx)
+    return row
+  })
+  const url = `${process.env.APP_URL || 'http://localhost:3000'}/reset-password?token=${encodeURIComponent(token)}`
+  try {
+    await sendEmail({ to: target.email, subject: 'Reset your password', text: `Someone at the platform helped you reset your password.\n\nOpen this link within one hour to choose a new password:\n${url}\n\nIf you did not ask for this, ignore this email; your password has not changed.` })
+  } catch (error) {
+    await db.update(passwordResetTokens).set({ usedAt: new Date() }).where(and(eq(passwordResetTokens.userId, userId), eq(passwordResetTokens.tokenHash, hashSessionToken(token))))
+    console.error('[platform] password reset email failed:', error instanceof Error ? error.message : error)
+    throw new PlatformActionError(502, 'The email could not be sent. Nothing was changed; try again later.')
+  }
+  return { id: userId, sentTo: target.email }
 }

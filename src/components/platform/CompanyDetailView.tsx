@@ -152,6 +152,23 @@ export function CompanyDetailView({ companyId, canEdit, onBack }: { companyId: s
         )}
       </section>
 
+      <section>
+        <h2 className="mb-2 text-sm font-semibold text-white">People in this company ({company.members.length})</h2>
+        {company.members.length === 0 ? <Empty>Nobody has an account in this company yet.</Empty> : (
+          <TableWrap>
+            <thead><tr><th className={th}>Person</th><th className={th}>Role</th><th className={th}>Joined</th></tr></thead>
+            <tbody>{company.members.map((m) => (
+              <tr key={m.userId} className="border-t border-[#2d3449]">
+                <td className={td}>{m.name}{m.accountStatus !== 'active' && <span className="ml-2 text-xs text-[#ffb4ab]">{m.accountStatus}</span>}<div className="text-xs text-[#86948a]">{m.email}</div></td>
+                <td className={td}>{m.role}</td>
+                <td className={td}>{day(m.since)}</td>
+              </tr>))}
+            </tbody>
+          </TableWrap>
+        )}
+        <p className="mt-2 text-xs text-[#86948a]">Names, emails and roles of people with an account here. Pay, reviews and documents stay private to the company.</p>
+      </section>
+
       <SubscriptionEditor company={company} canEdit={canEdit} onSaved={() => void reload()} />
       {canEdit && <StatusControls company={company} onChanged={() => void reload()} />}
 

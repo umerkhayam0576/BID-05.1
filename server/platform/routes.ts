@@ -3,7 +3,8 @@ import type { Response } from 'express'
 import { listPlatformEvents, verifyPlatformChain } from './audit'
 import { requirePlatform } from './access'
 import { approveCompany, listCompanies, PlatformActionError, reactivateCompany, rejectCompany, setRegistrationMode, suspendCompany } from './companies'
-import { resetTwoStep, setAccountStatus, signOutEverywhere } from './people'
+import { resetTwoStep, sendPasswordReset, setAccountStatus, signOutEverywhere } from './people'
+import { listFeed, markFeedSeen, unreadCount } from './feed'
 import { getRegistrationMode } from './companyStatus'
 import { companyDetail, listUsers, platformStats } from './overview'
 import { createPlan, listPlans, setSubscription, updatePlan } from './subscriptions'
@@ -120,4 +121,20 @@ platformRoutes.post('/users/:id/suspend', requirePlatform(['platform_admin']), a
 
 platformRoutes.post('/users/:id/reactivate', requirePlatform(['platform_admin']), async (req, res) => {
   try { res.json(await setAccountStatus(req.platform!, req.params.id, 'active', req.body?.reason)) } catch (error) { fail(res, error, 'Could not reactivate the account') }
+})
+
+// Sends the person a link to choose a new password, to their own address only. The link is never shown here; passwords cannot be read.
+platformRoutes.post('/users/:id/send-password-reset', requirePlatform(['platform_admin']), async (req, res) => {
+  try { res.json(await sendPasswordReset(req.platform!, req.params.id)) } catch (error) { fail(res, error, 'Could not send the reset link') }
+})
+
+// What is happening across companies: a company registered, someone joined, was hired or left. Each staff member has their own unread count.
+platformRoutes.get('/feed', requirePlatform(), async (req, res) => {
+  try { res.json(await listFeed(req.platform!.userId, { limit: Number(req.query.limit) || 50, before: typeof req.query.before === 'string' ? req.query.before : undefined })) } catch (error) { fail(res, error, 'Could not load the activity') }
+})
+platformRoutes.get('/feed/unread', requirePlatform(), async (req, res) => {
+  try { res.json({ unread: await unreadCount(req.platform!.userId) }) } catch (error) { fail(res, error, 'Could not count the activity') }
+})
+platformRoutes.post('/feed/seen', requirePlatform(), async (req, res) => {
+  try { await markFeedSeen(req.platform!.userId); res.json({ ok: true }) } catch (error) { fail(res, error, 'Could not save that') }
 })

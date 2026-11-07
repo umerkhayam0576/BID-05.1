@@ -73,7 +73,7 @@ export async function companyDetail(workspaceId: string) {
   const [company] = await db.select().from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1)
   if (!company) throw new PlatformActionError(404, 'Company not found')
 
-  const people = await db.select({ userId: users.id, name: users.displayName, email: users.email, role: memberships.role }).from(memberships)
+  const people = await db.select({ userId: users.id, name: users.displayName, email: users.email, role: memberships.role, since: memberships.createdAt, accountStatus: users.status }).from(memberships)
     .innerJoin(users, eq(sql`${users.id}::text`, memberships.userId)).where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.status, 'active')))
   const owners = (people as Array<{ userId: string; name: string; email: string; role: string }>).filter((p) => p.role === 'owner')
   const byRole: Record<string, number> = {}
@@ -95,6 +95,10 @@ export async function companyDetail(workspaceId: string) {
     status: company.status, statusReason: company.statusReason ?? null, statusChangedAt: company.statusChangedAt ?? null, createdAt: company.createdAt,
     owners: owners.map((o) => ({ userId: o.userId, name: o.name, email: o.email })),
     people: { staff, clientLogins: byRole.client ?? 0, byRole },
+    // Who has an account in this company and in what role, newest first. Names and roles only: pay, reviews and documents stay private.
+    members: (people as Array<{ userId: string; name: string; email: string; role: string; since: Date; accountStatus: string }>)
+      .map((p) => ({ userId: p.userId, name: p.name, email: p.email, role: p.role, since: p.since, accountStatus: p.accountStatus }))
+      .sort((a, b) => b.since.getTime() - a.since.getTime()).slice(0, 300),
     usage: { clientRecords, projects: projectCount, issuedInvoices: invoiceCount },
     money: sumMoney(money as MoneyRow[]),
     subscription: subscription ? { ...subscription, seatsUsed: staff } : null,
