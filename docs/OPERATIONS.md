@@ -224,3 +224,13 @@ When a company is approved, rejected, suspended or reactivated, its owners get a
 
 - **Last active / Quiet.** Every company shows when somebody in it last did something (a real person's action in its audit trail; the platform's own actions and automatic jobs do not count), or the day it registered if nobody has yet. A *live* company with nothing done for 30 days is **Quiet**: it appears under the "Quiet" filter on Companies, as a "Gone quiet" number on the Overview, and on its own page. Suspended or waiting companies are never called quiet.
 - **Daily summary email.** Once a day, after 07:00 UTC (change with `PLATFORM_SUMMARY_HOUR_UTC`, 0 to 23), every platform administrator is emailed what happened in the last 24 hours (new companies, companies waiting for approval with the true totals and the first ten names, people joining, hired or leaving) and where things stand (paying companies and monthly revenue per currency, overdue subscriptions, quiet companies). It is only sent when there is something to report, once per administrator per day however often the scheduler runs, and queued as a platform email with no company attached. Turn it off or on under Settings in the platform console (administrators only, recorded in the audit trail). Needs the server's mail settings (SMTP_HOST, SMTP_FROM, APP_URL).
+
+### If "Start setup" for two-step sign-in says it cannot be set up
+
+Two-step sign-in stores each person's secret encrypted, which needs `INTEGRATION_ENCRYPTION_KEY` in the server's settings (`.env`). Without it the screen now says so (it used to say only "Internal server error"). Make a key once and keep it safe, since without it already-stored secrets cannot be read again (people would have to set two-step up afresh):
+
+```
+node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+```
+
+Put the result after `INTEGRATION_ENCRYPTION_KEY=` in `.env`, restart the server, and use the same key on every server and in every backup of the settings.

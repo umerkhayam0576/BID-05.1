@@ -12,7 +12,11 @@ export function sanitizeServerErrors(req: Request, res: Response, next: NextFunc
   res.json = ((body?: unknown) => {
     const message = body && typeof body === 'object' ? (body as { error?: unknown }).error : undefined
     const leaksDatabase = typeof message === 'string' && /^Failed query|params: /i.test(message)
-    if ((res.statusCode >= 500 || leaksDatabase) && typeof message === 'string') {
+    // "This server is not set up for that yet" is written for the person to read and holds no data. Without letting it through, they could
+    // only be told "Internal server error" for something the person running the server can fix in a minute.
+    const code = body && typeof body === 'object' ? (body as { code?: unknown }).code : undefined
+    const isSetupMessage = res.statusCode === 503 && code === 'storage_not_configured' && !leaksDatabase
+    if ((res.statusCode >= 500 || leaksDatabase) && typeof message === 'string' && !isSetupMessage) {
       console.error(`[server] ${req.method} ${req.originalUrl} -> ${res.statusCode}: ${(body as { error: string }).error}`)
       return originalJson({ ...(body as object), error: res.statusCode >= 500 ? 'Internal server error' : 'Request could not be processed' })
     }
