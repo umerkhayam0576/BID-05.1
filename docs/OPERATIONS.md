@@ -234,3 +234,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 ```
 
 Put the result after `INTEGRATION_ENCRYPTION_KEY=` in `.env`, restart the server, and use the same key on every server and in every backup of the settings.
+
+### Looking at the console before two-step sign-in is finished (development only)
+
+On a developer's own machine, `PLATFORM_ALLOW_NO_TWO_STEP=true` in `.env` lets a platform account open the console with just its password, so the screens can be looked at early. It is **ignored when NODE_ENV is "production" and in the automated tests**, so it cannot weaken a real server or hide a failing test. Remove the line (or set it to false) before going live, and the console again insists on an authenticator app.
