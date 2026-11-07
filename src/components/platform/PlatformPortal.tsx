@@ -15,7 +15,7 @@ type View = 'overview' | 'activity' | 'approvals' | 'companies' | 'people' | 'pl
 
 const NAV: Array<{ key: View; label: string; adminOnly?: boolean }> = [
   { key: 'overview', label: 'Overview' }, { key: 'activity', label: 'Activity' }, { key: 'approvals', label: 'Waiting for approval' }, { key: 'companies', label: 'Companies' },
-  { key: 'people', label: 'People' }, { key: 'plans', label: 'Plans & revenue' }, { key: 'audit', label: 'Audit trail', adminOnly: true }, { key: 'settings', label: 'Settings' },
+  { key: 'people', label: 'People & phones' }, { key: 'plans', label: 'Plans & revenue' }, { key: 'audit', label: 'Audit trail', adminOnly: true }, { key: 'settings', label: 'Settings' },
 ];
 
 /**

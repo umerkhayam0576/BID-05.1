@@ -37,24 +37,34 @@ export function OverviewView({ onOpen }: { onOpen: (view: 'activity' | 'approval
   if (loading && !stats) return <Loading what="the platform numbers" />;
   if (!stats) return <Notice kind="error">{error || 'Could not load the platform numbers'}</Notice>;
   const { companies, users, usage, subscriptions } = stats;
+  // What needs a decision or a look, in one place. Only things that actually need it are listed.
+  const attention: Array<{ text: string; go: 'approvals' | 'plans' | 'companies' | 'activity' }> = [];
+  if (companies.pending > 0) attention.push({ text: `${companies.pending} ${companies.pending === 1 ? 'company is' : 'companies are'} waiting for your approval`, go: 'approvals' });
+  if (subscriptions.counts.past_due > 0) attention.push({ text: `${subscriptions.counts.past_due} subscription${subscriptions.counts.past_due === 1 ? ' is' : 's are'} overdue`, go: 'plans' });
+  if (companies.quiet > 0) attention.push({ text: `${companies.quiet} live ${companies.quiet === 1 ? 'company has' : 'companies have'} gone quiet (nothing done for ${companies.quietDays} days)`, go: 'companies' });
+  if (subscriptions.companiesWithoutPlan > 0) attention.push({ text: `${subscriptions.companiesWithoutPlan} ${subscriptions.companiesWithoutPlan === 1 ? 'company is' : 'companies are'} not on any plan`, go: 'companies' });
+  if ((feed?.unread ?? 0) > 0) attention.push({ text: `${feed!.unread} new in the activity feed`, go: 'activity' });
 
   return (
     <div>
-      <Heading title="Platform overview" note="Everything across all registered companies. These are counts and totals only; nothing from inside a company is shown here." />
+      <Heading title="Platform overview" note="Everything across all registered companies. These are counts and totals only; nothing from inside a company is shown here." actions={<button type="button" className="rounded-md border border-[#2d3449] px-3 py-2 text-sm text-[#dae2fd] hover:bg-[#171f33]" onClick={() => onOpen('people')}>Open the phone directory</button>} />
       {error && <div className="mb-4"><Notice kind="error">{error} (showing the last numbers that loaded)</Notice></div>}
 
-      {companies.pending > 0 && (
-        <button type="button" onClick={() => onOpen('approvals')} className="mb-4 flex w-full items-center justify-between rounded-xl border border-[#ffb95f]/50 bg-[#ffb95f]/10 px-4 py-3 text-left text-sm text-[#ffb95f] hover:bg-[#ffb95f]/15">
-          <span><strong>{companies.pending}</strong> {companies.pending === 1 ? 'company is' : 'companies are'} waiting for your approval</span>
-          <span aria-hidden>Review →</span>
-        </button>
-      )}
+      <section className="mb-4 rounded-xl border border-[#2d3449] bg-[#131b2e] p-4" aria-label="Needs your attention">
+        <h2 className="mb-2 text-sm font-semibold text-white">Needs your attention</h2>
+        {attention.length === 0 ? <p className="text-sm text-[#4edea3]">All clear. Nothing needs you right now.</p> : (
+          <ul className="space-y-1.5">{attention.map((a) => (
+            <li key={a.text}><button type="button" onClick={() => onOpen(a.go)} className="flex w-full items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left text-sm text-[#ffb95f] hover:bg-[#171f33]"><span>{a.text}</span><span aria-hidden className="text-xs">Open →</span></button></li>
+          ))}</ul>
+        )}
+      </section>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Registered companies" value={companies.total} sub={`${companies.active} live · ${companies.pending} waiting · ${companies.suspended + companies.rejected} suspended or rejected`} />
         <Stat label="New in 30 days" value={companies.registeredLast30Days} sub={`${companies.registeredLast7Days} in the last 7 days`} />
         <Stat label="People with an account" value={users.total} sub={`${users.registeredLast30Days} new in 30 days · ${users.twoStepOn} use two-step sign-in`} />
         <Stat label="Platform staff" value={users.platformStaff} sub="Hold a platform role" />
+        <Stat label="Clients" value={usage.clientLogins} sub={`with a portal login · ${usage.clientRecords} client records held by companies`} />
         <Revenue stats={stats} />
         <Stat label="Paying companies" value={subscriptions.payingCompanies} tone="good" sub={`of ${companies.total} registered · ${subscriptions.counts.trialing} on trial · ${subscriptions.counts.past_due} overdue · ${subscriptions.counts.cancelled} cancelled`} />
         <Stat label="Gone quiet" value={companies.quiet} tone={companies.quiet > 0 ? 'warn' : undefined} sub={`Live companies with nothing done for ${companies.quietDays} days`} />

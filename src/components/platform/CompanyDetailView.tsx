@@ -123,6 +123,44 @@ function StatusControls({ company, onChanged }: { company: CompanyDetail; onChan
   );
 }
 
+/** Fix a company's name or country. Its currency, status and everything inside it stay as they are. */
+function EditCompany({ company, onChanged }: { company: CompanyDetail; onChanged: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState(company.name);
+  const [country, setCountry] = useState(company.country ?? '');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ kind: 'good' | 'error'; text: string } | null>(null);
+  const changed = name.trim() !== company.name || country.trim() !== (company.country ?? '');
+
+  const save = async () => {
+    setBusy(true); setMessage(null);
+    try {
+      await platformCall(`/companies/${company.id}`, 'PATCH', { ...(name.trim() !== company.name ? { name } : {}), ...(country.trim() !== (company.country ?? '') ? { country } : {}) });
+      setMessage({ kind: 'good', text: 'Saved. The change is in the audit trail, and the company can see it in its own.' }); setOpen(false); announceChange(); onChanged();
+    } catch (failure) { setMessage({ kind: 'error', text: failure instanceof Error ? failure.message : 'Could not save' }); } finally { setBusy(false); }
+  };
+
+  return (
+    <section className={`${card} p-4`} aria-label="Company details">
+      <h2 className="mb-1 text-sm font-semibold text-white">Details</h2>
+      <p className="mb-3 text-sm text-[#86948a]">Correct a misspelt name or the country. The currency, status and everything inside the company are not changed.</p>
+      {message && <div className="mb-3"><Notice kind={message.kind}>{message.text}</Notice></div>}
+      {!open ? <button type="button" className={quietButton} onClick={() => { setOpen(true); setName(company.name); setCountry(company.country ?? ''); setMessage(null); }}>Edit name or country…</button> : (
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label="Company name"><input className={input} maxLength={160} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+            <Field label="Country"><input className={input} maxLength={80} value={country} onChange={(e) => setCountry(e.target.value)} /></Field>
+          </div>
+          <div className="flex gap-2">
+            <button type="button" className={primaryButton} disabled={busy || !changed || !name.trim()} onClick={() => void save()}>{busy ? 'Saving…' : 'Save changes'}</button>
+            <button type="button" className={quietButton} onClick={() => setOpen(false)}>Cancel</button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function CompanyDetailView({ companyId, canEdit, onBack }: { companyId: string; canEdit: boolean; onBack: () => void }) {
   const { data: company, error, loading, reload } = useCompany(companyId);
   if (loading && !company) return <Loading what="the company" />;
@@ -172,6 +210,7 @@ export function CompanyDetailView({ companyId, canEdit, onBack }: { companyId: s
       </section>
 
       <SubscriptionEditor company={company} canEdit={canEdit} onSaved={() => void reload()} />
+      {canEdit && <EditCompany key={company.name + (company.country ?? '')} company={company} onChanged={() => void reload()} />}
       {canEdit && <StatusControls company={company} onChanged={() => void reload()} />}
 
       <section>

@@ -81,6 +81,17 @@ export interface PersonRow {
   companyCount: number; companies: Array<{ id: string; name: string; role: string }>;
 }
 
+export type DirectoryKind = 'staff' | 'client' | 'platform' | 'none';
+/** One person in the directory: phone, email, which companies and roles, and whether they use two-step sign-in. */
+export interface DirectoryRow {
+  id: string; name: string; email: string; phone: string | null; status: string; platformRole: PlatformRole | null; kind: DirectoryKind;
+  createdAt: string; twoStepOn: boolean; lastSignIn: string | null; companies: Array<{ id: string; name: string; role: string }>;
+}
+export interface DirectoryPage {
+  total: number; rows: DirectoryRow[];
+  counts: { people: number; withPhone: number; staff: number; client: number; platform: number; none: number };
+}
+
 export interface AuditEvent {
   id: string; sequence: number; createdAt: string; actorUserId: string | null; actorRole: string | null; action: string; targetType: string | null; targetId: string | null;
   details: Record<string, unknown> | null; reason: string | null; source: string;
@@ -91,6 +102,24 @@ export const useCompanies = (status: string) => useLive(() => platformCall<Compa
 export const useCompany = (id: string | null) => useLive(() => (id ? platformCall<CompanyDetail>(`/companies/${id}`) : Promise.resolve(null)), [id], 30_000);
 export const usePlans = () => useLive(() => platformCall<{ plans: Plan[] }>('/plans'), [], 60_000);
 export const usePeople = (search: string) => useLive(() => platformCall<{ total: number; users: PersonRow[] }>(`/users?limit=100&search=${encodeURIComponent(search)}`), [search], 60_000);
+export const DIRECTORY_PAGE = 50;
+export const useDirectory = (search: string, kind: DirectoryKind | '', offset: number) =>
+  useLive(() => platformCall<DirectoryPage>(`/directory?limit=${DIRECTORY_PAGE}&offset=${offset}&kind=${kind}&search=${encodeURIComponent(search)}`), [search, kind, offset], 60_000);
+
+/** Downloads the directory (or the filtered part of it) as a spreadsheet. The server records every export. */
+export async function downloadDirectory(search: string, kind: DirectoryKind | ''): Promise<void> {
+  const response = await fetch(`/api/platform/directory.csv?kind=${kind}&search=${encodeURIComponent(search)}`, { credentials: 'include' });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as { error?: string } | null;
+    throw new Error(body?.error || `Export failed (${response.status})`);
+  }
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement('a');
+  link.href = url; link.download = 'people-directory.csv';
+  document.body.appendChild(link); link.click(); link.remove();
+  URL.revokeObjectURL(url);
+}
+
 export const useFeed = () => useLive(() => platformCall<FeedPage>('/feed?limit=100'), [], 30_000);
 /** Just the number for the badge in the menu. */
 export const useUnread = () => useLive(() => platformCall<{ unread: number }>('/feed/unread'), [], 30_000);

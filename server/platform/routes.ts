@@ -5,6 +5,7 @@ import { requirePlatform } from './access'
 import { approveCompany, listCompanies, PlatformActionError, reactivateCompany, rejectCompany, setRegistrationMode, suspendCompany } from './companies'
 import { resetTwoStep, sendPasswordReset, setAccountStatus, signOutEverywhere } from './people'
 import { listFeed, markFeedSeen, unreadCount } from './feed'
+import { exportDirectoryCsv, listDirectory, updateCompany, updatePerson } from './directory'
 import { getRegistrationMode } from './companyStatus'
 import { getDailySummary, setDailySummary } from './summary'
 import { companyDetail, listUsers, platformStats } from './overview'
@@ -143,4 +144,30 @@ platformRoutes.post('/feed/seen', requirePlatform(), async (req, res) => {
 // The daily summary email to platform administrators: on by default, once a day, only when there is something to report.
 platformRoutes.put('/settings/daily-summary', requirePlatform(['platform_admin']), async (req, res) => {
   try { res.json(await setDailySummary(req.platform!, req.body?.enabled)) } catch (error) { fail(res, error, 'Could not change the daily summary') }
+})
+
+// The phone directory: everyone with their phone, email, companies and roles. ?kind=staff|client|platform|none, ?search= (name, email, phone or company).
+platformRoutes.get('/directory', requirePlatform(), async (req, res) => {
+  try {
+    res.json(await listDirectory({ search: typeof req.query.search === 'string' ? req.query.search : undefined, kind: typeof req.query.kind === 'string' && req.query.kind ? req.query.kind : undefined, limit: Number(req.query.limit) || 50, offset: Number(req.query.offset) || 0 }))
+  } catch (error) { fail(res, error, 'Could not load the directory') }
+})
+
+// The same list as a spreadsheet. It holds personal data, so administrators only, and every export is recorded.
+platformRoutes.get('/directory.csv', requirePlatform(['platform_admin']), async (req, res) => {
+  try {
+    const out = await exportDirectoryCsv(req.platform!, { search: typeof req.query.search === 'string' ? req.query.search : undefined, kind: typeof req.query.kind === 'string' && req.query.kind ? req.query.kind : undefined })
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8')
+    res.setHeader('Content-Disposition', 'attachment; filename="people-directory.csv"')
+    res.setHeader('Cache-Control', 'no-store')
+    res.send('﻿' + out.csv)
+  } catch (error) { fail(res, error, 'Could not export the directory') }
+})
+
+// Corrections. A person's name and phone (never their email); a company's name and country. Administrators only; each is recorded.
+platformRoutes.patch('/users/:id', requirePlatform(['platform_admin']), async (req, res) => {
+  try { res.json(await updatePerson(req.platform!, req.params.id, req.body ?? {})) } catch (error) { fail(res, error, 'Could not save the change') }
+})
+platformRoutes.patch('/companies/:id', requirePlatform(['platform_admin']), async (req, res) => {
+  try { res.json(await updateCompany(req, req.platform!, req.params.id, req.body ?? {})) } catch (error) { fail(res, error, 'Could not save the change') }
 })
