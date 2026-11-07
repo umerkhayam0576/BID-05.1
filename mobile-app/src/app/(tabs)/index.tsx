@@ -15,7 +15,9 @@ interface Today { unread: number; reminders: number; approvals: number | null; r
 export default function TodayScreen() {
   const { api, user } = useAuth()
   const ws = useWorkspace()
-  const id = ws.current?.id
+  // A suspended company refuses everything, so nothing is loaded for it (it would only show errors); the notice below says why.
+  const companyStatus = ws.current?.status ?? 'active'
+  const id = companyStatus === 'suspended' ? undefined : ws.current?.id
   const data = useLoad<Today | null>(async () => {
     if (!id) return null
     const safe = <T,>(p: Promise<T>) => p.catch(() => null)
@@ -66,6 +68,9 @@ export default function TodayScreen() {
         </Row>
       ) : null}
       {ws.error ? <Notice>{ws.error}</Notice> : null}
+      {companyStatus === 'pending' ? <Notice kind="warn">{ws.current?.name} is waiting for BidExact to approve it. You can set it up now; inviting clients, sending email and connecting a bank start once it is approved.</Notice> : null}
+      {companyStatus === 'rejected' ? <Notice kind="warn">{ws.current?.name} was not approved{ws.current?.statusReason ? `: ${ws.current.statusReason}` : '.'} Inviting clients, sending email and connecting a bank stay switched off.</Notice> : null}
+      {companyStatus === 'suspended' ? <Notice kind="warn">{ws.current?.name} is suspended{ws.current?.statusReason ? `: ${ws.current.statusReason}` : '.'} Nothing in it can be opened until BidExact reactivates it.</Notice> : null}
       {data.error ? <Notice>{data.error}</Notice> : null}
       {(ws.loading || data.loading) && !d ? <Loading /> : null}
       {d ? (

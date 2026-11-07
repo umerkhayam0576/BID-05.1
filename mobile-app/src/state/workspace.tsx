@@ -3,7 +3,8 @@ import type { ReactNode } from 'react'
 import { getPref, setPref } from '../platform/secureTokenStore'
 import { useAuth } from './auth'
 
-export interface Workspace { id: string; name: string; role: string }
+/** status: pending = waiting for BidExact to approve it; rejected / suspended = stopped by BidExact (statusReason says why); active = normal. */
+export interface Workspace { id: string; name: string; role: string; status: 'pending' | 'active' | 'suspended' | 'rejected'; statusReason: string | null }
 interface WorkspaceState {
   loading: boolean
   error: string | null
@@ -40,10 +41,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setLoading(true)
     setAttempt((n) => n + 1)
     try {
-      const { memberships } = await api.get<{ memberships: Array<{ workspaceId: string; role: string }> }>('/api/workspace/memberships')
+      const { memberships } = await api.get<{ memberships: Array<{ workspaceId: string; role: string; companyName?: string; companyStatus?: Workspace['status']; companyStatusReason?: string | null }> }>('/api/workspace/memberships')
       const named = await Promise.all(memberships.map(async (m) => {
         const s = await api.get<{ workspace: { name: string } }>('/api/comms/summary', { workspaceId: m.workspaceId }).catch(() => null)
-        return { id: m.workspaceId, name: s?.workspace.name ?? 'Company', role: m.role }
+        return { id: m.workspaceId, name: s?.workspace.name ?? m.companyName ?? 'Company', role: m.role, status: m.companyStatus ?? 'active', statusReason: m.companyStatusReason ?? null }
       }))
       setWorkspaces(named)
       const saved = await getPref('workspace')

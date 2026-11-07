@@ -151,6 +151,12 @@ describe('a company that is waiting for approval', () => {
   it('the owner is told the decision in the app, and both trails record it', async () => {
     const notices = await noticesFor(company.id, owner.id)
     expect(notices.some((n: any) => n.title === 'Your company is approved')).toBe(true)
+    // ...and by email, queued as a platform email (no company attached) so it is never held back by the company's own status.
+    const [ownerRow] = await db.select({ email: schema.users.email }).from(schema.users).where(eq(schema.users.id, owner.id))
+    const mails = (await db.select().from(schema.jobs).where(eq(schema.jobs.kind, 'plain_email'))).filter((j: any) => j.dedupeKey.startsWith(`company-decision:${company.id}:approved:`))
+    expect(mails).toHaveLength(1)
+    expect(mails[0].workspaceId).toBeNull()
+    expect(mails[0].payload).toMatchObject({ to: ownerRow.email, subject: 'Your company is approved' })
     const [row] = await db.select().from(schema.workspaces).where(eq(schema.workspaces.id, company.id))
     expect(row).toMatchObject({ status: 'active', statusReason: 'Looks genuine', statusChangedByUserId: admin.id })
     const platformEvent = (await audit.listPlatformEvents({ limit: 50 })).events.find((e: any) => e.action === 'platform.company_approved' && e.targetId === company.id)
@@ -191,6 +197,13 @@ describe('the approval queue', () => {
     expect(await statusOf(company.id)).toBe('rejected')
     expect((await request(app).post(`/api/platform/companies/${company.id}/reject`).set(bearer(admin)).send({ reason: 'again' })).status).toBe(409)
     expect((await noticesFor(company.id, founder.id)).some((n: any) => /not approved/.test(n.title) && /could not verify/.test(n.body))).toBe(true)
+    // The email about a rejection must be able to leave even though the company itself is held: it is not held by the company's status.
+    const [mail] = (await db.select().from(schema.jobs).where(eq(schema.jobs.kind, 'plain_email'))).filter((j: any) => j.dedupeKey.startsWith(`company-decision:${company.id}:rejected:`))
+    expect(mail.payload).toMatchObject({ subject: 'Your company registration was not approved' })
+    expect(String((mail.payload as { text: string }).text)).toContain('We could not verify the business')
+    await queue.drain()
+    const [after] = await db.select().from(schema.jobs).where(eq(schema.jobs.id, mail.id))
+    expect(after.lastError ?? '').not.toMatch(/waiting for approval|suspended|rejected/)
 
     const client = await request(app).post('/api/projects/clients').set(bearer(founder)).send({ workspaceId: company.id, name: 'Nope', email: 'nope@client.example' })
     const invite = await request(app).post(`/api/clients/${client.body.client?.id ?? client.body.id}/invite`).set(bearer(founder)).send({ workspaceId: company.id, email: 'nope@client.example' })

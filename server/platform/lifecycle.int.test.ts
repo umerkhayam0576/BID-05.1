@@ -97,6 +97,9 @@ describe('suspending a company', () => {
     expect((await request(app).get(`/api/entities/${company.id}`).set(bearer(company.users.boss))).status).toBe(403)
     const mine = await request(app).get('/api/entities').set(bearer(company.users.boss))
     expect(mine.body.entities.find((e: any) => e.id === company.id)).toMatchObject({ status: 'suspended', statusReason: 'Unpaid invoices for 90 days' })
+    // The phone and the website learn the status (and name) from the memberships list even though the company's own screens refuse to load.
+    const memberships = await request(app).get('/api/workspace/memberships').set(bearer(company.users.worker))
+    expect(memberships.body.memberships.find((m: any) => m.workspaceId === company.id)).toMatchObject({ companyName: 'Suspend Me Co', companyStatus: 'suspended', companyStatusReason: 'Unpaid invoices for 90 days' })
     // The platform itself is not shut out: it works through the console, not through the company's membership.
     expect((await request(app).get(`/api/platform/companies/${company.id}`).set(bearer(support))).body).toMatchObject({ status: 'suspended', statusReason: 'Unpaid invoices for 90 days' })
   })

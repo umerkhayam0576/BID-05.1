@@ -331,6 +331,34 @@ describe('today', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Mark done' }))
     await waitFor(() => expect(done).toHaveBeenCalledWith({ workspaceId: 'w1' }, undefined))
   })
+  it('tells the people of a company that is waiting for approval what they can and cannot do yet', async () => {
+    const pending = { id: 'w1', name: 'Test Co', role: 'owner', status: 'pending', statusReason: null }
+    mockWorkspace = workspace({ workspaces: [pending], current: pending })
+    mockApi = fakeApi({ ...base(), 'GET /api/home': () => homeFixture() })
+    await render(<Today />)
+    expect(await screen.findByText(/Test Co is waiting for BidExact to approve it/)).toBeTruthy()
+    expect(screen.getByText(/inviting clients, sending email and connecting a bank start once it is approved/)).toBeTruthy()
+    // It can still be set up: the usual cards are there.
+    expect(await screen.findByText('Reminders today')).toBeTruthy()
+  })
+  it('says why a suspended company is closed, and does not ask it for anything', async () => {
+    const suspended = { id: 'w1', name: 'Test Co', role: 'owner', status: 'suspended', statusReason: 'Unpaid invoices' }
+    const asked = jest.fn(() => ({}))
+    mockWorkspace = workspace({ workspaces: [suspended], current: suspended })
+    mockApi = fakeApi({ ...base(), 'GET /api/comms/summary': asked, 'GET /api/home': asked })
+    await render(<Today />)
+    expect(await screen.findByText(/Test Co is suspended: Unpaid invoices/)).toBeTruthy()
+    expect(screen.getByText(/Nothing in it can be opened until BidExact reactivates it/)).toBeTruthy()
+    expect(asked).not.toHaveBeenCalled()
+    expect(screen.queryByText('Reminders today')).toBeNull()
+  })
+  it('names a rejected company and the reason', async () => {
+    const rejected = { id: 'w1', name: 'Test Co', role: 'owner', status: 'rejected', statusReason: 'We could not verify the business' }
+    mockWorkspace = workspace({ workspaces: [rejected], current: rejected })
+    mockApi = fakeApi({ ...base(), 'GET /api/home': () => homeFixture() })
+    await render(<Today />)
+    expect(await screen.findByText(/Test Co was not approved: We could not verify the business/)).toBeTruthy()
+  })
   it('names who is away or absent today for people who can see attendance', async () => {
     const day = new Date().toISOString().slice(0, 10)
     mockWorkspace = workspace({ can: () => true })

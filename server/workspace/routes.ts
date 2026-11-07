@@ -11,7 +11,7 @@ import { recordAudit, verifyAuditChain } from '../audit/auditLog'
 import { assertLeaveAvailable, balanceFor, LeaveBalanceError } from '../hr/leaveBalances'
 import { payPayrollRun, PayrollPostingError } from '../hr/payrollPosting'
 import { remainingToSchedule } from '../hr/advances'
-import { attendanceRecords, auditLogs, clients, departments, employeeCompensation, employees, hrAdvances, hrOffboardings, hrAttendance, hrLeaveRequests, hrPayrollDeductions, hrPayrollItems, hrPayrollRuns, memberships, notifications, projects, projectAccess, reminders, salesActivities, salesLeads, workspaceInvitations, users, roles, permissions, rolePermissions, userRoles } from '../db/app-schema'
+import { workspaces, attendanceRecords, auditLogs, clients, departments, employeeCompensation, employees, hrAdvances, hrOffboardings, hrAttendance, hrLeaveRequests, hrPayrollDeductions, hrPayrollItems, hrPayrollRuns, memberships, notifications, projects, projectAccess, reminders, salesActivities, salesLeads, workspaceInvitations, users, roles, permissions, rolePermissions, userRoles } from '../db/app-schema'
 
 export const workspaceRoutes = Router()
 
@@ -100,8 +100,13 @@ workspaceRoutes.get('/memberships', async (req, res) => {
         status: memberships.status,
         portalRole: employees.portalRole,
         department: employees.department,
+        // So the web and the phone can say a company is waiting, rejected or suspended even when its own screens refuse to load.
+        companyName: workspaces.name,
+        companyStatus: workspaces.status,
+        companyStatusReason: workspaces.statusReason,
       })
       .from(memberships)
+      .innerJoin(workspaces, eq(workspaces.id, memberships.workspaceId))
       .leftJoin(employees, and(
         eq(employees.workspaceId, memberships.workspaceId),
         eq(employees.userId, memberships.userId),

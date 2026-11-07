@@ -68,12 +68,30 @@ export async function listCompanies(opts: { status?: string; limit?: number } = 
   }
 }
 
-/** Tells the company's owners what was decided. In-app only: it is the one notice a pending company can always receive. */
-async function tellOwners(workspaceId: string, notice: { type: string; title: string; body: string }) {
+/**
+ * Tells the company's owners what was decided: in the app (always), and by email.
+ *
+ * The email is queued as a platform email with no company attached. A company's own email is held while it is waiting, rejected or
+ * suspended, so a message about exactly that would never leave if it were sent as the company's. If email is not set up on the server
+ * the job simply waits; the in-app notice has already been delivered either way.
+ */
+async function tellOwners(workspaceId: string, notice: { type: string; title: string; body: string }, outcome: string) {
   try {
-    const owners = await db.select({ userId: memberships.userId }).from(memberships).where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.role, 'owner'), eq(memberships.status, 'active')))
+    const owners = await db.select({ userId: memberships.userId, email: users.email }).from(memberships)
+      .innerJoin(users, eq(sql`${users.id}::text`, memberships.userId))
+      .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.role, 'owner'), eq(memberships.status, 'active')))
     const { notifyUsers } = await import('../communications/routes')
     await notifyUsers(workspaceId, (owners as Array<{ userId: string }>).map((o) => o.userId), { ...notice, entityType: 'workspace', entityId: workspaceId })
+
+    const { enqueue } = await import('../jobs/queue')
+    const link = process.env.APP_URL?.trim()
+    const stamp = Date.now()
+    for (const owner of owners as Array<{ userId: string; email: string }>) {
+      await enqueue({
+        kind: 'plain_email', dedupeKey: `company-decision:${workspaceId}:${outcome}:${stamp}:${owner.userId}`,
+        payload: { to: owner.email, subject: notice.title, text: `${notice.body}\n\n${link ? `Sign in to see more: ${link}\n\n` : ''}BidExact` },
+      })
+    }
   } catch (error) { console.error('[platform] could not notify the owners', error instanceof Error ? error.message : error) }
 }
 
@@ -101,7 +119,7 @@ export async function approveCompany(req: Request, actor: PlatformIdentity, work
   // Emails and texts that were held while the company waited are put back in line.
   const { requeue } = await import('../jobs/queue')
   const released = await requeue(workspaceId, undefined, ['blocked'])
-  await tellOwners(workspaceId, { type: 'company_approved', title: 'Your company is approved', body: `${company.name} is now live. You can invite clients, send email and connect banks.` })
+  await tellOwners(workspaceId, { type: 'company_approved', title: 'Your company is approved', body: `${company.name} is now live. You can invite clients, send email and connect banks.` }, 'approved')
   return { id: workspaceId, status: 'active' as const, releasedJobs: released }
 }
 
@@ -109,7 +127,7 @@ export async function rejectCompany(req: Request, actor: PlatformIdentity, works
   const text = typeof reason === 'string' ? reason.trim().slice(0, 1000) : ''
   if (!text) throw new PlatformActionError(400, 'Give the reason. The company\'s owner will see it.')
   const company = await decide(req, actor, workspaceId, { from: ['pending'], to: 'rejected', action: 'platform.company_rejected', reason: text })
-  await tellOwners(workspaceId, { type: 'company_rejected', title: 'Your company registration was not approved', body: `${company.name}: ${text}` })
+  await tellOwners(workspaceId, { type: 'company_rejected', title: 'Your company registration was not approved', body: `${company.name}: ${text}` }, 'rejected')
   return { id: workspaceId, status: 'rejected' as const }
 }
 
@@ -118,7 +136,7 @@ export async function suspendCompany(req: Request, actor: PlatformIdentity, work
   const text = typeof reason === 'string' ? reason.trim().slice(0, 1000) : ''
   if (!text) throw new PlatformActionError(400, "Give the reason. The company's owner will see it.")
   const company = await decide(req, actor, workspaceId, { from: ['active', 'pending'], to: 'suspended', action: 'platform.company_suspended', reason: text })
-  await tellOwners(workspaceId, { type: 'company_suspended', title: 'Your company has been suspended', body: `${company.name}: ${text}` })
+  await tellOwners(workspaceId, { type: 'company_suspended', title: 'Your company has been suspended', body: `${company.name}: ${text}` }, 'suspended')
   return { id: workspaceId, status: 'suspended' as const }
 }
 
@@ -127,7 +145,7 @@ export async function reactivateCompany(req: Request, actor: PlatformIdentity, w
   const company = await decide(req, actor, workspaceId, { from: ['suspended'], to: 'active', action: 'platform.company_reactivated', reason })
   const { requeue } = await import('../jobs/queue')
   const released = await requeue(workspaceId, undefined, ['blocked'])
-  await tellOwners(workspaceId, { type: 'company_approved', title: 'Your company is active again', body: `${company.name} can be used again.${reason ? ` ${reason}` : ''}` })
+  await tellOwners(workspaceId, { type: 'company_approved', title: 'Your company is active again', body: `${company.name} can be used again.${reason ? ` ${reason}` : ''}` }, 'reactivated')
   return { id: workspaceId, status: 'active' as const, releasedJobs: released }
 }
 
