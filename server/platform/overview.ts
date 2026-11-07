@@ -1,7 +1,7 @@
 import { and, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm'
 import { db } from '../db'
 import { clients, financeInvoices, memberships, platformAuditLogs, projects, userMfa, userSessions, users, workspaces } from '../db/app-schema'
-import { listCompanies, PlatformActionError } from './companies'
+import { isQuiet, lastActiveOf, listCompanies, PlatformActionError, QUIET_DAYS } from './companies'
 import { subscriptionOf, subscriptionSummary } from './subscriptions'
 
 /**
@@ -44,6 +44,7 @@ export async function platformStats() {
     last30: sql<number>`count(*) filter (where ${users.createdAt} >= now() - interval '30 days')::int`,
   }).from(users)
   const [{ n: twoStep }] = await db.select({ n: sql<number>`count(*)::int` }).from(userMfa).where(sql`${userMfa.enabledAt} is not null`)
+  const [{ n: quiet }] = await db.select({ n: sql<number>`count(*)::int` }).from(workspaces).where(sql`${workspaces.status} = 'active' and coalesce((select max(a.created_at) from app_audit_logs a where a.workspace_id = ${workspaces.id} and a.source = 'human' and a.action not like 'security.%' and a.action not like 'platform.%'), ${workspaces.createdAt}) < now() - make_interval(days => ${QUIET_DAYS})`)
   const [c] = await db.select({
     last7: sql<number>`count(*) filter (where ${workspaces.createdAt} >= now() - interval '7 days')::int`,
     last30: sql<number>`count(*) filter (where ${workspaces.createdAt} >= now() - interval '30 days')::int`,
@@ -58,7 +59,7 @@ export async function platformStats() {
     .from(financeInvoices).where(ISSUED).groupBy(financeInvoices.currency)
 
   return {
-    companies: { ...companyCounts, total: Object.values(companyCounts).reduce((a, b) => a + b, 0), registeredLast7Days: c.last7, registeredLast30Days: c.last30 },
+    companies: { ...companyCounts, total: Object.values(companyCounts).reduce((a, b) => a + b, 0), registeredLast7Days: c.last7, registeredLast30Days: c.last30, quiet, quietDays: QUIET_DAYS },
     users: { total: u.total, active: u.active, platformStaff: u.platformStaff, registeredLast7Days: u.last7, registeredLast30Days: u.last30, twoStepOn: twoStep },
     usage: { staffSeats: m.staff, clientLogins: m.clientLogins, clientRecords, projects: projectCount },
     // What the companies themselves invoiced and collected from their own clients, per currency (never mixed). Totals only.
@@ -85,6 +86,7 @@ export async function companyDetail(workspaceId: string) {
   const money = await db.select({ currency: financeInvoices.currency, invoiced: sql<string>`coalesce(sum(${financeInvoices.totalAmount}), 0)::numeric(16,2)::text`, collected: sql<string>`coalesce(sum(${financeInvoices.paidAmount}), 0)::numeric(16,2)::text` })
     .from(financeInvoices).where(and(eq(financeInvoices.workspaceId, workspaceId), ISSUED)).groupBy(financeInvoices.currency)
 
+  const lastActive = (await lastActiveOf([workspaceId])).get(workspaceId) ?? company.createdAt
   const subscription = await subscriptionOf(workspaceId)
   const staff = (people as Array<{ role: string }>).filter((p) => p.role !== 'client').length
   const history = await db.select({ sequence: platformAuditLogs.sequence, createdAt: platformAuditLogs.createdAt, action: platformAuditLogs.action, actorUserId: platformAuditLogs.actorUserId, actorRole: platformAuditLogs.actorRole, reason: platformAuditLogs.reason, details: platformAuditLogs.details })
@@ -92,7 +94,7 @@ export async function companyDetail(workspaceId: string) {
 
   return {
     id: company.id, name: company.name, country: company.country ?? null, currency: company.currency, legalStructure: company.legalStructure, industryType: company.industryType,
-    status: company.status, statusReason: company.statusReason ?? null, statusChangedAt: company.statusChangedAt ?? null, createdAt: company.createdAt,
+    status: company.status, statusReason: company.statusReason ?? null, statusChangedAt: company.statusChangedAt ?? null, createdAt: company.createdAt, lastActiveAt: lastActive, quiet: isQuiet(company.status, lastActive),
     owners: owners.map((o) => ({ userId: o.userId, name: o.name, email: o.email })),
     people: { staff, clientLogins: byRole.client ?? 0, byRole },
     // Who has an account in this company and in what role, newest first. Names and roles only: pay, reviews and documents stay private.

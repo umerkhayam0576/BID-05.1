@@ -1073,6 +1073,23 @@ async function main() {
     await clickByText(adminPage, 'Audit trail', 'nav button')
     check('audit trail records the decisions and verifies', await waitForText(adminPage, 'Company approved') && await waitForText(adminPage, 'Company rejected') && await clickByText(adminPage, 'Check it has not been tampered with', 'main button') && await waitForText(adminPage, 'Intact'))
 
+    // a company that registered and went quiet is easy to spot
+    await db.update(schema.workspaces).set({ createdAt: new Date(Date.now() - 60 * 86_400_000) }).where(eq(schema.workspaces.id, toApprove.id))
+    await clickByText(adminPage, 'Overview', 'nav button')
+    check('overview counts live companies that have gone quiet', await waitForText(adminPage, 'Gone quiet') && await waitForText(adminPage, 'nothing done for 30 days'))
+    await clickByText(adminPage, 'Companies', 'nav button')
+    check('the companies list shows when each was last active', await waitForText(adminPage, 'Last active') && await waitForText(adminPage, 'Console Approve Co'))
+    const pressedQuiet = await clickByText(adminPage, 'Quiet (', 'main button')
+    await sleep(600)
+    const quietText = await bodyText(adminPage)
+    check('"Quiet" shows only the companies that have gone quiet', pressedQuiet && quietText.includes('Console Approve Co') && !quietText.includes('Northwind Detailing'), `pressed=${pressedQuiet}; audit rows of that company: ${JSON.stringify((await db.select({ a: schema.auditLogs.action, s: schema.auditLogs.source, t: schema.auditLogs.createdAt }).from(schema.auditLogs).where(eq(schema.auditLogs.workspaceId, toApprove.id))).map((r: { a: string; s: string; t: Date }) => `${r.a}/${r.s}/${r.t.toISOString()}`))}`)
+    await h.shot(adminPage, '36-platform-quiet')
+    await clickByText(adminPage, 'Settings', 'nav button')
+    check('settings offers the daily summary email, on by default', await waitForText(adminPage, 'Daily summary email') && await waitForText(adminPage, 'only sent when there is something to report'))
+    // The buttons are named exactly "On" and "Off" (with a tick on the current one); "on" is also inside "Go live at once", so match the whole label.
+    const pressExact = (label: string) => adminPage.evaluate((l) => { const b = Array.from(document.querySelectorAll('main button')).find((x) => new RegExp('^' + l + '( ✓)?$').test((x.textContent || '').trim())) as HTMLElement | undefined; b?.click(); return !!b }, label)
+    check('the daily summary can be turned off and on again', await pressExact('Off') && await waitForText(adminPage, 'The daily summary is off.') && await pressExact('On') && await waitForText(adminPage, 'You will get the daily summary again.'))
+
     // platform support can look, but not decide
     const supportPage = await h.newPage(await sessionFor(staff.users.support.id), 'platform-support')
     await supportPage.goto(h.baseUrl, { waitUntil: 'networkidle2' })

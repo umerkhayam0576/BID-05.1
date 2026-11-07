@@ -6,6 +6,7 @@ import { approveCompany, listCompanies, PlatformActionError, reactivateCompany, 
 import { resetTwoStep, sendPasswordReset, setAccountStatus, signOutEverywhere } from './people'
 import { listFeed, markFeedSeen, unreadCount } from './feed'
 import { getRegistrationMode } from './companyStatus'
+import { getDailySummary, setDailySummary } from './summary'
 import { companyDetail, listUsers, platformStats } from './overview'
 import { createPlan, listPlans, setSubscription, updatePlan } from './subscriptions'
 
@@ -59,7 +60,7 @@ platformRoutes.post('/companies/:id/reject', requirePlatform(['platform_admin'])
 
 // Whether new companies wait for approval (the default) or go live at once.
 platformRoutes.get('/settings', requirePlatform(), async (_req, res) => {
-  try { res.json({ registrationMode: await getRegistrationMode() }) } catch (error) { fail(res, error, 'Could not load the settings') }
+  try { res.json({ registrationMode: await getRegistrationMode(), dailySummary: await getDailySummary() }) } catch (error) { fail(res, error, 'Could not load the settings') }
 })
 
 platformRoutes.put('/settings/registration-mode', requirePlatform(['platform_admin']), async (req, res) => {
@@ -137,4 +138,9 @@ platformRoutes.get('/feed/unread', requirePlatform(), async (req, res) => {
 })
 platformRoutes.post('/feed/seen', requirePlatform(), async (req, res) => {
   try { await markFeedSeen(req.platform!.userId); res.json({ ok: true }) } catch (error) { fail(res, error, 'Could not save that') }
+})
+
+// The daily summary email to platform administrators: on by default, once a day, only when there is something to report.
+platformRoutes.put('/settings/daily-summary', requirePlatform(['platform_admin']), async (req, res) => {
+  try { res.json(await setDailySummary(req.platform!, req.body?.enabled)) } catch (error) { fail(res, error, 'Could not change the daily summary') }
 })

@@ -57,6 +57,7 @@ export function OverviewView({ onOpen }: { onOpen: (view: 'activity' | 'approval
         <Stat label="Platform staff" value={users.platformStaff} sub="Hold a platform role" />
         <Revenue stats={stats} />
         <Stat label="Paying companies" value={subscriptions.payingCompanies} tone="good" sub={`of ${companies.total} registered · ${subscriptions.counts.trialing} on trial · ${subscriptions.counts.past_due} overdue · ${subscriptions.counts.cancelled} cancelled`} />
+        <Stat label="Gone quiet" value={companies.quiet} tone={companies.quiet > 0 ? 'warn' : undefined} sub={`Live companies with nothing done for ${companies.quietDays} days`} />
         <Stat label="Without a plan" value={subscriptions.companiesWithoutPlan} tone={subscriptions.companiesWithoutPlan > 0 ? 'warn' : undefined} sub="Companies not on any plan" />
         <Stat label="Usage across companies" value={usage.projects} sub={`projects · ${usage.staffSeats} staff seats · ${usage.clientLogins} client logins · ${usage.clientRecords} client records`} />
       </div>

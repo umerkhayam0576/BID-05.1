@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import type { Request } from 'express'
 import { db } from '../db'
-import { companySubscriptions, memberships, platformPlans, platformSettings, users, workspaces } from '../db/app-schema'
+import { auditLogs, companySubscriptions, memberships, platformPlans, platformSettings, users, workspaces } from '../db/app-schema'
 import { recordAudit } from '../audit/auditLog'
 import { appendPlatformEvent } from './audit'
 import { COMPANY_STATUSES, forgetCompanyStatus, getRegistrationMode, type CompanyStatus, type RegistrationMode } from './companyStatus'
@@ -15,6 +15,21 @@ export class PlatformActionError extends Error {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+/** A company that has done nothing for this many days is "quiet": worth a look, since it registered and went away. */
+export const QUIET_DAYS = 30
+
+/**
+ * When someone in each company last did something (a real person's action in its audit trail; being refused, the platform's own
+ * actions and automatic jobs do not count), or when it registered if nobody has yet.
+ */
+export async function lastActiveOf(ids: string[]): Promise<Map<string, Date>> {
+  if (ids.length === 0) return new Map()
+  const rows = await db.select({ workspaceId: auditLogs.workspaceId, last: sql<Date>`max(${auditLogs.createdAt})` }).from(auditLogs).where(and(inArray(auditLogs.workspaceId, ids), eq(auditLogs.source, 'human'), sql`${auditLogs.action} not like 'security.%' and ${auditLogs.action} not like 'platform.%'`)).groupBy(auditLogs.workspaceId)
+  return new Map((rows as Array<{ workspaceId: string; last: Date }>).map((r) => [r.workspaceId, new Date(r.last)]))
+}
+
+export const isQuiet = (status: string, lastActive: Date, now = new Date()) => status === 'active' && now.getTime() - lastActive.getTime() > QUIET_DAYS * 86_400_000
+
 export interface CompanyRow {
   id: string
   name: string
@@ -26,6 +41,8 @@ export interface CompanyRow {
   createdAt: Date
   owner: { userId: string; name: string; email: string } | null
   members: number
+  lastActiveAt: Date
+  quiet: boolean
   subscription: { planName: string; status: string; priceAmount: string; currency: string; billingInterval: string } | null
 }
 
@@ -55,6 +72,7 @@ export async function listCompanies(opts: { status?: string; limit?: number } = 
     : []
   const subOf = new Map((subs as Array<{ workspaceId: string; planName: string; status: string; priceAmount: string; currency: string; billingInterval: string }>).map((x) => [x.workspaceId, { planName: x.planName, status: x.status, priceAmount: x.priceAmount, currency: x.currency, billingInterval: x.billingInterval }]))
 
+  const activeAt = await lastActiveOf(ids)
   const byStatus = await db.select({ status: workspaces.status, n: sql<number>`count(*)::int` }).from(workspaces).groupBy(workspaces.status)
   const totals: Record<CompanyStatus, number> = { pending: 0, active: 0, suspended: 0, rejected: 0 }
   for (const row of byStatus as Array<{ status: string; n: number }>) if (row.status in totals) totals[row.status as CompanyStatus] = row.n
@@ -64,6 +82,7 @@ export async function listCompanies(opts: { status?: string; limit?: number } = 
     companies: (rows as Array<typeof workspaces.$inferSelect>).map((r) => ({
       id: r.id, name: r.name, country: r.country ?? null, currency: r.currency, status: r.status as CompanyStatus, statusReason: r.statusReason ?? null,
       statusChangedAt: r.statusChangedAt ?? null, createdAt: r.createdAt, owner: ownerOf.get(r.id) ?? null, members: memberCount.get(r.id) ?? 0, subscription: subOf.get(r.id) ?? null,
+      lastActiveAt: activeAt.get(r.id) ?? r.createdAt, quiet: isQuiet(r.status, activeAt.get(r.id) ?? r.createdAt),
     })),
   }
 }

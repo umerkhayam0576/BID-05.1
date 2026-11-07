@@ -135,6 +135,8 @@ export function CompanyDetailView({ companyId, canEdit, onBack }: { companyId: s
       {error && <Notice kind="error">{error}</Notice>}
       <div className="flex flex-wrap items-center gap-2 text-sm text-[#dae2fd]">
         <Badge status={company.status} />
+        <span className="text-[#86948a]">Last active {day(company.lastActiveAt)}</span>
+        {company.quiet && <span className="rounded-full border border-[#ffb95f]/60 px-2 py-0.5 text-[10px] font-mono uppercase text-[#ffb95f]">Quiet</span>}
         {company.statusReason && <span className="text-[#86948a]">“{company.statusReason}” — {dayTime(company.statusChangedAt)}</span>}
       </div>
 

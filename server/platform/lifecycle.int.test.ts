@@ -88,6 +88,10 @@ describe('suspending a company', () => {
 
   it('shuts everyone in the company out at once, but they can still sign in and see why', async () => {
     expect((await summary(company, company.users.worker)).status).toBe(200)
+    const deniedRows = async () => (await db.select().from(schema.auditLogs).where(eq(schema.auditLogs.workspaceId, company.id))).filter((e: any) => e.action === 'security.access_denied').length
+    const deniedBefore = await deniedRows()
+    const eventsFor = async () => (await db.select().from(schema.securityEvents)).filter((e: any) => e.workspaceAttempted === company.id).length
+    const eventsBefore = await eventsFor()
     expect((await post(`/companies/${company.id}/suspend`, { reason: 'Unpaid invoices for 90 days' })).body).toMatchObject({ status: 'suspended' })
     for (const who of [company.users.boss, company.users.worker]) {
       const res = await summary(company, who)
@@ -95,6 +99,10 @@ describe('suspending a company', () => {
       expect(res.body.error).toMatch(/suspended/i)
     }
     expect((await request(app).get(`/api/entities/${company.id}`).set(bearer(company.users.boss))).status).toBe(403)
+    // Refusing them is by design, so it is not logged as somebody probing (no audit rows, no alerts) while the company is suspended.
+    await new Promise((r) => setTimeout(r, 500))
+    expect(await deniedRows()).toBe(deniedBefore)
+    expect(await eventsFor()).toBe(eventsBefore)
     const mine = await request(app).get('/api/entities').set(bearer(company.users.boss))
     expect(mine.body.entities.find((e: any) => e.id === company.id)).toMatchObject({ status: 'suspended', statusReason: 'Unpaid invoices for 90 days' })
     // The phone and the website learn the status (and name) from the memberships list even though the company's own screens refuse to load.

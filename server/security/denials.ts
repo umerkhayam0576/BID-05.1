@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from 'express'
 import { and, eq } from 'drizzle-orm'
 import { db } from '../db'
 import { recordAudit } from '../audit/auditLog'
+import { isCompanySuspended } from '../platform/companyStatus'
 import { memberships, securityEvents } from '../db/app-schema'
 
 /**
@@ -36,6 +37,8 @@ export async function recordDenial(req: Request, status: number): Promise<void> 
   const userId = req.auth?.userId
   if (!userId) return
   const workspaceId = workspaceOf(req)
+  // A suspended company refuses everyone in it by design. That is not somebody probing, so it is neither logged nor counted towards alerts.
+  if (workspaceId && (await isCompanySuspended(workspaceId))) return
   const route = maskPath(req.originalUrl)
   const key = `${userId}|${workspaceId ?? '-'}|${req.method}|${route}`
   const now = Date.now()

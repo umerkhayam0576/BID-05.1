@@ -60,8 +60,12 @@ async function feedSeenAt(userId: string): Promise<Date> {
   const [row] = await db.select({ at: platformStaffState.feedSeenAt }).from(platformStaffState).where(eq(platformStaffState.userId, userId)).limit(1)
   // Someone opening the feed for the first time is not shown the whole history as "new".
   if (row) return row.at
-  await db.insert(platformStaffState).values({ userId }).onConflictDoNothing()
-  return new Date()
+  // Stamped by the database, the same clock that stamps each event: mixing the server's clock with the database's could make an event
+  // look newer than the moment it was marked as read.
+  const [created] = await db.insert(platformStaffState).values({ userId, feedSeenAt: sql`now()` }).onConflictDoNothing().returning({ at: platformStaffState.feedSeenAt })
+  if (created) return created.at
+  const [existing] = await db.select({ at: platformStaffState.feedSeenAt }).from(platformStaffState).where(eq(platformStaffState.userId, userId)).limit(1)
+  return existing?.at ?? new Date()
 }
 
 export async function unreadCount(userId: string): Promise<number> {
@@ -71,7 +75,7 @@ export async function unreadCount(userId: string): Promise<number> {
 }
 
 export async function markFeedSeen(userId: string): Promise<void> {
-  await db.insert(platformStaffState).values({ userId, feedSeenAt: new Date() }).onConflictDoUpdate({ target: platformStaffState.userId, set: { feedSeenAt: new Date() } })
+  await db.insert(platformStaffState).values({ userId, feedSeenAt: sql`now()` }).onConflictDoUpdate({ target: platformStaffState.userId, set: { feedSeenAt: sql`now()` } })
 }
 
 /** The few company events platform staff hear about. Called for every audit event; most are ignored at once. */

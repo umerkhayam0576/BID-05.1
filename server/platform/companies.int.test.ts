@@ -177,7 +177,7 @@ describe('the approval queue', () => {
     expect(queueList.body.counts.pending).toBeGreaterThanOrEqual(1)
     expect(queueList.body.companies.every((c: any) => c.status === 'pending')).toBe(true)
     // Nothing from inside the company is exposed.
-    expect(Object.keys(row).sort()).toEqual(['country', 'createdAt', 'currency', 'id', 'members', 'name', 'owner', 'status', 'statusChangedAt', 'statusReason', 'subscription'])
+    expect(Object.keys(row).sort()).toEqual(['country', 'createdAt', 'currency', 'id', 'lastActiveAt', 'members', 'name', 'owner', 'quiet', 'status', 'statusChangedAt', 'statusReason', 'subscription'])
 
     expect((await request(app).post(`/api/platform/companies/${company.id}/approve`).set(bearer(support))).status).toBe(403)
     expect((await request(app).post(`/api/platform/companies/${company.id}/reject`).set(bearer(support)).send({ reason: 'x' })).status).toBe(403)

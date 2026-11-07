@@ -65,8 +65,18 @@ export function SettingsView({ canEdit }: { canEdit: boolean }) {
   const { data, error, loading, reload } = useRegistrationMode();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: 'good' | 'error'; text: string } | null>(null);
+  const [summaryMessage, setSummaryMessage] = useState<{ kind: 'good' | 'error'; text: string } | null>(null);
+  // Every hook above this line, always: returning early before one would change how many hooks run between renders.
   if (loading && !data) return <Loading what="settings" />;
   const mode = data?.registrationMode ?? 'approval';
+  const summaryOn = data?.dailySummary?.enabled ?? true;
+  const summaryHour = data?.dailySummary?.hourUtc ?? 7;
+
+  const changeSummary = async (enabled: boolean) => {
+    setBusy(true); setSummaryMessage(null);
+    try { await platformCall('/settings/daily-summary', 'PUT', { enabled }); setSummaryMessage({ kind: 'good', text: enabled ? 'You will get the daily summary again.' : 'The daily summary is off.' }); announceChange(); await reload(); }
+    catch (failure) { setSummaryMessage({ kind: 'error', text: failure instanceof Error ? failure.message : 'Could not change it' }); } finally { setBusy(false); }
+  };
 
   const change = async (next: 'approval' | 'open') => {
     setBusy(true); setMessage(null);
@@ -90,6 +100,17 @@ export function SettingsView({ canEdit }: { canEdit: boolean }) {
         </div>
         {!canEdit && <div className="mt-3"><Notice>Only a platform administrator can change this.</Notice></div>}
         {message && <div className="mt-3"><Notice kind={message.kind}>{message.text}</Notice></div>}
+      </section>
+      <section className={`${card} p-4`}>
+        <h2 className="text-sm font-semibold text-white">Daily summary email</h2>
+        <p className="mt-1 max-w-2xl text-sm text-[#86948a]">
+          Once a day, after {String(summaryHour).padStart(2, '0')}:00 UTC, every platform administrator is emailed what happened in the last 24 hours (new companies, companies waiting for approval, people joining) and where things stand (paying companies, overdue subscriptions, companies that have gone quiet). It is only sent when there is something to report. Needs the server's mail settings.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button type="button" aria-pressed={summaryOn} disabled={!canEdit || busy || summaryOn} onClick={() => void changeSummary(true)} className={summaryOn ? primaryButton : quietButton}>On{summaryOn ? ' ✓' : ''}</button>
+          <button type="button" aria-pressed={!summaryOn} disabled={!canEdit || busy || !summaryOn} onClick={() => void changeSummary(false)} className={!summaryOn ? primaryButton : quietButton}>Off{!summaryOn ? ' ✓' : ''}</button>
+        </div>
+        {summaryMessage && <div className="mt-3"><Notice kind={summaryMessage.kind}>{summaryMessage.text}</Notice></div>}
       </section>
     </div>
   );

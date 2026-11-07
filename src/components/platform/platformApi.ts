@@ -26,7 +26,7 @@ export interface PlatformMe { userId: string; email: string; displayName: string
 
 export interface CompanyRow {
   id: string; name: string; country: string | null; currency: string; status: CompanyStatus; statusReason: string | null; statusChangedAt: string | null;
-  createdAt: string; owner: { userId: string; name: string; email: string } | null; members: number;
+  createdAt: string; owner: { userId: string; name: string; email: string } | null; members: number; lastActiveAt: string; quiet: boolean;
   subscription: { planName: string; status: SubscriptionStatus; priceAmount: string; currency: string; billingInterval: 'month' | 'year' } | null;
 }
 export interface CompanyList { companies: CompanyRow[]; counts: Record<CompanyStatus, number> }
@@ -47,7 +47,7 @@ export interface FeedPage { events: FeedEvent[]; more: boolean; unread: number }
 export interface Member { userId: string; name: string; email: string; role: string; since: string; accountStatus: string }
 
 export interface PlatformStats {
-  companies: Record<CompanyStatus, number> & { total: number; registeredLast7Days: number; registeredLast30Days: number };
+  companies: Record<CompanyStatus, number> & { total: number; registeredLast7Days: number; registeredLast30Days: number; quiet: number; quietDays: number };
   users: { total: number; active: number; platformStaff: number; registeredLast7Days: number; registeredLast30Days: number; twoStepOn: number };
   usage: { staffSeats: number; clientLogins: number; clientRecords: number; projects: number };
   companyMoney: MoneyLine[];
@@ -69,7 +69,7 @@ export interface HistoryEvent { sequence: number; createdAt: string; action: str
 
 export interface CompanyDetail {
   id: string; name: string; country: string | null; currency: string; legalStructure: string; industryType: string; status: CompanyStatus; statusReason: string | null;
-  statusChangedAt: string | null; createdAt: string; owners: Array<{ userId: string; name: string; email: string }>;
+  statusChangedAt: string | null; createdAt: string; lastActiveAt: string; quiet: boolean; owners: Array<{ userId: string; name: string; email: string }>;
   people: { staff: number; clientLogins: number; byRole: Record<string, number> };
   members: Member[];
   usage: { clientRecords: number; projects: number; issuedInvoices: number };
@@ -94,7 +94,7 @@ export const usePeople = (search: string) => useLive(() => platformCall<{ total:
 export const useFeed = () => useLive(() => platformCall<FeedPage>('/feed?limit=100'), [], 30_000);
 /** Just the number for the badge in the menu. */
 export const useUnread = () => useLive(() => platformCall<{ unread: number }>('/feed/unread'), [], 30_000);
-export const useRegistrationMode =() => useLive(() => platformCall<{ registrationMode: 'approval' | 'open' }>('/settings'), [], 60_000);
+export const useRegistrationMode =() => useLive(() => platformCall<{ registrationMode: 'approval' | 'open'; dailySummary: { enabled: boolean; hourUtc: number } }>('/settings'), [], 60_000);
 
 /** After the platform changes something, tell every open screen to load again. */
 export const announceChange = () => window.dispatchEvent(new Event('bidexact:data-changed'));

@@ -2,7 +2,7 @@ import { createServer } from 'node:http'
 import type { Server } from 'node:http'
 import express from 'express'
 import request from 'supertest'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { assertTestDatabase, bearer, createTenant, type TestTenant } from '../testing/fixtures'
 import { resetRateLimits } from '../middleware/rateLimit'
@@ -158,8 +158,8 @@ describe('client finance', () => {
     expect(JSON.stringify(res)).not.toContain('INTERNAL')
   })
   it('offers a pay link only while money is owed, and only for active https links', async () => {
-    const [inv1] = await db.select().from(schema.financeInvoices).where(eq(schema.financeInvoices.invoiceNumber, 'INV-1'))
-    const [inv2] = await db.select().from(schema.financeInvoices).where(eq(schema.financeInvoices.invoiceNumber, 'INV-2'))
+    const [inv1] = await db.select().from(schema.financeInvoices).where(and(eq(schema.financeInvoices.workspaceId, co.id), eq(schema.financeInvoices.invoiceNumber, 'INV-1')))
+    const [inv2] = await db.select().from(schema.financeInvoices).where(and(eq(schema.financeInvoices.workspaceId, co.id), eq(schema.financeInvoices.invoiceNumber, 'INV-2')))
     const base = { workspaceId: inv1.workspaceId, currency: 'USD', createdByUserId: co.users.owner.id }
     await db.insert(schema.invoicePaymentLinks).values([
       { ...base, invoiceId: inv1.id, provider: 'stripe', url: 'https://buy.stripe.com/test_balance', label: 'Pay the balance', amount: '600.00' },
