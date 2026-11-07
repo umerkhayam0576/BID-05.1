@@ -758,6 +758,28 @@ CREATE TABLE "app_company_loans" (
 	CONSTRAINT "app_company_loans_workspace_number_unique" UNIQUE("workspace_id","loan_number")
 );
 
+CREATE TABLE "app_company_subscriptions" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"plan_id" uuid NOT NULL,
+	"status" text DEFAULT 'active' NOT NULL,
+	"price_amount" numeric(12, 2) NOT NULL,
+	"currency" text NOT NULL,
+	"billing_interval" text NOT NULL,
+	"started_on" date NOT NULL,
+	"trial_ends_on" date,
+	"renews_on" date,
+	"cancelled_on" date,
+	"note" text,
+	"updated_by_user_id" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_company_subscriptions_workspace_unique" UNIQUE("workspace_id"),
+	CONSTRAINT "app_company_subscriptions_status_check" CHECK ("app_company_subscriptions"."status" in ('trialing', 'active', 'past_due', 'cancelled')),
+	CONSTRAINT "app_company_subscriptions_interval_check" CHECK ("app_company_subscriptions"."billing_interval" in ('month', 'year')),
+	CONSTRAINT "app_company_subscriptions_price_check" CHECK ("app_company_subscriptions"."price_amount" >= 0)
+);
+
 CREATE TABLE "app_connected_accounts" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"workspace_id" uuid NOT NULL,
@@ -1966,6 +1988,50 @@ CREATE TABLE "app_personal_wealth_events" (
 	CONSTRAINT "app_personal_wealth_events_amount_check" CHECK ("app_personal_wealth_events"."amount" > 0)
 );
 
+CREATE TABLE "app_platform_audit_logs" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"sequence" integer NOT NULL,
+	"prev_hash" text,
+	"event_hash" text NOT NULL,
+	"actor_user_id" uuid,
+	"actor_role" text,
+	"action" text NOT NULL,
+	"target_type" text,
+	"target_id" text,
+	"details" jsonb,
+	"reason" text,
+	"source" text DEFAULT 'human' NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_platform_audit_logs_sequence_unique" UNIQUE("sequence"),
+	CONSTRAINT "app_platform_audit_logs_source_check" CHECK ("app_platform_audit_logs"."source" in ('human', 'cli'))
+);
+
+CREATE TABLE "app_platform_plans" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"code" text NOT NULL,
+	"name" text NOT NULL,
+	"description" text,
+	"price_amount" numeric(12, 2) DEFAULT '0' NOT NULL,
+	"currency" text DEFAULT 'USD' NOT NULL,
+	"billing_interval" text DEFAULT 'month' NOT NULL,
+	"seat_limit" integer,
+	"status" text DEFAULT 'active' NOT NULL,
+	"created_by_user_id" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_platform_plans_code_unique" UNIQUE("code"),
+	CONSTRAINT "app_platform_plans_interval_check" CHECK ("app_platform_plans"."billing_interval" in ('month', 'year')),
+	CONSTRAINT "app_platform_plans_status_check" CHECK ("app_platform_plans"."status" in ('active', 'retired')),
+	CONSTRAINT "app_platform_plans_price_check" CHECK ("app_platform_plans"."price_amount" >= 0)
+);
+
+CREATE TABLE "app_platform_settings" (
+	"key" text PRIMARY KEY NOT NULL,
+	"value" jsonb NOT NULL,
+	"updated_by_user_id" uuid,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
 CREATE TABLE "app_project_access" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"workspace_id" uuid NOT NULL,
@@ -2578,9 +2644,11 @@ CREATE TABLE "app_users" (
 	"email" text NOT NULL,
 	"display_name" text NOT NULL,
 	"status" text DEFAULT 'active' NOT NULL,
+	"platform_role" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "app_users_email_unique" UNIQUE("email")
+	CONSTRAINT "app_users_email_unique" UNIQUE("email"),
+	CONSTRAINT "app_users_platform_role_check" CHECK ("app_users"."platform_role" is null or "app_users"."platform_role" in ('platform_admin', 'platform_support'))
 );
 
 CREATE TABLE "app_workspace_invitations" (
@@ -2616,9 +2684,13 @@ CREATE TABLE "app_workspaces" (
 	"metadata" jsonb DEFAULT '{}'::jsonb NOT NULL,
 	"created_by_user_id" text,
 	"status" text DEFAULT 'active' NOT NULL,
+	"status_reason" text,
+	"status_changed_at" timestamp with time zone,
+	"status_changed_by_user_id" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "app_workspaces_slug_unique" UNIQUE("slug")
+	CONSTRAINT "app_workspaces_slug_unique" UNIQUE("slug"),
+	CONSTRAINT "app_workspaces_status_check" CHECK ("app_workspaces"."status" in ('pending', 'active', 'suspended', 'rejected'))
 );
 
 ALTER TABLE "app_bid_rfis" ADD CONSTRAINT "app_bid_rfis_linked_bid_fk" FOREIGN KEY ("linked_bid_id") REFERENCES "public"."app_bids"("id") ON DELETE set null ON UPDATE no action;

@@ -18,3 +18,15 @@ CREATE TRIGGER app_audit_logs_no_truncate BEFORE TRUNCATE ON app_audit_logs
 DROP TRIGGER IF EXISTS app_legal_document_audit_logs_no_change ON app_legal_document_audit_logs;
 CREATE TRIGGER app_legal_document_audit_logs_no_change BEFORE UPDATE OR DELETE ON app_legal_document_audit_logs
   FOR EACH ROW EXECUTE FUNCTION app_audit_block_change();
+
+-- The platform operators' own trail is append-only too (see database/platform_upgrade.sql).
+DO $$ BEGIN
+  IF to_regclass('app_platform_audit_logs') IS NOT NULL THEN
+    DROP TRIGGER IF EXISTS app_platform_audit_logs_no_change ON app_platform_audit_logs;
+    CREATE TRIGGER app_platform_audit_logs_no_change BEFORE UPDATE OR DELETE ON app_platform_audit_logs
+      FOR EACH ROW EXECUTE FUNCTION app_audit_block_change();
+    DROP TRIGGER IF EXISTS app_platform_audit_logs_no_truncate ON app_platform_audit_logs;
+    CREATE TRIGGER app_platform_audit_logs_no_truncate BEFORE TRUNCATE ON app_platform_audit_logs
+      FOR EACH STATEMENT EXECUTE FUNCTION app_audit_block_change();
+  END IF;
+END $$;

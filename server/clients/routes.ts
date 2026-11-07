@@ -9,6 +9,7 @@ import { hashSessionToken, normalizeEmail } from '../auth/service'
 import { clients, jobs, memberships, projectAccess, projects, users, workspaceInvitations } from '../db/app-schema'
 import { enqueue } from '../jobs/queue'
 import { isDeliverableAddress } from '../jobs/email'
+import { assertCompanyActive, CompanyNotApprovedError } from '../platform/companyStatus'
 import { encryptSecret, secretStorageAvailable } from '../telephony/crypto'
 
 /**
@@ -27,6 +28,7 @@ class HttpError extends Error {
 }
 
 function fail(res: Response, error: unknown, fallback: string) {
+  if (error instanceof CompanyNotApprovedError) return res.status(403).json({ error: error.message, code: error.code })
   const err = error as { status?: number; message?: string }
   const message = err?.message ?? ''
   if (message === 'Authentication required') return res.status(401).json({ error: message })
@@ -178,6 +180,7 @@ clientPortalRoutes.get('/:clientId/portal', async (req, res) => {
 clientPortalRoutes.post('/:clientId/invite', async (req, res) => {
   try {
     const { workspaceId, ctx } = await context(req, true)
+    await assertCompanyActive(workspaceId, 'invite clients')
     const client = await clientOf(workspaceId, idParam(req.params.clientId, 'Client not found'))
     if (client.status !== 'active') throw new HttpError(409, 'The client record is not active')
     const email = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : ''
@@ -206,6 +209,7 @@ clientPortalRoutes.post('/:clientId/invite', async (req, res) => {
 clientPortalRoutes.post('/:clientId/invitations/:id/resend', async (req, res) => {
   try {
     const { workspaceId, ctx } = await context(req, true)
+    await assertCompanyActive(workspaceId, 'invite clients')
     const client = await clientOf(workspaceId, idParam(req.params.clientId, 'Client not found'))
     const [old] = await db.select().from(workspaceInvitations).where(and(eq(workspaceInvitations.workspaceId, workspaceId), eq(workspaceInvitations.clientId, client.id), eq(workspaceInvitations.id, idParam(req.params.id, 'Invitation not found')))).limit(1)
     if (!old) throw new HttpError(404, 'Invitation not found')

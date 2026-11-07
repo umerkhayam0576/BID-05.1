@@ -10,6 +10,7 @@ import { rateLimit } from '../middleware/rateLimit'
 import { KINDS, anyOf, buildReport } from '../reports/routes'
 import { exportReport, parseMessage, sendEmail } from './actions'
 import { FEATURES, PROVIDERS, providerConfigured } from './providers'
+import { assertCompanyActive, CompanyNotApprovedError } from '../platform/companyStatus'
 import { ConnectError, completeConnect, disconnect, parseFeatures, parseProvider, safeAppRedirect, startConnect } from './service'
 
 /** Connecting a person's own Google or Microsoft account, to send email as them and to save reports to their Drive or OneDrive. Mounted at /api/connected-apps. */
@@ -18,6 +19,7 @@ export const connectedAppRoutes = Router()
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 function fail(res: Response, error: unknown, fallback: string) {
+  if (error instanceof CompanyNotApprovedError) return res.status(403).json({ error: error.message, code: error.code })
   if (error instanceof ConnectError) return res.status(error.status).json({ error: error.message, ...(error.code ? { code: error.code } : {}) })
   const message = (error as { message?: string })?.message ?? ''
   if (message === 'Authentication required') return res.status(401).json({ error: message })
@@ -107,6 +109,7 @@ connectedAppRoutes.post('/:id/disconnect', requireAuthentication, async (req, re
 connectedAppRoutes.post('/:id/send-email', requireAuthentication, rateLimit({ name: 'connected-send', windowMs: 3_600_000, max: 30 }), async (req, res) => {
   try {
     const { workspaceId, ctx } = await access(req)
+    await assertCompanyActive(workspaceId, 'send email')
     const account = await mine(req, workspaceId, ctx.userId)
     const message = parseMessage(req.body ?? {})
     await sendEmail(account, message)

@@ -8,6 +8,7 @@ import { bankLinks } from '../db/app-schema'
 import { requireStepUp } from '../mobile/service'
 import { rateLimit } from '../middleware/rateLimit'
 import { plaidConfigured } from './plaid'
+import { assertCompanyActive, CompanyNotApprovedError } from '../platform/companyStatus'
 import { BankLinkError, completeLink, disconnectLink, safeRedirect, startLink, syncLink } from './service'
 
 /** Live bank connections. Mounted at /api/bank-links. Connecting or removing a bank needs integration rights; looking needs finance rights. */
@@ -16,6 +17,7 @@ export const bankLinkRoutes = Router()
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 function fail(res: Response, error: unknown, fallback: string) {
+  if (error instanceof CompanyNotApprovedError) return res.status(403).json({ error: error.message, code: error.code })
   if (error instanceof BankLinkError) return res.status(error.status).json({ error: error.message, ...(error.code ? { code: error.code } : {}) })
   const message = (error as { message?: string })?.message ?? ''
   if (message === 'Authentication required') return res.status(401).json({ error: message })
@@ -56,6 +58,7 @@ bankLinkRoutes.post('/link-token', requireStepUp, rateLimit({ name: 'bank-link',
   try {
     const { workspaceId, ctx } = await access(req)
     assertPermission(ctx, 'integrations.manage')
+    await assertCompanyActive(workspaceId, 'connect a bank')
     const out = await startLink({ workspaceId, userId: ctx.userId, redirect: safeRedirect(req.body?.redirect) })
     await recordAudit(req, { workspaceId, action: 'bank_link.started', entityType: 'bank_link', entityId: out.linkId })
     return res.json(out)

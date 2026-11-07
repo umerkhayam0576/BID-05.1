@@ -20,7 +20,7 @@ export interface Check { name: string; ok: boolean; severity: Severity; detail: 
 export interface VerifyReport { ok: boolean; checks: Check[] }
 
 const REQUIRED_TRIGGERS = [
-  'app_audit_logs_no_change', 'app_audit_logs_no_truncate',
+  'app_audit_logs_no_change', 'app_audit_logs_no_truncate', 'app_platform_audit_logs_no_change', 'app_platform_audit_logs_no_truncate',
   'app_journal_lines_balanced', 'app_journal_entries_balanced', 'app_journal_entries_no_change', 'app_journal_lines_no_change',
   'app_journal_entries_no_truncate', 'app_journal_lines_no_truncate',
 ]

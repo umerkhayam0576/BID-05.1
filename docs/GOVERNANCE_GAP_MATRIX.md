@@ -10,7 +10,7 @@ Grounded in the repository on 2026-10-19 (branch `snapshot/business-os-2026-10-1
 | A person in several companies; company switcher | Partial | `GET /api/entities` lists every company the user belongs to and the dashboard lists them (Browser). Switching between two companies has not been exercised end to end. |
 | Company creation with name, currency, country, tax id, owners | Partial | `POST /api/entities` (`server/entity/routes.ts`). No time zone, legal-structure rules or governance settings captured at creation. |
 | Separate finances per company | Verified | company finance routes are workspace-scoped; cross-company tests exist. |
-| Platform administration separate from company ownership | Missing | No platform-admin role, support-access workflow or exceptional-access audit. Nobody has cross-company access today, which is safe but means there is no supported-access path. |
+| Platform administration separate from company ownership | Partial | Step 1 done: a platform role on the person (platform_admin / platform_support), set only by the server command `npm run platform:grant`, useless without two-step sign-in, with its own append-only hash-chained audit trail (`/api/platform/*`). Existing support access accepts it. Still to build: the registry of companies and people, company approval, suspend/reactivate, user resets. |
 
 ## Invitations
 

@@ -55,6 +55,7 @@ import { ledgerRoutes } from './server/ledger/routes'
 import { paymentRoutes } from './server/payments/routes'
 import { distributionRoutes } from './server/distributions/routes'
 import { supportRoutes } from './server/support/routes'
+import { platformRoutes } from './server/platform/routes'
 import { denialLogger } from './server/security/denials'
 import { automationRoutes } from './server/security/routes'
 import { startScheduler } from './server/jobs/scheduler'
@@ -157,6 +158,7 @@ export function createApp() {
   app.use('/api/payments', requireAuthentication, paymentRoutes)
   app.use('/api/distributions', requireAuthentication, distributionRoutes)
   app.use('/api/support-access', requireAuthentication, supportRoutes)
+  app.use('/api/platform', requireAuthentication, platformRoutes)
   app.use('/api/automations', requireAuthentication, automationRoutes)
   // Public by design: authenticated by secret URL token and provider signature, never by session.
   app.use('/api/telephony-webhooks', telephonyWebhookRoutes)

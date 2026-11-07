@@ -765,10 +765,12 @@ authRoutes.get('/me', async (req, res) => {
       email: users.email,
       displayName: users.displayName,
       status: users.status,
+      platformRole: users.platformRole,
     }).from(users).where(eq(users.id, session.userId)).limit(1)
 
     if (!user || user.status !== 'active') return res.status(401).json({ error: 'Authentication required' })
 
+    // platformRole is only a hint for the screens (which portal to open); every platform route checks it again on the server.
     return res.json({ user })
   } catch {
     return res.status(500).json({ error: 'Unable to read session' })

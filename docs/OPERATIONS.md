@@ -181,3 +181,30 @@ Never roll back by editing rows by hand. The audit log and ledger refuse changes
 4. Database changes applied as above; `/api/health/ready` answers 200; `npm run db:verify` passes.
 5. System Health is green; send the test email if email is used; confirm the payment provider's webhook still reaches `/api/stripe/webhook`.
 6. Note the release (tag, date, who) in `IMPLEMENTATION_LOG.md`.
+
+## Platform operators (who runs BidExact itself)
+
+A platform role belongs to a person, not to a company, and is never given from a screen or an API. After the person has registered, from the server:
+
+```
+npm run platform:grant -- you@example.com                      # platform_admin
+npm run platform:grant -- you@example.com platform_support
+npm run platform:revoke -- you@example.com
+npm run platform:list
+```
+
+The role does nothing until that person has set up two-step sign-in (Profile, Security); this is required regardless of MFA_ENFORCEMENT. The last platform administrator cannot be removed. Every grant, revoke and refused attempt is written to an append-only, hash-chained trail (`app_platform_audit_logs`, read it at `GET /api/platform/audit-logs`, check it at `/audit-logs/verify`). On an existing database run `database/platform_upgrade.sql` and then `database/audit_immutability.sql` once.
+
+### Approving new companies
+
+By default a company that registers is **pending**. It can sign in and set itself up, but it cannot invite clients, send email or texts, or connect a bank until a platform administrator approves it (`GET /api/platform/companies?status=pending`, then `POST /api/platform/companies/:id/approve` or `/reject` with a reason). Emails and texts queued while it waited are held (shown as blocked) and sent after approval. The owner is told the decision in the app, and both the platform trail and the company trail record it. Switch to open registration with `PUT /api/platform/settings/registration-mode` {"mode":"open"} (or REGISTRATION_MODE=open before any setting is saved). Companies that existed before this feature stay active. On an existing database run the new part of `database/platform_upgrade.sql` (safe to repeat).
+
+### The super admin portal
+
+People with a platform role land in a separate **Platform console** after signing in (everyone else goes to the company portal as before; platform staff can switch with "My own companies" and back with the "Platform console" button). Sections: Overview (companies, people, usage, subscription revenue per currency, sign-ups, what companies invoiced and collected), Waiting for approval, Companies (list + one company in detail with its subscription), People, Plans & revenue, Audit trail (administrators only), Settings (registration mode). It shows counts and totals only, never anything from inside a company. Plans and subscriptions record what each company has agreed to pay BidExact; no card is charged from here. A subscription keeps its own price, so changing a plan later never changes what existing companies pay. Set up with `database/platform_upgrade.sql` (also creates app_platform_plans and app_company_subscriptions).
+
+### Suspending companies and helping people (platform administrators)
+
+- **Suspend a company** (Companies, open one, Access): needs a reason, which the owner sees. Everyone in it is shut out of every company route at once (they can still sign in, and the company portal shows them why), and nothing is sent on its behalf; emails and texts queued meanwhile are held and sent after **Reactivate**. Nothing is deleted. A company that is only waiting or was rejected is not locked out of its own data, but cannot invite clients, send email or connect a bank.
+- **People, Help**: *Sign out everywhere* (ends web and phone sign-ins), *Reset two-step sign-in* (for someone who lost their authenticator and recovery codes; reason required, so write how you checked it is really them; they sign in with their password and set it up again), *Suspend / Reactivate account*. These refuse platform accounts and your own: those are managed only with `npm run platform:grant|revoke`. Every action is written to the platform audit trail.
+- A person with a forgotten password uses the normal "forgot password" email; the console never sets or shows passwords.

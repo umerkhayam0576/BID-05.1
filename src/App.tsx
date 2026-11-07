@@ -25,6 +25,7 @@ import type { OutsourcedProjectAssignment } from './components/OutsourcedProject
 import { WorkflowAutomationHub } from './components/workflow/WorkflowAutomationHub';
 import { LoginScreen } from './components/auth/LoginScreen';
 import { TwoStepGate } from './components/auth/TwoStepGate';
+import { PortalGate } from './components/platform/PortalGate';
 import { InvitationOnboarding } from './components/auth/InvitationOnboarding';
 
 // Dedicated Module Views
@@ -1004,5 +1005,5 @@ export default function App() {
     return <LoginScreen onAuthenticated={setAuthUser} />;
   }
 
-  return <TwoStepGate onLogout={handleLogout}><AuthenticatedApp onLogout={handleLogout} /></TwoStepGate>;
+  return <PortalGate onLogout={handleLogout}><TwoStepGate onLogout={handleLogout}><AuthenticatedApp onLogout={handleLogout} /></TwoStepGate></PortalGate>;
 }

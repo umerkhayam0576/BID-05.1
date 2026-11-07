@@ -7,6 +7,7 @@ import { readCookie } from './routes'
 import { hashSessionToken, SESSION_COOKIE_NAME } from './service'
 import { ACCESS_PREFIX, authenticateAccessToken } from '../mobile/service'
 import { mustSetUpMfa } from './mfa'
+import { isCompanySuspended } from '../platform/companyStatus'
 
 // Opt-in only: the legacy x-user-id header lets any caller impersonate any user, so it must be enabled explicitly and never in production.
 const devHeaderAuthEnabled = () => process.env.NODE_ENV !== 'production' && process.env.ALLOW_DEV_HEADER_AUTH === 'true'
@@ -126,6 +127,8 @@ export async function getMembership(userId: string, workspaceId: string) {
     eq(memberships.status, 'active'),
   )).limit(1)
 
+  // A suspended company is closed to everyone in it (the platform console and support access do not use memberships).
+  if (rows[0] && (await isCompanySuspended(workspaceId))) return null
   return rows[0] || null
 }
 

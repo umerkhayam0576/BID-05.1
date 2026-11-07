@@ -8,6 +8,7 @@ import { enqueue } from '../jobs/queue'
 import { encryptSecret, secretStorageAvailable } from '../telephony/crypto'
 import { initializeWorkspaceRbac, syncMembershipToRbac } from '../auth/workspaceRbac'
 import { getAuthenticatedUserId, getMembership, requireWorkspaceRole } from '../auth/middleware'
+import { statusForNewCompany } from '../platform/companyStatus'
 import { companyLoanEligibilityPolicies, departments, entityInvitations, entityOwnerships, memberships, permissions, rolePermissions, roles, userRoles, users, workspaces } from '../db/app-schema'
 
 export const entityRoutes = Router()
@@ -57,6 +58,7 @@ entityRoutes.get('/', async (req, res) => {
         currency: workspaces.currency,
         createdByUserId: workspaces.createdByUserId,
         status: workspaces.status,
+        statusReason: workspaces.statusReason,
         createdAt: workspaces.createdAt,
         updatedAt: workspaces.updatedAt,
       },
@@ -136,6 +138,7 @@ entityRoutes.post('/', async (req, res) => {
 
     const slug = `${baseSlug}-${randomBytes(4).toString('hex')}`
 
+    const startingStatus = await statusForNewCompany()
     const result = await db.transaction(async (tx: any) => {
       const [entity] = await tx.insert(workspaces).values({
         name,
@@ -147,7 +150,8 @@ entityRoutes.post('/', async (req, res) => {
         taxId: taxId || null,
         currency,
         createdByUserId: userId,
-        status: 'active',
+        // Waits for the platform to approve it, unless the platform has opened registration.
+        status: startingStatus,
       }).returning()
 
       await tx.insert(memberships).values({
@@ -199,7 +203,7 @@ entityRoutes.post('/', async (req, res) => {
         },
       ])
 
-      return { id: entity.id, name: entity.name }
+      return { id: entity.id, name: entity.name, status: entity.status }
     })
 
     return res.status(201).json({ entity: result })

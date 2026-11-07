@@ -20,6 +20,9 @@ export class BlockedError extends Error {
   readonly blocked = true
 }
 
+/** Jobs that reach people outside the company. A company that is not live (waiting for approval, suspended) sends none of them. */
+const OUTGOING_KINDS = new Set(['invitation_email', 'partner_invitation_email', 'client_notify', 'plain_email', 'email', 'sms'])
+
 export type JobHandler = (job: JobRow) => Promise<void>
 const handlers = new Map<string, JobHandler>()
 export const registerHandler = (kind: string, handler: JobHandler) => { handlers.set(kind, handler) }
@@ -96,6 +99,11 @@ export async function runDueJobs(options: { limit?: number; now?: Date } = {}): 
   for (const job of claimed) {
     const handler = handlers.get(job.kind)
     try {
+      if (job.workspaceId && OUTGOING_KINDS.has(job.kind)) {
+        const { companyStatusOf } = await import('../platform/companyStatus')
+        const status = await companyStatusOf(job.workspaceId)
+        if (status && status !== 'active') throw new BlockedError(`Held: the company is ${status === 'pending' ? 'waiting for approval' : status}. It is sent once the company is approved.`)
+      }
       if (!handler) throw Object.assign(new Error(`No handler is registered for job kind "${job.kind}"`), { fatal: true })
       await handler(job)
       await db.update(jobs).set({ status: 'succeeded', finishedAt: new Date(), lastError: null, lockedAt: null, updatedAt: new Date() }).where(eq(jobs.id, job.id))

@@ -11,10 +11,91 @@ export const users = pgTable('app_users', {
   email: text('email').notNull(),
   displayName: text('display_name').notNull(),
   status: text('status').default('active').notNull(),
+  // Runs the BidExact platform itself, across all companies. Null for everybody else. Not a company role: it is never granted from a
+  // screen or an API, only from the server command `npm run platform:grant` (see server/platform/).
+  platformRole: text('platform_role'),
   createdAt: timestamps.createdAt,
   updatedAt: timestamps.updatedAt,
 }, (table) => ({
   emailUnique: unique('app_users_email_unique').on(table.email),
+  platformRoleCheck: check('app_users_platform_role_check', sql`${table.platformRole} is null or ${table.platformRole} in ('platform_admin', 'platform_support')`),
+}))
+
+// Settings that belong to the platform as a whole (not to any company), such as whether new companies need approval.
+export const platformSettings = pgTable('app_platform_settings', {
+  key: text('key').primaryKey(),
+  value: jsonb('value').notNull(),
+  updatedByUserId: uuid('updated_by_user_id'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+})
+
+// What BidExact charges companies. A plan is a price list entry; a company's subscription copies the price it agreed to, so changing
+// a plan later never silently changes what an existing company pays. Recorded by the platform: no card is charged from here.
+export const platformPlans = pgTable('app_platform_plans', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  code: text('code').notNull(),
+  name: text('name').notNull(),
+  description: text('description'),
+  priceAmount: numeric('price_amount', { precision: 12, scale: 2 }).default('0').notNull(),
+  currency: text('currency').default('USD').notNull(),
+  // month | year. Revenue figures turn a yearly price into a monthly one by dividing by 12.
+  billingInterval: text('billing_interval').default('month').notNull(),
+  // The most active members a company on this plan should have; null = no limit. Shown against usage, not enforced yet.
+  seatLimit: integer('seat_limit'),
+  status: text('status').default('active').notNull(),
+  createdByUserId: uuid('created_by_user_id'),
+  ...timestamps,
+}, (table) => ({
+  codeUnique: unique('app_platform_plans_code_unique').on(table.code),
+  intervalCheck: check('app_platform_plans_interval_check', sql`${table.billingInterval} in ('month', 'year')`),
+  statusCheck: check('app_platform_plans_status_check', sql`${table.status} in ('active', 'retired')`),
+  priceCheck: check('app_platform_plans_price_check', sql`${table.priceAmount} >= 0`),
+}))
+
+export const companySubscriptions = pgTable('app_company_subscriptions', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  planId: uuid('plan_id').notNull(),
+  // trialing = free for now; active = paying; past_due = should be paying but is not; cancelled = ended.
+  status: text('status').default('active').notNull(),
+  priceAmount: numeric('price_amount', { precision: 12, scale: 2 }).notNull(),
+  currency: text('currency').notNull(),
+  billingInterval: text('billing_interval').notNull(),
+  startedOn: date('started_on').notNull(),
+  trialEndsOn: date('trial_ends_on'),
+  renewsOn: date('renews_on'),
+  cancelledOn: date('cancelled_on'),
+  note: text('note'),
+  updatedByUserId: uuid('updated_by_user_id'),
+  ...timestamps,
+}, (table) => ({
+  workspaceUnique: unique('app_company_subscriptions_workspace_unique').on(table.workspaceId),
+  statusCheck: check('app_company_subscriptions_status_check', sql`${table.status} in ('trialing', 'active', 'past_due', 'cancelled')`),
+  intervalCheck: check('app_company_subscriptions_interval_check', sql`${table.billingInterval} in ('month', 'year')`),
+  priceCheck: check('app_company_subscriptions_price_check', sql`${table.priceAmount} >= 0`),
+}))
+
+// What the platform operators did, across companies. Append-only (the database refuses edits and deletes) and hash-chained like the
+// company audit trail, but one chain for the whole platform because these actions belong to no single company.
+export const platformAuditLogs = pgTable('app_platform_audit_logs', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  sequence: integer('sequence').notNull(),
+  prevHash: text('prev_hash'),
+  eventHash: text('event_hash').notNull(),
+  // Null when the server command itself acted (granting the very first platform admin).
+  actorUserId: uuid('actor_user_id'),
+  actorRole: text('actor_role'),
+  action: text('action').notNull(),
+  targetType: text('target_type'),
+  targetId: text('target_id'),
+  details: jsonb('details'),
+  reason: text('reason'),
+  // human = a signed-in operator; cli = the server command.
+  source: text('source').default('human').notNull(),
+  createdAt: timestamps.createdAt,
+}, (table) => ({
+  sequenceUnique: unique('app_platform_audit_logs_sequence_unique').on(table.sequence),
+  sourceCheck: check('app_platform_audit_logs_source_check', sql`${table.source} in ('human', 'cli')`),
 }))
 
 export const userProfiles = pgTable('app_user_profiles', {
@@ -115,10 +196,17 @@ export const workspaces = pgTable('app_workspaces', {
   currency: text('currency').default('USD').notNull(),
   metadata: jsonb('metadata').default({}).notNull(),
   createdByUserId: text('created_by_user_id'),
+  // pending = registered, waiting for the platform to approve it; active = live; suspended / rejected = decided by the platform.
+  // Companies that existed before approval was introduced stay active.
   status: text('status').default('active').notNull(),
+  // Who at the platform last decided, when, and why (a rejection or suspension always gives a reason).
+  statusReason: text('status_reason'),
+  statusChangedAt: timestamp('status_changed_at', { withTimezone: true }),
+  statusChangedByUserId: text('status_changed_by_user_id'),
   ...timestamps,
 }, (table) => ({
   slugUnique: unique('app_workspaces_slug_unique').on(table.slug),
+  statusCheck: check('app_workspaces_status_check', sql`${table.status} in ('pending', 'active', 'suspended', 'rejected')`),
 }))
 
 export const memberships = pgTable('app_memberships', {
