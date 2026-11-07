@@ -13,10 +13,11 @@ import puppeteer from 'puppeteer-core'
 import type { Browser, Page } from 'puppeteer-core'
 import { startTestDatabase } from '../server/testing/startTestDb'
 
+// Chrome first: when Edge is already open on the machine, a second Edge hands over to the open one and exits at once, so the test cannot start.
 const BROWSERS = [
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
   'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
-  'C:/Program Files/Google/Chrome/Application/chrome.exe',
   '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
 ]
 

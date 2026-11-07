@@ -979,6 +979,95 @@ async function main() {
     check('client portal does not leak internal data', !clientText.includes('Model the frame') && !clientText.includes('Warehouse extension') && !clientText.includes('Harbor Steel') && !clientText.includes('400.00'))
     check('client portal has a files area and an invoices area, and offers to connect their own email', await waitForText(clientPage, 'Files delivered to you') && await waitForText(clientPage, 'Invoices and payments') && await waitForText(clientPage, 'Connect your own Gmail or Outlook'))
     await h.shot(clientPage, '17-client-portal')
+
+    // ---------------------------------------------------------------- 5. the platform console (the super admin portal)
+    const staff = await createTenant('Platform Staff Co', { boss: 'OWNER', admin: 'EMPLOYEE', support: 'EMPLOYEE' })
+    // Platform roles are only ever given by the server command; here the same effect is made directly, with two-step sign-in marked as set up.
+    await db.update(schema.users).set({ platformRole: 'platform_admin' }).where(eq(schema.users.id, staff.users.admin.id))
+    await db.update(schema.users).set({ platformRole: 'platform_support' }).where(eq(schema.users.id, staff.users.support.id))
+    for (const who of ['admin', 'support'] as const) await db.insert(schema.userMfa).values({ userId: staff.users[who].id, secretEnc: 'smoke', enabledAt: new Date() })
+    const waiting = async (name: string) => {
+      const t = await createTenant(name, { boss: 'OWNER' })
+      await db.update(schema.workspaces).set({ status: 'pending' }).where(eq(schema.workspaces.id, t.id))
+      return t
+    }
+    const toReject = await waiting('Console Reject Co')
+    const toApprove = await waiting('Console Approve Co')
+    const statusIn = async (id: string) => (await db.select({ s: schema.workspaces.status }).from(schema.workspaces).where(eq(schema.workspaces.id, id)))[0].s
+    const platformApi = (user: { token: string }, method: string, path: string, body?: object) =>
+      fetch(`${h.baseUrl}/api/platform${path}`, { method, headers: { Authorization: `Bearer ${user.token}`, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }).then((r) => r.json())
+    const planBody = await platformApi(staff.users.admin, 'POST', '/plans', { code: 'smoke-plan', name: 'Smoke Plan', priceAmount: 75, currency: 'EUR' }) as { plan: { id: string } }
+
+    const adminPage = await h.newPage(await sessionFor(staff.users.admin.id), 'platform-admin')
+    await adminPage.goto(h.baseUrl, { waitUntil: 'networkidle2' })
+    check('platform admin lands in the platform console, not a company', await waitForText(adminPage, 'Platform console') && await waitForText(adminPage, 'Platform overview'))
+    check('overview says companies are waiting for approval', await waitForText(adminPage, 'waiting for your approval'))
+    await h.shot(adminPage, '30-platform-overview')
+
+    await clickByText(adminPage, 'Waiting for approval', 'nav button')
+    check('approval queue lists the waiting companies with their owner', await waitForText(adminPage, 'Console Reject Co') && await waitForText(adminPage, 'Console Approve Co') && await waitForText(adminPage, 'Owner:'))
+    await h.shot(adminPage, '31-platform-queue')
+
+    // reject one: the button stays off until a reason is written
+    const rejectCard = await adminPage.evaluateHandle(() => [...document.querySelectorAll('main li')].find((li) => li.textContent?.includes('Console Reject Co')) ?? null)
+    await (rejectCard.asElement() as unknown as { evaluate: (fn: (n: HTMLElement) => void) => Promise<void> }).evaluate((li) => (Array.from(li.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Reject…') as HTMLElement).click())
+    check('rejecting asks for a reason and will not confirm without one', await waitForText(adminPage, 'The owner will read this') && await adminPage.evaluate(() => (Array.from(document.querySelectorAll('main button')).find((b) => b.textContent?.includes('Confirm rejection')) as HTMLButtonElement | undefined)?.disabled === true))
+    await adminPage.type('main textarea', 'We could not verify the business')
+    check('rejection is saved with the reason', await clickByText(adminPage, 'Confirm rejection', 'main button') && await waitForText(adminPage, 'was not approved') && await waitUntil(async () => (await statusIn(toReject.id)) === 'rejected'))
+    // The company's own name is also a button and also contains the word, so press the one that says exactly "Approve".
+    const pressedApprove = await adminPage.evaluate(() => { const b = Array.from(document.querySelectorAll('main li')).find((li) => li.textContent?.includes('Console Approve Co'))?.querySelectorAll('button'); const target = b && Array.from(b).find((x) => x.textContent?.trim() === 'Approve') as HTMLElement | undefined; target?.click(); return !!target })
+    check('approving makes the company live', pressedApprove && await waitUntil(async () => (await statusIn(toApprove.id)) === 'active') && await waitForText(adminPage, 'is approved'))
+    const ownerNotices = await db.select().from(schema.notifications).where(eq(schema.notifications.workspaceId, toApprove.id))
+    check('the approved company\'s owner was told in the app', ownerNotices.some((n: { title: string }) => n.title === 'Your company is approved'))
+
+    // companies and a subscription
+    await clickByText(adminPage, 'Companies', 'nav button')
+    check('companies list shows each company with its status', await waitForText(adminPage, 'Console Approve Co') && await waitForText(adminPage, 'rejected') && await waitForText(adminPage, 'Northwind Detailing'))
+    await clickByText(adminPage, 'Console Approve Co', 'main button')
+    check('a company opens with its people, usage and subscription editor', await waitForText(adminPage, 'Subscription') && await waitForText(adminPage, 'not on a plan yet') && await waitForText(adminPage, 'Invoices issued'))
+    await adminPage.select('main select', planBody.plan.id)
+    check('the company is put on a plan', await clickByText(adminPage, 'Put on this plan', 'main button') && await waitForText(adminPage, 'Saved.') && await waitUntil(async () => (await db.select().from(schema.companySubscriptions).where(eq(schema.companySubscriptions.workspaceId, toApprove.id))).length === 1))
+    const [sub] = await db.select().from(schema.companySubscriptions).where(eq(schema.companySubscriptions.workspaceId, toApprove.id))
+    check('the subscription kept the plan\'s price and currency', sub?.priceAmount === '75.00' && sub?.currency === 'EUR')
+    await h.shot(adminPage, '32-platform-company')
+
+    // suspend it, and the company's own people are shut out and told why
+    await clickByText(adminPage, 'Suspend this company', 'main button')
+    check('suspending asks for a reason and will not confirm without one', await adminPage.evaluate(() => (Array.from(document.querySelectorAll('main button')).find((b) => b.textContent?.includes('Confirm suspension')) as HTMLButtonElement | undefined)?.disabled === true))
+    await adminPage.type('main textarea', 'Unpaid invoices for 90 days')
+    check('the company is suspended', await clickByText(adminPage, 'Confirm suspension', 'main button') && await waitUntil(async () => (await statusIn(toApprove.id)) === 'suspended') && await waitForText(adminPage, 'The company is suspended'))
+    const suspendedOwner = await h.newPage(await sessionFor(toApprove.users.boss.id), 'suspended-owner')
+    await suspendedOwner.goto(h.baseUrl, { waitUntil: 'networkidle2' })
+    check('the suspended company\'s owner sees why', await waitForText(suspendedOwner, 'is suspended') && await waitForText(suspendedOwner, 'Unpaid invoices for 90 days'))
+    const shutOut = await fetch(`${h.baseUrl}/api/comms/summary?workspaceId=${toApprove.id}`, { headers: bearer(toApprove.users.boss) })
+    check('the suspended company\'s routes refuse its people', shutOut.status === 403)
+    await h.shot(suspendedOwner, '33-suspended-owner')
+    check('reactivating lets the company back in', await clickByText(adminPage, 'Reactivate this company', 'main button') && await clickByText(adminPage, 'Reactivate', 'main button') && await waitUntil(async () => (await statusIn(toApprove.id)) === 'active'))
+
+    // people and revenue
+    await clickByText(adminPage, 'People', 'nav button')
+    check('people list shows accounts with their companies and two-step status', await waitForText(adminPage, 'Two-step') && await waitForText(adminPage, 'Console Approve Co'))
+    check('platform staff accounts are not offered account help', await waitForText(adminPage, 'You'))
+    await clickByText(adminPage, 'Plans & revenue', 'nav button')
+    check('plans and revenue shows the plan and the monthly revenue', await waitForText(adminPage, 'Smoke Plan') && await waitForText(adminPage, 'Monthly revenue'))
+    await h.shot(adminPage, '34-platform-plans')
+    await clickByText(adminPage, 'Audit trail', 'nav button')
+    check('audit trail records the decisions and verifies', await waitForText(adminPage, 'Company approved') && await waitForText(adminPage, 'Company rejected') && await clickByText(adminPage, 'Check it has not been tampered with', 'main button') && await waitForText(adminPage, 'Intact'))
+
+    // platform support can look, but not decide
+    const supportPage = await h.newPage(await sessionFor(staff.users.support.id), 'platform-support')
+    await supportPage.goto(h.baseUrl, { waitUntil: 'networkidle2' })
+    check('platform support sees the console without the audit trail', await waitForText(supportPage, 'Platform console') && !(await bodyText(supportPage)).includes('Audit trail'))
+    await clickByText(supportPage, 'Plans & revenue', 'nav button')
+    check('platform support cannot create plans or change anything', await waitForText(supportPage, 'Smoke Plan') && !(await bodyText(supportPage)).includes('New plan'))
+
+    // an ordinary company owner never sees the console
+    const ordinaryPage = await h.newPage(await sessionFor(co.users.owner.id), 'ordinary-owner')
+    await ordinaryPage.goto(h.baseUrl, { waitUntil: 'networkidle2' })
+    await sleep(800)
+    check('an ordinary company owner is not shown the platform console', !(await bodyText(ordinaryPage)).includes('Platform console'))
+    const forbidden = await fetch(`${h.baseUrl}/api/platform/stats`, { headers: bearer(co.users.owner) })
+    check('and the platform numbers refuse them', forbidden.status === 403)
   } catch (error) {
     console.error('HARNESS ERROR', error)
     failed.push(String(error))
