@@ -1,0 +1,87 @@
+# Refay Management on one server: the web app, its database and automatic HTTPS.
+#   1. cp deploy/env.production.example .env   and fill it in
+#   2. docker compose up -d --build
+# Full steps: docs/DEPLOY_WEBAPP.md
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?set DB_ADMIN_PASSWORD in .env}
+      POSTGRES_DB: refay
+      APP_DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+      - ./deploy/initdb:/docker-entrypoint-initdb.d:ro
+      - ./database:/schema:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app_user -d refay"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      DATABASE_URL: postgresql://app_user:${DB_PASSWORD}@db:5432/refay
+      APP_URL: https://${DOMAIN:?set DOMAIN in .env}
+      ALLOWED_ORIGINS: https://${DOMAIN}
+      AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET in .env}
+      INTEGRATION_ENCRYPTION_KEY: ${INTEGRATION_ENCRYPTION_KEY:?set INTEGRATION_ENCRYPTION_KEY in .env}
+      FILE_STORAGE_ROOT: /data/private-storage
+      # Every uploaded file is virus-scanned by the clamav service below. Uploads are refused (never saved unchecked) while it is still starting.
+      CLAMAV_HOST: clamav
+      CLAMAV_PORT: "3310"
+      VIRUS_SCAN: ${VIRUS_SCAN:-}
+      TRUST_PROXY: "1"
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+    volumes:
+      - files:/data/private-storage
+      - uploads:/app/uploads
+    expose:
+      - "3000"
+
+  # The virus scanner. It needs about 2 GB of memory and a few minutes after first start to load its signatures.
+  # On a very small server you may instead remove this service and set VIRUS_SCAN=off in .env (uploads are then NOT scanned).
+  clamav:
+    image: clamav/clamav:stable
+    restart: unless-stopped
+    volumes:
+      - clamdata:/var/lib/clamav
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      DOMAIN: ${DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+
+volumes:
+  dbdata:
+  files:
+  uploads:
+  clamdata:
+  caddydata:
+  caddyconfig:

@@ -1,0 +1,13 @@
+node_modules
+dist
+server-build
+desktop-app
+mobile-app
+release
+.git
+.vscode
+smoke-screenshots
+uploads
+private-storage
+.env*
+*.log

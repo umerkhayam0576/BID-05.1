@@ -7,6 +7,8 @@
     "dev": "tsx server.ts",
     "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=server-build/server.cjs",
     "start": "node server-build/server.cjs",
+    "start:localtest": "node --env-file=.env.localtest server-build/server.cjs",
+    "platform:grant:localtest": "node --env-file=.env.localtest --import tsx scripts/platformAdmin.ts grant",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",

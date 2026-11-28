@@ -8,3 +8,6 @@ private-storage/
 *.log
 .env*
 !.env.example
+
+# A local test deployment (scripts: start-local-test.cmd): its settings and its files
+local-test-data/
