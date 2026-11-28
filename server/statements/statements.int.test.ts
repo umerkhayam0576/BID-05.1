@@ -1,7 +1,7 @@
 import { randomBytes, createHash } from 'node:crypto'
 import { SMTPServer } from 'smtp-server'
 import request from 'supertest'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { assertTestDatabase, bearer, createTenant, type TestTenant } from '../testing/fixtures'
 
@@ -36,12 +36,19 @@ async function bankAccount(t: TestTenant, name: string, currency = 'USD') {
   const created = await request(app).post('/api/finance/company/accounts').set(as('owner', t)).send({ workspaceId: t.id, name, openingBalance: 0, currency })
   expect(created.status).toBe(201)
   const [finance] = await db.select().from(schema.financeAccounts).where(eq(schema.financeAccounts.id, created.body.id))
-  return db.transaction((tx: any) => ledger.ensureBankAccount(tx, t.id, finance, t.users.owner.id)) as Promise<string>
+  const ledgerId = await db.transaction((tx: any) => ledger.ensureBankAccount(tx, t.id, finance, t.users.owner.id)) as string
+  financeOf.set(ledgerId, finance.id)
+  return ledgerId
 }
+// The bank account's own balance is kept in step with what is posted to its ledger account (otherwise the drift watch in other tests would see a mismatch).
+const financeOf = new Map<string, string>()
 async function entry(t: TestTenant, date: string, sourceType: string, lines: (b: { bank: string; sys: (k: any, c?: string) => Promise<string> }) => Promise<Array<{ accountId: string; debit?: string; credit?: string; dimension?: Record<string, unknown> }>>, bank: string, key: string) {
   await db.transaction(async (tx: any) => {
     const sys = (k: any, c = 'USD') => ledger.ensureSystemAccount(tx, t.id, k, c)
-    await ledger.postJournal(tx, { workspaceId: t.id, entryDate: date, memo: `${sourceType} ${key}`, currency: 'USD', sourceType, idempotencyKey: `${key}-${t.id}`, createdByUserId: t.users.owner.id, lines: await lines({ bank, sys }) })
+    const posted = await lines({ bank, sys })
+    await ledger.postJournal(tx, { workspaceId: t.id, entryDate: date, memo: `${sourceType} ${key}`, currency: 'USD', sourceType, idempotencyKey: `${key}-${t.id}`, createdByUserId: t.users.owner.id, lines: posted })
+    const delta = posted.filter((l) => l.accountId === bank).reduce((n, l) => n + Number(l.debit ?? 0) - Number(l.credit ?? 0), 0)
+    await tx.update(schema.financeAccounts).set({ currentBalance: sql`${schema.financeAccounts.currentBalance} + ${delta}` }).where(eq(schema.financeAccounts.id, financeOf.get(bank)!))
   })
 }
 
@@ -259,4 +266,137 @@ describe('the monthly run', () => {
     await statements.scanMonthlyStatements(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 5, 8)))
     expect(await db.select().from(schema.monthlyStatements).where(eq(schema.monthlyStatements.workspaceId, waiting.id))).toEqual([])
   })
+})
+
+// ---------------------------------------------------------------------------------------------
+// Personal statements. In this file (not their own) so both kinds share one mail server and one job queue.
+let pco: TestTenant
+let personal: typeof import('./personal')
+const PA = () => bearer(pco.users.ann)
+const PB = () => bearer(pco.users.bob)
+const pget = (h: Record<string, string>, path = '') => request(app).get(`/api/personal-finance/statements${path}`).set(h)
+const pput = (h: Record<string, string>, body: object) => request(app).put('/api/personal-finance/statements/settings').set(h).send(body)
+const psend = (h: Record<string, string>, period: string) => request(app).post('/api/personal-finance/statements/send').set(h).send({ period })
+const mine = () => inbox.filter((m) => decoded(m).includes('Personal monthly statement'))
+async function addPersonalAccount(h: Record<string, string>, name: string, opening: number, currency = 'USD') {
+  const r = await request(app).post('/api/personal-finance/accounts').set(h).send({ name, openingBalance: opening, currency, accountType: 'cash' })
+  expect(r.status).toBe(201)
+  return r.body.id as string
+}
+const addPersonalTx = async (h: Record<string, string>, accountId: string, transactionType: 'income' | 'expense', amount: number, transactionDate: string, category: string, description = '') => {
+  const r = await request(app).post('/api/personal-finance/transactions').set(h).send({ accountId, transactionType, amount, transactionDate, category, description })
+  expect(r.status).toBe(201)
+}
+
+
+describe('personal statements', () => {
+  beforeAll(async () => {
+    personal = await import('./personal')
+    pco = await createTenant('PersonalStatementCo', { ann: 'OWNER', bob: 'OWNER' })
+    // Ann: 1,000 at the start, +200 two months ago; in the month +400 salary, -150 rent, -50 food, -100 moved to savings; +999 after the month.
+  const main = await addPersonalAccount(PA(), 'Main', 1000)
+  await db.update(schema.personalAccounts).set({ createdAt: new Date(`${twoMonthsAgo}-01T00:00:00Z`) }).where(eq(schema.personalAccounts.id, main))
+  await addPersonalTx(PA(), main, 'income', 200, `${twoMonthsAgo}-10`, 'Salary')
+  await addPersonalTx(PA(), main, 'income', 400, `${lastMonth}-05`, 'Salary', 'October pay')
+  await addPersonalTx(PA(), main, 'expense', 150, `${lastMonth}-06`, 'Rent')
+  await addPersonalTx(PA(), main, 'expense', 50, `${lastMonth}-07`, 'Food')
+  await addPersonalTx(PA(), main, 'expense', 100, `${lastMonth}-08`, 'Transfer')
+  await addPersonalTx(PA(), main, 'income', 999, `${thisMonth}-01`, 'Salary')
+  await request(app).post('/api/personal-finance/assets').set(PA()).send({ name: 'Index fund', assetType: 'investment', currentValue: 5000, currency: 'USD' })
+  await request(app).post('/api/personal-finance/liabilities').set(PA()).send({ name: 'Car loan', liabilityType: 'loan', currentBalance: 700, originalBalance: 2000, currency: 'USD' })
+  })
+
+describe('a person\'s own monthly statement', () => {
+  let id = ''
+  it('needs a finished month and a real month', async () => {
+    expect((await psend(PA(), thisMonth)).status).toBe(400)
+    expect((await psend(PA(), 'nope')).status).toBe(400)
+    expect((await request(app).get('/api/personal-finance/statements')).status).toBe(401)
+  })
+
+  it('works out the month from the person\'s own accounts, leaving out moves between their own accounts', async () => {
+    const made = await psend(PA(), lastMonth)
+    expect(made.status).toBe(201)
+    id = made.body.statement.id
+    const one = (await pget(PA(), `/${id}`)).body
+    const usd = one.figures.currencies.find((c: { currency: string }) => c.currency === 'USD')
+    expect(usd.cash).toEqual({ opening: '1200.00', closing: '1300.00', change: '100.00' })
+    expect(usd.income.total).toBe('400.00')
+    expect(usd.spending.total).toBe('200.00')
+    expect(usd.spending.lines).toEqual([{ label: 'Rent', amount: '150.00' }, { label: 'Food', amount: '50.00' }])
+    expect(usd.saved).toBe('200.00')
+    expect(usd.position).toMatchObject({ investmentsAndOtherAssets: '5000.00', debts: '700.00', netWorth: '5600.00' })
+  })
+
+  it('is frozen, and private to the person', async () => {
+    const before = (await pget(PA(), `/${id}`)).body.hash
+    await addPersonalTx(PA(), (await db.select().from(schema.personalAccounts).where(eq(schema.personalAccounts.userId, pco.users.ann.id)))[0].id, 'income', 10, `${lastMonth}-20`, 'Gift')
+    expect((await psend(PA(), lastMonth)).body.madeNow).toBe(false)
+    expect((await pget(PA(), `/${id}`)).body.hash).toBe(before)
+    expect((await pget(PB(), `/${id}`)).status).toBe(404)
+    expect((await pget(PB(), `/${id}/pdf`)).status).toBe(404)
+    expect((await pget(PB())).body.statements).toEqual([])
+  })
+
+  it('downloads as a PDF and a CSV with the same fingerprint, listing the transactions as they were', async () => {
+    const pdf = await pget(PA(), `/${id}/pdf`).buffer(true).parse((res, cb) => { const c: Buffer[] = []; res.on('data', (d: Buffer) => c.push(d)); res.on('end', () => cb(null, Buffer.concat(c))) })
+    expect((pdf.body as Buffer).subarray(0, 4).toString()).toBe('%PDF')
+    const csv = await pget(PA(), `/${id}/csv`)
+    expect(csv.text).toContain((await pget(PA(), `/${id}`)).body.hash)
+    expect(csv.text).toContain('October pay')
+    expect(csv.text).not.toContain('Gift')
+  })
+})
+
+describe('the email', () => {
+  it('goes to the person\'s own address, totals in the text, PDF and CSV attached', async () => {
+    inbox.length = 0
+    await drain()
+    const [ann] = await db.select({ email: schema.users.email }).from(schema.users).where(eq(schema.users.id, pco.users.ann.id))
+    expect(mine().length).toBeGreaterThanOrEqual(1)
+    for (const mail of mine()) expect(mail.to).toEqual([ann.email.toLowerCase()])
+    const text = decoded(mine()[0])
+    expect(text).toContain('Personal monthly statement')
+    expect(text).toContain('Money in:    400.00 USD')
+    expect(text).toContain('Money out:   200.00 USD')
+    expect(text).toContain('Net worth: 5,600.00 USD')
+    expect(text).toContain(`personal-statement-${lastMonth}.pdf`)
+    expect(text).toContain(`personal-statement-${lastMonth}.csv`)
+  })
+
+  it('also goes to extra addresses, and with a password only the protected PDF is attached', async () => {
+    expect((await pput(PA(), { extraRecipients: ['nope'] })).status).toBe(400)
+    expect((await pput(PA(), { pdfPassword: 'short' })).status).toBe(400)
+    const saved = await pput(PA(), { extraRecipients: ['Backup@Mail.test'], pdfPassword: 'a-long-password' })
+    expect(saved.body.settings).toMatchObject({ passwordSet: true, extraRecipients: ['backup@mail.test'] })
+    expect(JSON.stringify(saved.body)).not.toContain('a-long-password')
+    inbox.length = 0
+    await psend(PA(), lastMonth)
+    await drain()
+    expect(mine().map((m) => m.to[0])).toContain('backup@mail.test')
+    for (const mail of mine()) { expect(decoded(mail)).toContain('.pdf'); expect(decoded(mail)).not.toContain('.csv') }
+    await pput(PA(), { pdfPassword: null, extraRecipients: [] })
+  })
+})
+
+describe('the monthly run', () => {
+  const nextMonth = (day: number) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, day, 8))
+  it('makes one statement for each person who uses the hub, once, on or after their chosen day, unless they switched it off', async () => {
+    const t = await createTenant('PersonalRunCo', { on: 'OWNER', late: 'OWNER', off: 'OWNER', none: 'OWNER' })
+    for (const who of ['on', 'late', 'off']) await addPersonalAccount(bearer(t.users[who]), 'Main', 10)
+    await db.insert(schema.personalStatementSettings).values({ userId: t.users.late.id, sendDay: 20 })
+    await db.insert(schema.personalStatementSettings).values({ userId: t.users.off.id, enabled: false })
+    expect(await personal.scanPersonalStatements(nextMonth(5))).toBeGreaterThanOrEqual(1)
+    const periods = async (u: string) => (await db.select().from(schema.personalStatements).where(eq(schema.personalStatements.userId, u))).map((s: { period: string }) => s.period)
+    expect(await periods(t.users.on.id)).toEqual([thisMonth])
+    expect(await periods(t.users.late.id)).toEqual([])
+    expect(await periods(t.users.off.id)).toEqual([])
+    expect(await periods(t.users.none.id)).toEqual([])
+    // Running again the same day makes nothing new.
+    expect(await personal.scanPersonalStatements(nextMonth(5))).toBe(0)
+    await personal.scanPersonalStatements(nextMonth(20))
+    expect(await periods(t.users.late.id)).toEqual([thisMonth])
+    expect(await periods(t.users.off.id)).toEqual([])
+  })
+})
 })

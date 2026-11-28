@@ -1970,6 +1970,31 @@ CREATE TABLE "app_personal_settlements" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
+CREATE TABLE "app_personal_statement_settings" (
+	"user_id" uuid PRIMARY KEY NOT NULL,
+	"enabled" boolean DEFAULT true NOT NULL,
+	"send_day" integer DEFAULT 1 NOT NULL,
+	"extra_recipients" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"pdf_password_enc" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_personal_statement_settings_day_check" CHECK ("app_personal_statement_settings"."send_day" between 1 and 28)
+);
+
+CREATE TABLE "app_personal_statements" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"user_id" uuid NOT NULL,
+	"period" text NOT NULL,
+	"figures" jsonb NOT NULL,
+	"figures_hash" text NOT NULL,
+	"origin" text DEFAULT 'scheduled' NOT NULL,
+	"deliveries" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_personal_statements_user_period_unique" UNIQUE("user_id","period"),
+	CONSTRAINT "app_personal_statements_period_check" CHECK ("app_personal_statements"."period" ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
+	CONSTRAINT "app_personal_statements_origin_check" CHECK ("app_personal_statements"."origin" in ('scheduled', 'manual'))
+);
+
 CREATE TABLE "app_personal_transactions" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"user_id" uuid NOT NULL,

@@ -1163,3 +1163,30 @@ describe('monthly statements', () => {
     expect(screen.queryByRole('button', { name: 'Save addresses' })).toBeNull()
   })
 })
+
+describe('personal monthly statements', () => {
+  const Personal = require('../app/personal-statements').default
+  const payload = {
+    emailConfigured: true, recipients: ['ann@example.test'],
+    settings: { enabled: true, sendDay: 1, extraRecipients: [], passwordSet: false, passwordAvailable: true },
+    statements: [{ id: 'p1', period: '2026-10', label: 'October 2026', hash: 'abcdef0123456789', deliveries: { 'ann@example.test': { status: 'sent' } }, totals: [{ currency: 'USD', income: '400.00', spending: '200.00', saved: '200.00', netWorth: '5600.00' }] }],
+  }
+
+  it('shows each month of the person\'s own money and sends one again', async () => {
+    mockApi = fakeApi({ 'GET /api/personal-finance/statements': () => payload, 'POST /api/personal-finance/statements/send': () => ({ queued: 1, madeNow: false }) })
+    await render(<Personal />)
+    expect(await screen.findByText('October 2026')).toBeTruthy()
+    expect(screen.getByText('5600.00 USD')).toBeTruthy()
+    await fireEvent.press(screen.getByRole('button', { name: 'Send again' }))
+    await waitFor(() => expect(mockApi.calls.find((c) => c.path === '/api/personal-finance/statements/send')?.body).toEqual({ period: '2026-10' }))
+    expect(await screen.findByText('Statement queued for 1 address.')).toBeTruthy()
+  })
+
+  it('saves extra addresses', async () => {
+    mockApi = fakeApi({ 'GET /api/personal-finance/statements': () => payload, 'PUT /api/personal-finance/statements/settings': () => ({ ok: true }) })
+    await render(<Personal />)
+    await fireEvent.changeText(await screen.findByLabelText('Extra addresses (commas)'), 'me@mail.test, you@mail.test')
+    await fireEvent.press(screen.getByRole('button', { name: 'Save addresses' }))
+    await waitFor(() => expect(mockApi.calls.find((c) => c.path.endsWith('/settings'))?.body).toEqual({ extraRecipients: ['me@mail.test', 'you@mail.test'] }))
+  })
+})

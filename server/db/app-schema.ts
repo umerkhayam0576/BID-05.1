@@ -3183,3 +3183,30 @@ export const statementSettings = pgTable('app_statement_settings', {
 }, (table) => ({
   dayCheck: check('app_statement_settings_day_check', sql`${table.sendDay} between 1 and 28`),
 }))
+
+// Personal monthly statements: the same frozen, emailed record as a company's, for one person's own money. Never visible to any company.
+export const personalStatements = pgTable('app_personal_statements', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  userId: uuid('user_id').notNull(),
+  period: text('period').notNull(),
+  figures: jsonb('figures').notNull(),
+  figuresHash: text('figures_hash').notNull(),
+  origin: text('origin').default('scheduled').notNull(),
+  deliveries: jsonb('deliveries').default({}).notNull(),
+  createdAt: timestamps.createdAt,
+}, (table) => ({
+  periodUnique: unique('app_personal_statements_user_period_unique').on(table.userId, table.period),
+  periodCheck: check('app_personal_statements_period_check', sql`${table.period} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'`),
+  originCheck: check('app_personal_statements_origin_check', sql`${table.origin} in ('scheduled', 'manual')`),
+}))
+
+export const personalStatementSettings = pgTable('app_personal_statement_settings', {
+  userId: uuid('user_id').primaryKey(),
+  enabled: boolean('enabled').default(true).notNull(),
+  sendDay: integer('send_day').default(1).notNull(),
+  extraRecipients: jsonb('extra_recipients').default([]).notNull(),
+  pdfPasswordEnc: text('pdf_password_enc'),
+  ...timestamps,
+}, (table) => ({
+  dayCheck: check('app_personal_statement_settings_day_check', sql`${table.sendDay} between 1 and 28`),
+}))

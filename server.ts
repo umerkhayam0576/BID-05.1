@@ -28,6 +28,7 @@ import { rfiRoutes } from './server/projects/rfis'
 import { contractRoutes } from './server/projects/contracts'
 import { reserveRoutes } from './server/reserve/routes'
 import { statementRoutes } from './server/statements/routes'
+import { personalStatementRoutes } from './server/statements/personal'
 import { financeOverviewRoutes } from './server/finance/overview'
 import { reportRoutes } from './server/reports/routes'
 import { mobileRoutes } from './server/mobile/routes'
@@ -109,6 +110,7 @@ export function createApp() {
   app.use('/api/stripe', stripeRoutes)
   app.use('/api/entities', requireAuthentication, entityDashboardRoutes)
   app.use('/api/entities', requireAuthentication, entityRoutes)
+  app.use('/api/personal-finance/statements', requireAuthentication, personalStatementRoutes)
   app.use('/api/personal-finance', requireAuthentication, wealthRoutes)
   app.use('/api/personal-finance', requireAuthentication, personalFinanceRoutes)
   app.use('/api/ownership-legal', requireAuthentication, legalRoutes)

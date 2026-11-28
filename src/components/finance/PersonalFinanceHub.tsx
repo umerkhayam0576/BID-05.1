@@ -27,6 +27,7 @@ import { FinanceWorkflowView } from './FinanceWorkflowView';
 import { PersonalAccountsView } from './PersonalAccountsView';
 import { PersonalTransactionsView } from './PersonalTransactionsView';
 import { PersonalAssetsView } from './PersonalAssetsView';
+import { PersonalStatementsPanel } from './PersonalStatementsPanel';
 import { PersonalLiabilitiesView } from './PersonalLiabilitiesView';
 import { PersonalPropertiesView } from './PersonalPropertiesView';
 
@@ -526,7 +527,10 @@ export const PersonalFinanceHub: React.FC<PersonalFinanceHubProps> = ({
           ) : activeTab === 'personal-liabilities-and-debt' ? (
             <PersonalLiabilitiesView />
           ) : activeTab === 'personal-cash-flow' ? (
-            <PersonalTransactionsView />
+            <>
+              <PersonalTransactionsView />
+              <PersonalStatementsPanel />
+            </>
           ) : (
             <WealthSecondaryViews
               activeTab={activeTab}

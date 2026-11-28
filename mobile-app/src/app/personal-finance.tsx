@@ -116,6 +116,7 @@ export default function PersonalFinanceScreen() {
   return (
     <Screen onRefresh={data.reload}>
       <Button title="‹ Back" kind="secondary" onPress={() => router.back()} />
+      <Button title="Monthly statements" kind="secondary" onPress={() => router.push('/personal-statements')} />
       <Title sub="Your own money, apart from any company">Personal finance</Title>
       {data.error ? <Notice>{data.error}</Notice> : null}
       {data.loading && !d ? <Loading /> : null}
