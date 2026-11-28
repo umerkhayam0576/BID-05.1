@@ -1910,6 +1910,24 @@ workspaceRoutes.post('/invitations/:id/revoke', async (req, res) => {
   }
 })
 
+/** What an employee invitation's chosen function turns into. Only these three carry rights beyond the everyday employee's; the rest stay Employee. */
+const INVITE_ROLE_CODES: Record<string, string> = { sales: 'SALES', hr: 'HR', finance: 'FINANCE' }
+
+/** True when the person who sent the invitation currently holds every permission of the role code being granted. */
+async function inviterMayGrant(tx: any, workspaceId: string, inviterId: string, roleCode: string): Promise<boolean> {
+  const permissionCodes = async (roleIds: string[]) => {
+    if (!roleIds.length) return new Set<string>()
+    const rows = await tx.select({ code: permissions.code }).from(rolePermissions).innerJoin(permissions, eq(permissions.id, rolePermissions.permissionId)).where(inArray(rolePermissions.roleId, roleIds))
+    return new Set<string>(rows.map((r: { code: string }) => r.code))
+  }
+  const [target] = await tx.select({ id: roles.id }).from(roles).where(and(eq(roles.workspaceId, workspaceId), eq(roles.code, roleCode), eq(roles.status, 'active'))).limit(1)
+  if (!target) return false
+  const held = await tx.select({ roleId: userRoles.roleId }).from(userRoles).where(and(eq(userRoles.workspaceId, workspaceId), eq(userRoles.userId, inviterId), eq(userRoles.status, 'active')))
+  const inviter = await permissionCodes(held.map((r: { roleId: string }) => r.roleId))
+  for (const code of await permissionCodes([target.id])) if (!inviter.has(code)) return false
+  return true
+}
+
 workspaceRoutes.post('/invitations/:id/accept', async (req, res) => {
   try {
     const userId = requireUser(req)
@@ -2038,7 +2056,11 @@ workspaceRoutes.post('/invitations/:id/accept', async (req, res) => {
 
       await initializeWorkspaceRbac(tx, claimed.workspaceId)
 
-      const roleCode = invitedRole === 'employee' ? 'EMPLOYEE' : 'CLIENT'
+      let roleCode = invitedRole === 'employee' ? 'EMPLOYEE' : 'CLIENT'
+      // The role the owner picked when inviting (Sales, HR, Finance) is granted, so the person can do their job on first sign-in. It is granted
+      // only if the person who invited them holds every permission that role carries: an invitation can never hand out more than its sender has.
+      const picked = invitedRole === 'employee' ? INVITE_ROLE_CODES[String(claimed.portalRole ?? '').trim().toLowerCase()] : undefined
+      if (picked && await inviterMayGrant(tx, claimed.workspaceId, claimed.invitedByUserId, picked)) roleCode = picked
 
       const roleRows = await tx.select({
         id: roles.id,

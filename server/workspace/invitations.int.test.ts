@@ -127,3 +127,52 @@ describe('invitation permissions and revocation', () => {
     expect(members).toHaveLength(0)
   })
 })
+
+describe('the role the owner picks when inviting', () => {
+  const accept = (id: string, token: string, who: { token: string }) =>
+    request(app).post(`/api/workspace/invitations/${id}/accept`).set('Authorization', `Bearer ${who.token}`).send({ token })
+  const roleCodeOf = async (tenant: TestTenant, userId: string) => {
+    const rows = await db.select({ code: schema.roles.code }).from(schema.userRoles).innerJoin(schema.roles, eq(schema.roles.id, schema.userRoles.roleId)).where(eq(schema.userRoles.userId, userId))
+    expect(rows.length).toBe(1)
+    return rows[0].code as string
+  }
+  const joinAs = async (tenant: TestTenant, sender: { token: string }, email: string, portalRole?: string) => {
+    const created = await invite(tenant, sender, { email, role: 'employee', ...(portalRole ? { portalRole } : {}) })
+    expect(created.status).toBe(201)
+    const person = await newUser(email)
+    expect((await accept(created.body.invitation.id, created.body.inviteToken, person)).status).toBe(200)
+    return person
+  }
+
+  it('is granted when the owner sends the invitation, so the person can work on first sign-in', async () => {
+    const t = await createTenant('RolePickCo', { owner: 'OWNER' })
+    const sales = await joinAs(t, t.users.owner, 'rp-sales@example.com', 'Sales')
+    expect(await roleCodeOf(t, sales.id)).toBe('SALES')
+    expect((await request(app).get(`/api/sales/stages?workspaceId=${t.id}`).set('Authorization', `Bearer ${sales.token}`)).status).toBe(200)
+    const plain = await joinAs(t, t.users.owner, 'rp-plain@example.com')
+    expect((await request(app).get(`/api/sales/stages?workspaceId=${t.id}`).set('Authorization', `Bearer ${plain.token}`)).status).toBe(403)
+    expect(await roleCodeOf(t, (await joinAs(t, t.users.owner, 'rp-hr@example.com', 'hr')).id)).toBe('HR')
+    expect(await roleCodeOf(t, (await joinAs(t, t.users.owner, 'rp-fin@example.com', 'FINANCE')).id)).toBe('FINANCE')
+  })
+
+  it('stays Employee for functions with no matching role, or none at all', async () => {
+    const t = await createTenant('RolePickPlainCo', { owner: 'OWNER' })
+    expect(await roleCodeOf(t, (await joinAs(t, t.users.owner, 'rpp-svc@example.com', 'services')).id)).toBe('EMPLOYEE')
+    expect(await roleCodeOf(t, (await joinAs(t, t.users.owner, 'rpp-none@example.com')).id)).toBe('EMPLOYEE')
+    expect(await roleCodeOf(t, (await joinAs(t, t.users.owner, 'rpp-odd@example.com', 'OWNER')).id)).toBe('EMPLOYEE')
+    expect(await roleCodeOf(t, (await joinAs(t, t.users.owner, 'rpp-adm@example.com', 'admin')).id)).toBe('EMPLOYEE')
+  })
+
+  it('is never more than the sender holds: someone who can only invite cannot hand out Finance or Sales rights', async () => {
+    const t = await createTenant('RolePickLimitCo', { owner: 'OWNER', clerk: 'EMPLOYEE' })
+    const [permission] = await db.select({ id: schema.permissions.id }).from(schema.permissions).where(eq(schema.permissions.code, 'people.manage'))
+    const [role] = await db.insert(schema.roles).values({ workspaceId: t.id, name: 'Onboarding Lead', code: 'ONBOARDING_LEAD', description: 'Can invite people' }).returning({ id: schema.roles.id })
+    await db.insert(schema.rolePermissions).values({ roleId: role.id, permissionId: permission.id })
+    await db.delete(schema.userRoles).where(eq(schema.userRoles.userId, t.users.clerk.id))
+    await db.insert(schema.userRoles).values({ workspaceId: t.id, userId: t.users.clerk.id, roleId: role.id })
+    expect(await roleCodeOf(t, (await joinAs(t, t.users.clerk, 'rpl-fin@example.com', 'finance')).id)).toBe('EMPLOYEE')
+    expect(await roleCodeOf(t, (await joinAs(t, t.users.clerk, 'rpl-sales@example.com', 'sales')).id)).toBe('EMPLOYEE')
+    // The owner can still do it for the same people.
+    expect(await roleCodeOf(t, (await joinAs(t, t.users.owner, 'rpl-fin2@example.com', 'finance')).id)).toBe('FINANCE')
+  })
+})

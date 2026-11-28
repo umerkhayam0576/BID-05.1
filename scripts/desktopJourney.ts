@@ -113,6 +113,7 @@ async function main() {
     check('desktop: second start goes straight to the company (remembers it)', app2.page.url().startsWith(base) && !(await bodyText(app2.page)).includes('Connect to your company'))
     console.log('      after restart:', app2.page.url(), JSON.stringify((await bodyText(app2.page)).slice(0, 300)))
     check('desktop: still signed in after a restart', !/sign in|log in/i.test((await bodyText(app2.page)).slice(0, 400)) || (await bodyText(app2.page)).includes('Sam'))
+    check('desktop: the salesperson can use the sales screens straight away (the role the owner picked was granted)', !(await bodyText(app2.page)).includes('Permission denied'))
     await app2.browser.disconnect(); app2.child.kill()
   } finally {
     for (const p of procs) { try { p.kill() } catch { /* already gone */ } }
