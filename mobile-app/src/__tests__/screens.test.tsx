@@ -1134,3 +1134,32 @@ describe('bids and RFIs', () => {
     await waitFor(() => expect(applied).toHaveBeenCalledWith({ workspaceId: 'w1' }, undefined))
   })
 })
+
+describe('monthly statements', () => {
+  const Statements = require('../app/statements').default
+  const payload = {
+    canManage: true, emailConfigured: true, recipients: ['owner@example.test'],
+    settings: { enabled: true, sendDay: 1, extraRecipients: [], passwordSet: false, passwordAvailable: true },
+    statements: [{ id: 's1', period: '2026-10', label: 'October 2026', hash: 'abcdef0123456789', deliveries: { 'owner@example.test': { status: 'sent' } }, totals: [{ currency: 'USD', revenue: '1000.00', expenses: '500.00', netResult: '500.00' }] }],
+  }
+
+  it('shows each month with its totals, and sends one again', async () => {
+    const sent = jest.fn(() => ({ queued: 1, madeNow: false }))
+    mockApi = fakeApi({ 'GET /api/statements': () => payload, 'POST /api/statements/send': sent })
+    await render(<Statements />)
+    expect(await screen.findByText('October 2026')).toBeTruthy()
+    expect(screen.getByText('1000.00 USD')).toBeTruthy()
+    expect(screen.getByText('Sent to 1')).toBeTruthy()
+    await fireEvent.press(screen.getByRole('button', { name: 'Send again' }))
+    await waitFor(() => expect(mockApi.calls.find((c) => c.path === '/api/statements/send')?.body).toEqual({ workspaceId: 'w1', period: '2026-10' }))
+    expect(await screen.findByText('Statement queued for 1 address.')).toBeTruthy()
+  })
+
+  it('lets only people who manage finance send or change anything', async () => {
+    mockApi = fakeApi({ 'GET /api/statements': () => ({ ...payload, canManage: false }) })
+    await render(<Statements />)
+    expect(await screen.findByText('October 2026')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Send again' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Save addresses' })).toBeNull()
+  })
+})

@@ -3147,3 +3147,39 @@ export const appSchema = {
   telephonyWebhookEvents,
   telephonyDoNotCall,
 }
+// ---------------------------------------------------------------------------------------------
+// Monthly statements: a frozen record of one calendar month of a company's books, emailed to the owners for safekeeping. The figures are
+// stored exactly as they were sent, with a hash of them, so a copy kept in someone's mailbox can always be matched against the portal.
+export const monthlyStatements = pgTable('app_monthly_statements', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  // The calendar month this covers, as YYYY-MM.
+  period: text('period').notNull(),
+  figures: jsonb('figures').notNull(),
+  figuresHash: text('figures_hash').notNull(),
+  // scheduled = made by the monthly run; manual = someone asked for it.
+  origin: text('origin').default('scheduled').notNull(),
+  generatedByUserId: text('generated_by_user_id'),
+  // One entry per address the statement was sent to: { status: queued | sent | failed, at, error }.
+  deliveries: jsonb('deliveries').default({}).notNull(),
+  createdAt: timestamps.createdAt,
+}, (table) => ({
+  periodUnique: unique('app_monthly_statements_workspace_period_unique').on(table.workspaceId, table.period),
+  periodCheck: check('app_monthly_statements_period_check', sql`${table.period} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'`),
+  originCheck: check('app_monthly_statements_origin_check', sql`${table.origin} in ('scheduled', 'manual')`),
+}))
+
+export const statementSettings = pgTable('app_statement_settings', {
+  workspaceId: uuid('workspace_id').primaryKey(),
+  enabled: boolean('enabled').default(true).notNull(),
+  // Day of the month (1-28) on or after which last month's statement is sent.
+  sendDay: integer('send_day').default(1).notNull(),
+  // Extra addresses (an accountant, a personal backup mailbox) besides the company owners.
+  extraRecipients: jsonb('extra_recipients').default([]).notNull(),
+  // Optional password for the PDF, kept encrypted. When set, the plain CSV is not attached.
+  pdfPasswordEnc: text('pdf_password_enc'),
+  updatedByUserId: text('updated_by_user_id'),
+  ...timestamps,
+}, (table) => ({
+  dayCheck: check('app_statement_settings_day_check', sql`${table.sendDay} between 1 and 28`),
+}))

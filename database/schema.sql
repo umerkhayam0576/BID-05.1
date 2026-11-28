@@ -1657,6 +1657,21 @@ CREATE TABLE "app_mobile_sessions" (
 	CONSTRAINT "app_mobile_sessions_refresh_unique" UNIQUE("refresh_token_hash")
 );
 
+CREATE TABLE "app_monthly_statements" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"period" text NOT NULL,
+	"figures" jsonb NOT NULL,
+	"figures_hash" text NOT NULL,
+	"origin" text DEFAULT 'scheduled' NOT NULL,
+	"generated_by_user_id" text,
+	"deliveries" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_monthly_statements_workspace_period_unique" UNIQUE("workspace_id","period"),
+	CONSTRAINT "app_monthly_statements_period_check" CHECK ("app_monthly_statements"."period" ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
+	CONSTRAINT "app_monthly_statements_origin_check" CHECK ("app_monthly_statements"."origin" in ('scheduled', 'manual'))
+);
+
 CREATE TABLE "app_notification_preferences" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"workspace_id" uuid NOT NULL,
@@ -2472,6 +2487,18 @@ CREATE TABLE "app_services" (
 	CONSTRAINT "app_services_unit_check" CHECK ("app_services"."pricing_unit" in ('fixed', 'hour', 'day', 'item', 'unit')),
 	CONSTRAINT "app_services_price_check" CHECK (("app_services"."default_price" is null and "app_services"."currency" is null) or ("app_services"."default_price" >= 0 and "app_services"."currency" ~ '^[A-Z]{3}$')),
 	CONSTRAINT "app_services_duration_check" CHECK ("app_services"."default_duration_days" is null or "app_services"."default_duration_days" between 1 and 3650)
+);
+
+CREATE TABLE "app_statement_settings" (
+	"workspace_id" uuid PRIMARY KEY NOT NULL,
+	"enabled" boolean DEFAULT true NOT NULL,
+	"send_day" integer DEFAULT 1 NOT NULL,
+	"extra_recipients" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"pdf_password_enc" text,
+	"updated_by_user_id" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_statement_settings_day_check" CHECK ("app_statement_settings"."send_day" between 1 and 28)
 );
 
 CREATE TABLE "app_support_access_grants" (

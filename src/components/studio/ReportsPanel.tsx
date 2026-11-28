@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useLive } from '../employee/live/liveApi'
+import { MonthlyStatementsPanel } from './MonthlyStatementsPanel'
 
 interface Column { key: string; label: string; money?: boolean }
 interface ReportData { title: string; id: string; ranged: boolean; from: string; to: string; columns: Column[]; rows: Array<Record<string, string | number | null>>; totals: Array<{ label: string; value: string }>; truncated: boolean }
@@ -101,6 +102,7 @@ export function ReportsPanel({ workspaceId, companyName }: { workspaceId: string
           <p className="text-[10px] text-[#667085]">{report.rows.length} row{report.rows.length === 1 ? '' : 's'}. Downloading a file is recorded in the audit trail.</p>
         </div>
       )}
+      <MonthlyStatementsPanel workspaceId={workspaceId} />
     </section>
   )
 }

@@ -291,6 +291,7 @@ const SCANS: Array<[string, (now: Date) => Promise<number>]> = [
   ['loan-installments', async (now) => scanLoanInstallments(now)],
   ['charity-mandates', async (now) => runDueMandates(now)],
   ['ownership-effective', async (now) => applyDueOwnershipChanges(now)],
+  ['monthly-statements', async (now) => (await import('../statements/service')).scanMonthlyStatements(now)],
   ['platform-summary', async (now) => (await import('../platform/summary')).scanPlatformSummary(now)],
   ['repeated-denials', scanRepeatedDenials], ['probing', scanProbing], ['ledger-drift', scanLedgerDrift],
   ['approvals', async (now) => { const r = await processDeadlines(now); return r.reminded + r.escalated + r.expired + r.continued }],

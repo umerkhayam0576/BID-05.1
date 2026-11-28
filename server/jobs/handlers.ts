@@ -11,6 +11,7 @@ import { runExecution } from '../approvals/engine'
 import { pushToUsers } from '../mobile/push'
 import { deliveryPlan } from '../communications/preferences'
 import { sendSms, smsConfigured, toE164 } from './sms'
+import { registerStatementHandler } from '../statements/service'
 import { userProfiles } from '../db/app-schema'
 
 /**
@@ -51,6 +52,7 @@ async function activeStaff(workspaceId: string, userIds: string[]): Promise<stri
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export function registerJobHandlers() {
+  registerStatementHandler()
   registerHandler('notify', async (job) => {
     const payload = job.payload as unknown as NotifyPayload
     if (!job.workspaceId) throw Object.assign(new Error('A notification job needs a workspace'), { fatal: true })

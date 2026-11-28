@@ -238,3 +238,11 @@ Put the result after `INTEGRATION_ENCRYPTION_KEY=` in `.env`, restart the server
 ### Looking at the console before two-step sign-in is finished (development only)
 
 On a developer's own machine, `PLATFORM_ALLOW_NO_TWO_STEP=true` in `.env` lets a platform account open the console with just its password, so the screens can be looked at early. It is **ignored when NODE_ENV is "production" and in the automated tests**, so it cannot weaken a real server or hide a failing test. Remove the line (or set it to false) before going live, and the console again insists on an authenticator app.
+
+## Monthly statements (a copy of the books outside the portal)
+
+On the chosen day of each month (default the 1st, any day 1 to 28), every live company that has a ledger gets last month frozen as a **statement** and emailed to its owners and to up to five extra addresses it added (an accountant, a personal mailbox). The email text holds the totals per currency (cash at start and end, revenue, expenses, net result, money received and paid out by purpose such as payroll, expense claims, loan repayments and owner distributions, invoiced and still owed, and the emergency fund's additions, withdrawals and closing balance). A PDF (summary plus every ledger line, capped at 1,500 lines) and a CSV (every line) are attached. If the company set a PDF password, the PDF is encrypted and the plain CSV is not attached.
+
+Each statement stores its figures and a SHA-256 fingerprint (also printed in the email, PDF and CSV), so a copy in a mailbox can be matched against the portal. Figures are frozen: sending again re-sends the same statement, and entries back-dated afterwards are not part of it. Companies waiting for approval or suspended are held until active. Owners manage it in Studio > Reports > Monthly statements (and on the phone under More > Monthly statements); downloads are audited.
+
+Needs `SMTP_HOST` and `SMTP_FROM` (until then the emails wait and are sent once email is set up) and, only for the PDF password, `INTEGRATION_ENCRYPTION_KEY`. On an existing database run `database/monthly_statements_upgrade.sql` once (safe to repeat). API: `/api/statements` (list + settings, `PUT /settings`, `POST /send {period}`, `GET /:id`, `/:id/pdf`, `/:id/csv`).
