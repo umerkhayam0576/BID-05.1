@@ -1,5 +1,7 @@
 import request from 'supertest'
-import { eq } from 'drizzle-orm'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import { and, eq, sql } from 'drizzle-orm'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { assertTestDatabase, bearer, createTenant, tokenFor, type TestTenant } from '../testing/fixtures'
 
@@ -174,5 +176,34 @@ describe('the role the owner picks when inviting', () => {
     expect(await roleCodeOf(t, (await joinAs(t, t.users.clerk, 'rpl-sales@example.com', 'sales')).id)).toBe('EMPLOYEE')
     // The owner can still do it for the same people.
     expect(await roleCodeOf(t, (await joinAs(t, t.users.owner, 'rpl-fin2@example.com', 'finance')).id)).toBe('FINANCE')
+  })
+})
+
+describe('Sales people are employees too', () => {
+  const SELF = ['hr.attendance.self_view', 'hr.attendance.self_manage', 'hr.leave.self_view', 'hr.leave.self_manage']
+  const salesPermissions = async (tenant: TestTenant) => {
+    const rows = await db.select({ code: schema.permissions.code }).from(schema.roles)
+      .innerJoin(schema.rolePermissions, eq(schema.rolePermissions.roleId, schema.roles.id)).innerJoin(schema.permissions, eq(schema.permissions.id, schema.rolePermissions.permissionId))
+      .where(and(eq(schema.roles.workspaceId, tenant.id), eq(schema.roles.code, 'SALES')))
+    return rows.map((r: { code: string }) => r.code)
+  }
+
+  it('the Sales role of a new company can request leave and clock in, as Finance and HR already could', async () => {
+    const t = await createTenant('SalesSelfServiceCo', { owner: 'OWNER', rep: 'SALES' })
+    for (const code of SELF) expect(await salesPermissions(t)).toContain(code)
+    expect((await request(app).get(`/api/workspace/hr/me?workspaceId=${t.id}`).set('Authorization', `Bearer ${t.users.rep.token}`)).status).not.toBe(403)
+  })
+
+  it('the upgrade script gives the same to a company that already existed, and can be run again', async () => {
+    const t = await createTenant('SalesUpgradeCo', { owner: 'OWNER' })
+    const [role] = await db.select({ id: schema.roles.id }).from(schema.roles).where(and(eq(schema.roles.workspaceId, t.id), eq(schema.roles.code, 'SALES')))
+    const stale = await db.select({ id: schema.rolePermissions.id, code: schema.permissions.code }).from(schema.rolePermissions).innerJoin(schema.permissions, eq(schema.permissions.id, schema.rolePermissions.permissionId)).where(eq(schema.rolePermissions.roleId, role.id))
+    for (const row of stale.filter((r: { code: string }) => SELF.includes(r.code))) await db.delete(schema.rolePermissions).where(eq(schema.rolePermissions.id, row.id))
+    for (const code of SELF) expect(await salesPermissions(t)).not.toContain(code)
+    const script = readFileSync(path.join(process.cwd(), 'database', 'sales_self_service_upgrade.sql'), 'utf8')
+    await db.execute(sql.raw(script))
+    await db.execute(sql.raw(script))
+    for (const code of SELF) expect(await salesPermissions(t)).toContain(code)
+    expect((await salesPermissions(t)).filter((c: string) => c === SELF[0])).toHaveLength(1)
   })
 })
