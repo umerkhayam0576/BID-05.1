@@ -66,4 +66,7 @@ ordinary account `refay_app`) so your development database is never touched. Set
 - Desktop app: File > Change company or server..., type `localhost:4000`.
 - Email is not set up here, so invitation and statement emails wait (that is expected). To see an invitation link, copy it from the People screen after inviting.
 - Start fresh at any time: stop it, drop the `refay_test` database and delete `local-test-data/`, then run the create step again.
+- **Looking around without two-step sign-in:** `start-local-test-relaxed.cmd` (or `npm run start:localtest:relaxed`) starts the same test copy in
+  **development mode** (settings in `.env.localtest.relaxed`), where the platform console opens without two-step sign-in. This is impossible in
+  production mode on purpose, so it is for your own PC only. Stop one copy before starting the other (both use port 4000).
 
