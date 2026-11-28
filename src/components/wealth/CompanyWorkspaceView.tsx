@@ -342,13 +342,13 @@ export const CompanyWorkspaceView: React.FC<CompanyWorkspaceViewProps> = ({
               </button>
             )}
 
-            {/* If Bid Exact: Quick Launch Pre-Con Estimating Studio */}
+            {/* If Refay Management: Quick Launch Pre-Con Estimating Studio */}
             {company.id === 'bid-exact' && onSwitchWorkspace && (
               <button
                 type="button"
                 onClick={() => onSwitchWorkspace('pre-con-estimating')}
                 className="px-3.5 py-2 bg-[#132247] hover:bg-[#1b2d5a] border border-[#adc6ff]/40 text-[#adc6ff] hover:text-white rounded text-xs font-mono font-semibold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
-                title="Open Bid Exact Pre-Con Estimating & RFI Studio"
+                title="Open Refay Management Pre-Con Estimating & RFI Studio"
               >
                 <span className="material-symbols-outlined text-sm">engineering</span>
                 <span>Estimating Studio</span>

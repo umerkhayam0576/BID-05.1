@@ -68,7 +68,7 @@ platformRoutes.put('/settings/registration-mode', requirePlatform(['platform_adm
   try { res.json(await setRegistrationMode(req.platform!, req.body?.mode)) } catch (error) { fail(res, error, 'Could not change the registration mode') }
 })
 
-// The numbers: companies, people, usage, what companies invoiced and collected, and what they pay BidExact. Any platform role.
+// The numbers: companies, people, usage, what companies invoiced and collected, and what they pay Refay Management. Any platform role.
 platformRoutes.get('/stats', requirePlatform(), async (_req, res) => {
   try { res.json(await platformStats()) } catch (error) { fail(res, error, 'Could not load the platform numbers') }
 })

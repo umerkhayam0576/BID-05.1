@@ -303,7 +303,7 @@ export const INITIAL_COMPANY_REMINDERS: CompanyReminderItem[] = [
     priority: 'NORMAL',
     status: 'pending',
     description:
-      'Quarterly pipeline planning call for upcoming terminal concourse expansion bids. Present Bid Exact automated 3D takeoff delivery turnaround times.',
+      'Quarterly pipeline planning call for upcoming terminal concourse expansion bids. Present Refay Management automated 3D takeoff delivery turnaround times.',
     assignee: {
       name: 'Brandon Vance',
       role: 'Chief Estimator & Partner',
@@ -467,7 +467,7 @@ export const INITIAL_COMPANY_REMINDERS: CompanyReminderItem[] = [
     priority: 'HIGH',
     status: 'pending',
     description:
-      'Apex Structural Takeoffs General Liability and Workers Comp certificate expires in 8 days. Issue formal request for renewed ACORD 25 certificate naming Bid Exact LLC as additional insured.',
+      'Apex Structural Takeoffs General Liability and Workers Comp certificate expires in 8 days. Issue formal request for renewed ACORD 25 certificate naming Refay Management LLC as additional insured.',
     assignee: {
       name: 'Sarah Lin, CPA',
       role: 'Chief Financial Officer',

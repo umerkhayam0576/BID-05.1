@@ -38,7 +38,7 @@ export function personalText(f: PersonalFigures, id: string, hash: string, opts:
   lines.push(opts.protectedPdf ? 'The attached PDF holds every transaction. It is password protected with the password set in your statement settings.' : 'The attached PDF holds the summary and every transaction; the CSV holds every transaction for a spreadsheet.')
   lines.push('', 'Keep this email. If you ever need to check your records, compare these figures with the statement of the same month in the app.', `Statement ID: ${id}`, `Fingerprint (SHA-256 of the figures): ${hash}`)
   if (opts.link) lines.push('', `Open the app: ${opts.link}`)
-  lines.push('', 'You can turn this off or add another address in the Personal Finance settings.', '', 'BidExact')
+  lines.push('', 'You can turn this off or add another address in the Personal Finance settings.', '', 'Refay Management')
   return lines.join('\n')
 }
 

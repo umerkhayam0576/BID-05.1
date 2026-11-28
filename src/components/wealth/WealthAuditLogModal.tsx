@@ -24,9 +24,9 @@ export const WealthAuditLogModal: React.FC<WealthAuditLogModalProps> = ({
     {
       id: 'AUD-891',
       timestamp: 'Sep 14, 2026 - 14:15 UTC',
-      actor: 'Bid Exact Corporate Treasury',
+      actor: 'Refay Management Corporate Treasury',
       action: 'Member Distribution Wire Dispatched ($10,000.00)',
-      entity: 'Bid Exact LLC',
+      entity: 'Refay Management LLC',
       hash: 'sha256:4a12...99f0',
       status: 'CLEARED',
     },
@@ -51,9 +51,9 @@ export const WealthAuditLogModal: React.FC<WealthAuditLogModalProps> = ({
     {
       id: 'AUD-840',
       timestamp: 'Jul 30, 2026 - 16:45 UTC',
-      actor: 'Bid Exact Corporate Treasury',
+      actor: 'Refay Management Corporate Treasury',
       action: 'Shareholder Note Tranche Repayment ($5,000.00)',
-      entity: 'Bid Exact LLC',
+      entity: 'Refay Management LLC',
       hash: 'sha256:33de...8811',
       status: 'CLEARED',
     },

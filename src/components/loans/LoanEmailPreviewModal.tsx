@@ -74,7 +74,7 @@ export const LoanEmailPreviewModal: React.FC<LoanEmailPreviewModalProps> = ({
           <div className="flex items-center justify-between gap-2">
             <span className="text-[#86948a] w-20 flex-shrink-0">FROM:</span>
             <span className="text-white flex-1 truncate">
-              Bid Exact Financial Treasury &lt;automated-notifications@bidexact.com&gt;
+              Refay Management Financial Treasury &lt;automated-notifications@refaymanagement.com&gt;
             </span>
           </div>
           <div className="flex items-center justify-between gap-2">

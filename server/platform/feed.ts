@@ -39,7 +39,7 @@ async function emailAdmins(workspaceId: string, name: string, detail: string) {
   for (const admin of admins as Array<{ id: string; email: string }>) {
     await enqueue({
       kind: 'plain_email', dedupeKey: `platform-new-company:${workspaceId}:${admin.id}`,
-      payload: { to: admin.email, subject: `New company registered: ${name}`, text: `${name} has registered and is waiting for your approval.${detail ? `\n${detail}` : ''}\n\n${link ? `Open the platform console: ${link}\n\n` : ''}BidExact` },
+      payload: { to: admin.email, subject: `New company registered: ${name}`, text: `${name} has registered and is waiting for your approval.${detail ? `\n${detail}` : ''}\n\n${link ? `Open the platform console: ${link}\n\n` : ''}Refay Management` },
     })
   }
 }

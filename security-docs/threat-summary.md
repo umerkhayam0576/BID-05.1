@@ -1,6 +1,6 @@
 # Threat Summary — Full STRIDE Register
 
-**Project:** BidExact — construction pre-con business platform (website, API and phone app)
+**Project:** Refay Management — construction pre-con business platform (website, API and phone app)
 **Last Threat Model Run:** 2026-11-06
 **Tool:** [OWASP Threat Dragon](https://owasp.org/www-project-threat-dragon/) (recommended)
 **Issue Tracker:** None configured (findings tracked in this file)
@@ -148,7 +148,7 @@
 
 ## Custom / Project-Specific Threats
 
-Threats found in BidExact itself, beyond the standard list. All of the "Done" rows below were found during this review and fixed in the same pass.
+Threats found in Refay Management itself, beyond the standard list. All of the "Done" rows below were found during this review and fixed in the same pass.
 
 | # | Title | STRIDE | Severity | Ticket | Status | Notes |
 |---|-------|--------|----------|--------|--------|-------|

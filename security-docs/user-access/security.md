@@ -14,7 +14,7 @@
 
 ## Define Your Roles
 
-BidExact's roles. Each company gets these system roles, and the permission codes behind them (for example `finance.manage`, `hr.salary.manage`) are checked on the server for every request. A company can adjust them under Team and access.
+Refay Management's roles. Each company gets these system roles, and the permission codes behind them (for example `finance.manage`, `hr.salary.manage`) are checked on the server for every request. A company can adjust them under Team and access.
 
 | Role | Typical Access |
 |------|---------------|

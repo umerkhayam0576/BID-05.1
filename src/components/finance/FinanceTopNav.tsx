@@ -121,7 +121,7 @@ export const FinanceTopNav: React.FC<FinanceTopNavProps> = ({
               >
                 <div className="flex items-center gap-2">
                   <Building className="w-3.5 h-3.5 text-[#3b82f6]" />
-                  <span>Bid Exact Pre-Con Hub</span>
+                  <span>Refay Management Pre-Con Hub</span>
                 </div>
                 {activeWorkspace === 'pre-con-estimating' && <span className="text-xs">✓</span>}
               </button>

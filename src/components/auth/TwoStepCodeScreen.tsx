@@ -28,10 +28,10 @@ export function TwoStepCodeScreen({ mfaToken, onAuthenticated, onCancel }: { mfa
   return (
     <div className="min-h-screen bg-[#0b1326] text-[#dae2fd] flex items-center justify-center p-6">
       <form onSubmit={submit} className="w-full max-w-md space-y-4 rounded-xl border border-[#2d3449] bg-[#131b2e] p-6">
-        <div className="text-[10px] font-mono tracking-[0.2em] text-[#4edea3]">BID EXACT ERP</div>
+        <div className="text-[10px] font-mono tracking-[0.2em] text-[#4edea3]">REFAY MANAGEMENT ERP</div>
         <h1 className="text-xl font-semibold text-white">Two-step sign-in</h1>
         <p className="text-sm text-[#bbcabf]">
-          {useRecovery ? 'Type one of your recovery codes. Each works only once.' : 'Open your authenticator app and type the 6-digit code for BidExact.'}
+          {useRecovery ? 'Type one of your recovery codes. Each works only once.' : 'Open your authenticator app and type the 6-digit code for Refay Management.'}
         </p>
         <input
           autoFocus

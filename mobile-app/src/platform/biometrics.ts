@@ -16,7 +16,7 @@ export async function canUnlockWithDevice(): Promise<boolean> {
  * Asks the person to prove it is them with fingerprint or face, falling back to the phone's own passcode. The app never sees the fingerprint or
  * the passcode: the phone answers only yes or no.
  */
-export async function unlockWithDevice(message = 'Unlock BidExact'): Promise<UnlockResult> {
+export async function unlockWithDevice(message = 'Unlock Refay Management'): Promise<UnlockResult> {
   if (!(await canUnlockWithDevice())) return 'unavailable'
   try {
     const result = await LocalAuthentication.authenticateAsync({ promptMessage: message, cancelLabel: 'Cancel', disableDeviceFallback: false })

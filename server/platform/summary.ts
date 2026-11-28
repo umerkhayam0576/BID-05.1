@@ -85,7 +85,7 @@ export function renderSummary(f: SummaryFigures, link?: string): { subject: stri
   lines.push(`  - ${f.payingCompanies} paying compan${f.payingCompanies === 1 ? 'y' : 'ies'}${f.monthly.length ? ` (${f.monthly.map((m) => `${m.amount} ${m.currency} a month`).join(', ')})` : ''}`)
   if (f.pastDue) lines.push(`  - ${f.pastDue} subscription${f.pastDue === 1 ? ' is' : 's are'} overdue`)
   if (f.quiet) lines.push(`  - ${f.quiet} live compan${f.quiet === 1 ? 'y has' : 'ies have'} gone quiet (nothing done for a month)`)
-  lines.push('', link ? `Open the platform console: ${link}` : '', 'You can turn this email off under Settings in the platform console.', '', 'BidExact')
+  lines.push('', link ? `Open the platform console: ${link}` : '', 'You can turn this email off under Settings in the platform console.', '', 'Refay Management')
   const headline = f.newCompanyCount ? `${f.newCompanyCount} new compan${f.newCompanyCount === 1 ? 'y' : 'ies'}` : f.waitingCount ? `${f.waitingCount} waiting for approval` : 'daily summary'
   return { subject: `Platform summary: ${headline}`, text: lines.join('\n') }
 }

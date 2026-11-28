@@ -8,7 +8,7 @@ describe('password policy', () => {
   })
 
   it('refuses common and trivial passwords, however they are spaced or capitalised', () => {
-    for (const bad of ['password', 'Password123', 'QWERTYUIOP', '1234567890', 'p@ssw0rd', 'Bid Exact 2026', 'aaaaaaaaaaaa', 'abababababab']) {
+    for (const bad of ['password', 'Password123', 'QWERTYUIOP', '1234567890', 'p@ssw0rd', 'Refay Management 2026', 'aaaaaaaaaaaa', 'abababababab']) {
       expect(passwordProblem(bad), bad).not.toBeNull()
     }
   })

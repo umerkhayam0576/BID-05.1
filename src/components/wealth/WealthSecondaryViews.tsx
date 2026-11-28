@@ -53,7 +53,7 @@ export const WealthSecondaryViews: React.FC<WealthSecondaryViewsProps> = ({
             </div>
             <div className="text-2xl font-bold text-[#dae2fd]">{mask(metrics.chaseChecking)}</div>
             <p className="text-[#bbcabf] text-[11px]">
-              Direct deposit destination for Bid Exact salary ($14.0k/mo) and member distributions.
+              Direct deposit destination for Refay Management salary ($14.0k/mo) and member distributions.
             </p>
           </div>
 

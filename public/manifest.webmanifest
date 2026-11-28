@@ -1,7 +1,7 @@
 {
-  "name": "Bid Exact Finance",
-  "short_name": "Bid Exact",
-  "description": "Personal and company finance overview for Bid Exact.",
+  "name": "Refay Management Finance",
+  "short_name": "Refay Management",
+  "description": "Personal and company finance overview for Refay Management.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0b1326",

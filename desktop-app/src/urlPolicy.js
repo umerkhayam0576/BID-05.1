@@ -1,7 +1,7 @@
 'use strict'
 
 /**
- * Which addresses the desktop window may show. The app is only a window onto a company's own BidExact portal: anything else the portal links
+ * Which addresses the desktop window may show. The app is only a window onto a company's own Refay Management portal: anything else the portal links
  * to (a payment page, a document host, a help article) opens in the person's normal browser, never inside this window.
  */
 

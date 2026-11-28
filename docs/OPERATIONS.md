@@ -182,7 +182,7 @@ Never roll back by editing rows by hand. The audit log and ledger refuse changes
 5. System Health is green; send the test email if email is used; confirm the payment provider's webhook still reaches `/api/stripe/webhook`.
 6. Note the release (tag, date, who) in `IMPLEMENTATION_LOG.md`.
 
-## Platform operators (who runs BidExact itself)
+## Platform operators (who runs Refay Management itself)
 
 A platform role belongs to a person, not to a company, and is never given from a screen or an API. After the person has registered, from the server:
 
@@ -201,7 +201,7 @@ By default a company that registers is **pending**. It can sign in and set itsel
 
 ### The super admin portal
 
-People with a platform role land in a separate **Platform console** after signing in (everyone else goes to the company portal as before; platform staff can switch with "My own companies" and back with the "Platform console" button). Sections: Overview (companies, people, usage, subscription revenue per currency, sign-ups, what companies invoiced and collected), Waiting for approval, Companies (list + one company in detail with its subscription), People, Plans & revenue, Audit trail (administrators only), Settings (registration mode). It shows counts and totals only, never anything from inside a company. Plans and subscriptions record what each company has agreed to pay BidExact; no card is charged from here. A subscription keeps its own price, so changing a plan later never changes what existing companies pay. Set up with `database/platform_upgrade.sql` (also creates app_platform_plans and app_company_subscriptions).
+People with a platform role land in a separate **Platform console** after signing in (everyone else goes to the company portal as before; platform staff can switch with "My own companies" and back with the "Platform console" button). Sections: Overview (companies, people, usage, subscription revenue per currency, sign-ups, what companies invoiced and collected), Waiting for approval, Companies (list + one company in detail with its subscription), People, Plans & revenue, Audit trail (administrators only), Settings (registration mode). It shows counts and totals only, never anything from inside a company. Plans and subscriptions record what each company has agreed to pay Refay Management; no card is charged from here. A subscription keeps its own price, so changing a plan later never changes what existing companies pay. Set up with `database/platform_upgrade.sql` (also creates app_platform_plans and app_company_subscriptions).
 
 ### Suspending companies and helping people (platform administrators)
 

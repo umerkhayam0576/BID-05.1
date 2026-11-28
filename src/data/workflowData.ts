@@ -24,9 +24,9 @@ export const INITIAL_USERS: UserEntity[] = [
   {
     id: 'usr-est-01',
     fullName: 'Marcus Vance',
-    email: 'm.vance@bidexact.com',
+    email: 'm.vance@refaymanagement.com',
     role: 'senior_auditor',
-    companyName: 'Bid Exact LLC',
+    companyName: 'Refay Management LLC',
     phone: '+1 (555) 234-8901',
     avatarUrl:
       'https://lh3.googleusercontent.com/aida/AEtjO1U-hRVIFyroH4Cm6OnytABRfot1HAF45jEyGAv-uApO4MRCbrNlA0Dxv232VktN-xHaM0xyMRqIikqEbbSqWCWIwu4-fo7O-_SwhKPrrajKVG1834qleQ7dbz8CwEoCkkHYbdoGVG0Wyz8bm30Xoiomgpsly0gbl8ciMzbbMZRGSJ61upF9s5mXbN5AMZoQCqGCfYc0LPN8GkHPJ_fAxcLKr8lOe5g_77IjIkLYnEpSe7WEw6n0cc8',
@@ -40,9 +40,9 @@ export const INITIAL_USERS: UserEntity[] = [
   {
     id: 'usr-est-02',
     fullName: 'Elena Rostova',
-    email: 'e.rostova@bidexact.com',
+    email: 'e.rostova@refaymanagement.com',
     role: 'estimator',
-    companyName: 'Bid Exact LLC',
+    companyName: 'Refay Management LLC',
     phone: '+1 (555) 345-6712',
     avatarColor: '#4edea3',
     qualifications: ['Division 03 Concrete', 'BIM LOD 350', 'Revit 3D Modeling', 'Healthcare OSHPD'],
@@ -55,7 +55,7 @@ export const INITIAL_USERS: UserEntity[] = [
   {
     id: 'usr-est-03',
     fullName: 'David Chen',
-    email: 'd.chen@contractor.bidexact.com',
+    email: 'd.chen@contractor.refaymanagement.com',
     role: 'estimator',
     companyName: 'Chen Cost Engineering (1099 Partner)',
     phone: '+1 (555) 456-7890',
@@ -70,9 +70,9 @@ export const INITIAL_USERS: UserEntity[] = [
   {
     id: 'usr-est-04',
     fullName: 'Syed Ahmed',
-    email: 's.ahmed@bidexact.com',
+    email: 's.ahmed@refaymanagement.com',
     role: 'pm_lead',
-    companyName: 'Bid Exact LLC',
+    companyName: 'Refay Management LLC',
     phone: '+1 (555) 567-8901',
     avatarColor: '#0566d9',
     qualifications: ['Division 05 Metals', 'Structural Steel', 'Heavy Civil', 'Project Management'],
@@ -85,9 +85,9 @@ export const INITIAL_USERS: UserEntity[] = [
   {
     id: 'usr-est-05',
     fullName: 'Kavita Patel',
-    email: 'k.patel@bidexact.com',
+    email: 'k.patel@refaymanagement.com',
     role: 'estimator',
-    companyName: 'Bid Exact LLC',
+    companyName: 'Refay Management LLC',
     phone: '+1 (555) 678-9012',
     avatarColor: '#10b981',
     qualifications: ['Division 02 Existing Conditions', 'Division 31 Earthwork', 'Foundation Piles'],
@@ -100,9 +100,9 @@ export const INITIAL_USERS: UserEntity[] = [
   {
     id: 'usr-est-06',
     fullName: 'Umer Farooq',
-    email: 'u.farooq@bidexact.com',
+    email: 'u.farooq@refaymanagement.com',
     role: 'estimator',
-    companyName: 'Bid Exact LLC',
+    companyName: 'Refay Management LLC',
     phone: '+1 (555) 789-0123',
     avatarColor: '#0566d9',
     qualifications: ['Division 03 Concrete', 'Division 09 Finishes', 'Pre-Con Takeoff Specialist', 'Commercial QTO'],

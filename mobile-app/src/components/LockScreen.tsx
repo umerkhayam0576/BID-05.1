@@ -21,7 +21,7 @@ export function LockScreen() {
   return (
     <View accessibilityViewIsModal style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center', padding: space.xl, gap: space.md }}>
       <Text style={{ color: colors.accent, fontSize: 40 }}>🔒</Text>
-      <Heading>BidExact is locked</Heading>
+      <Heading>Refay Management is locked</Heading>
       <Body muted>Unlock with your fingerprint, face or phone passcode.</Body>
       {message ? <Body>{message}</Body> : null}
       <View style={{ width: '100%', gap: space.sm, marginTop: space.md }}>
@@ -36,7 +36,7 @@ export function LockScreen() {
 export function PrivacyCover() {
   return (
     <View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ color: colors.accent, fontSize: 22, fontWeight: '700' }}>BidExact</Text>
+      <Text style={{ color: colors.accent, fontSize: 22, fontWeight: '700' }}>Refay Management</Text>
     </View>
   )
 }

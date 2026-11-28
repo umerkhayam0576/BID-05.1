@@ -81,7 +81,7 @@ async function main() {
     // A mistyped address is refused and nothing is saved.
     await app1.page.type('#where', '127.0.0.1:1')
     await clickByText(app1.page, 'Connect')
-    check('desktop: an address with no BidExact portal is refused with a clear message', await waitForText(app1.page, 'Could not reach a BidExact portal'))
+    check('desktop: an address with no Refay Management portal is refused with a clear message', await waitForText(app1.page, 'Could not reach a Refay Management portal'))
     await app1.page.evaluate(() => { (document.getElementById('where') as HTMLInputElement).value = '' })
 
     // 2. The salesperson pastes the invitation link from their email.

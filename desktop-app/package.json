@@ -1,8 +1,8 @@
 {
   "name": "bidexact-desktop",
-  "productName": "BidExact",
+  "productName": "Refay Management",
   "version": "1.0.0",
-  "description": "BidExact portal for Windows and Mac: the same portal, in its own window, with desktop alerts.",
+  "description": "Refay Management portal for Windows and Mac: the same portal, in its own window, with desktop alerts.",
   "main": "src/main.js",
   "private": true,
   "scripts": {
@@ -19,7 +19,7 @@
   },
   "build": {
     "appId": "com.bidexact.portal",
-    "productName": "BidExact",
+    "productName": "Refay Management",
     "directories": {
       "output": "release"
     },

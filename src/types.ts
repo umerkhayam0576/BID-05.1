@@ -209,7 +209,7 @@ export type LoanDirection = 'company_loaned_out' | 'company_borrowed';
 export interface LoanItem {
   id: string;
   name: string;
-  lender: string; // Institution/Lender or "Bid Exact LLC" when loaned out
+  lender: string; // Institution/Lender or "Refay Management LLC" when loaned out
   type: 'Employee Loan' | 'Partner Advance' | 'Emergency Hardship' | 'Tool & Equipment Advance' | 'Line of Credit' | 'SBA 7(a) Term' | 'Equipment Lease' | 'Founder Bridge' | 'Working Capital';
   principalAmount: number;
   currentBalance: number;

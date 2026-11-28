@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "BidExact",
+    "name": "Refay Management",
     "slug": "bidexact",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -13,7 +13,7 @@
       "supportsTablet": true,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "NSFaceIDUsageDescription": "BidExact uses Face ID to unlock the app."
+        "NSFaceIDUsageDescription": "Refay Management uses Face ID to unlock the app."
       }
     },
     "android": {
@@ -46,7 +46,7 @@
       [
         "expo-local-authentication",
         {
-          "faceIDPermission": "BidExact uses Face ID to unlock the app."
+          "faceIDPermission": "Refay Management uses Face ID to unlock the app."
         }
       ],
       [
@@ -59,8 +59,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "BidExact lets you choose a receipt photo to attach to an expense claim.",
-          "cameraPermission": "BidExact uses the camera to photograph receipts for expense claims.",
+          "photosPermission": "Refay Management lets you choose a receipt photo to attach to an expense claim.",
+          "cameraPermission": "Refay Management uses the camera to photograph receipts for expense claims.",
           "microphonePermission": false
         }
       ],
@@ -69,7 +69,7 @@
     "experiments": {
       "typedRoutes": false
     },
-    "description": "Projects, approvals, time, expenses and money for your BidExact company.",
+    "description": "Projects, approvals, time, expenses and money for your Refay Management company.",
     "extra": {
       "eas": {
         "projectId": ""

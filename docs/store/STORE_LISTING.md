@@ -1,13 +1,13 @@
 # Store listing (draft — edit the company details)
 
-**App name:** BidExact
+**App name:** Refay Management
 **Subtitle (iOS, 30 chars):** Projects, money and approvals
 **Short description (Google, 80 chars):** Run projects, approvals, time and expenses from your phone.
 **Category:** Business (primary), Productivity (secondary)
 **Age rating:** 4+ / Everyone (no user-generated public content, no purchases in the app)
 
 ## Full description
-BidExact is the phone app for your company's BidExact workspace. Sign in with the account your company gave you and carry your work with you.
+Refay Management is the phone app for your company's Refay Management workspace. Sign in with the account your company gave you and carry your work with you.
 
 For your team
 - Approve or decline requests (payments, expenses, leave) with a note

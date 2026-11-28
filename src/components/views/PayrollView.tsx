@@ -119,7 +119,7 @@ export const PayrollView: React.FC = () => {
   const handleRunPayroll = () => {
     setPayrollRan(true);
     setTimeout(() => {
-      alert('Bi-weekly Payroll Cycle for Bid Exact LLC processed successfully! Direct deposit ACH batch generated.');
+      alert('Bi-weekly Payroll Cycle for Refay Management LLC processed successfully! Direct deposit ACH batch generated.');
     }, 400);
   };
 

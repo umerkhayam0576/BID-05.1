@@ -8,7 +8,7 @@ import {
 export const INITIAL_COMPANIES: CompanyEntity[] = [
   {
     id: 'bid-exact',
-    name: 'Bid Exact LLC',
+    name: 'Refay Management LLC',
     industry: 'Construction Estimating Tech',
     role: 'Co-Founder & 50% Owner • Full Admin & Signatory',
     roleType: 'full-signatory',
@@ -163,7 +163,7 @@ export const INITIAL_LEDGER_EVENTS: LedgerEvent[] = [
   {
     id: 'ev-1',
     classification: 'Distribution Payout',
-    entityName: 'Bid Exact LLC',
+    entityName: 'Refay Management LLC',
     entityId: 'bid-exact',
     referenceId: '#DIST-2024-09',
     scopeDetails: 'Cleared wire to Chase Personal Checking (Operating Account #3391)',
@@ -194,7 +194,7 @@ export const INITIAL_LEDGER_EVENTS: LedgerEvent[] = [
   {
     id: 'ev-4',
     classification: 'Loan Repayment',
-    entityName: 'Bid Exact LLC',
+    entityName: 'Refay Management LLC',
     entityId: 'bid-exact',
     referenceId: '#LOAN-RP-04',
     scopeDetails: 'Promissory Note tranche repayment (Non-taxable principal return)',
@@ -204,7 +204,7 @@ export const INITIAL_LEDGER_EVENTS: LedgerEvent[] = [
   {
     id: 'ev-5',
     classification: 'Distribution Payout',
-    entityName: 'Bid Exact LLC',
+    entityName: 'Refay Management LLC',
     entityId: 'bid-exact',
     referenceId: '#DIST-2024-06',
     scopeDetails: 'Q2 Member distribution wire transferred to Chase HYSA',
@@ -227,7 +227,7 @@ export const INITIAL_GOVERNANCE_REQUESTS: GovernanceChangeRequest[] = [
   {
     id: 'gov-1',
     entityId: 'bid-exact',
-    entityName: 'Bid Exact LLC',
+    entityName: 'Refay Management LLC',
     title: '1 Pending Ownership Change Request',
     proposedChange: 'Ahmad 50% → 60%, Umer 50% → 40%',
     effectiveDate: 'Jan 1, 2027',

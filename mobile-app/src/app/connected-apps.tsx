@@ -58,9 +58,9 @@ export default function ConnectedApps() {
       {message ? <Notice kind="ok">{message}</Notice> : null}
       {error ? <Notice>{error}</Notice> : null}
       <Card>
-        <Heading>What BidExact may do</Heading>
+        <Heading>What Refay Management may do</Heading>
         <Body muted small>Email: send messages as you. It cannot read your mailbox.{'\n'}Files: save reports to a Google Sheet or to OneDrive. It can only see files it created, never the rest of your storage.</Body>
-        {isClient ? <Body muted small>When you send a delivered file on to someone, it goes from your own mailbox, so they see it came from you. BidExact can send as you but cannot read your mail.</Body> : null}
+        {isClient ? <Body muted small>When you send a delivered file on to someone, it goes from your own mailbox, so they see it came from you. Refay Management can send as you but cannot read your mail.</Body> : null}
         {isClient ? null : <Row>
           {(['email', 'files'] as const).map((f) => (
             <Pressable key={f} accessibilityRole="switch" accessibilityState={{ checked: features[f] }} onPress={() => setFeatures({ ...features, [f]: !features[f] })} style={{ borderWidth: 1, borderColor: features[f] ? colors.accent : colors.border, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 }}>
@@ -87,7 +87,7 @@ export default function ConnectedApps() {
           <Body muted small>{a.accountEmail} · {a.features.map((f) => (f === 'email' ? 'send email' : 'save files')).join(', ')}</Body>
           {a.status !== 'active' ? <Notice kind="warn">{a.lastError ?? 'This connection stopped working.'} Tap connect above to sign in again.</Notice> : null}
           {a.status === 'active' && a.features.includes('email') ? (
-            <Button title="Send myself a test email" kind="secondary" busy={busy === `t${a.id}`} onPress={() => void act(`t${a.id}`, () => api.post(`/api/connected-apps/${a.id}/send-email`, { workspaceId: ws!, to: [a.accountEmail], subject: 'BidExact test', text: `This is a test message sent from the BidExact app${user?.displayName ? ` by ${user.displayName}` : ''}.` }), 'Test email sent. Check your inbox.')} />
+            <Button title="Send myself a test email" kind="secondary" busy={busy === `t${a.id}`} onPress={() => void act(`t${a.id}`, () => api.post(`/api/connected-apps/${a.id}/send-email`, { workspaceId: ws!, to: [a.accountEmail], subject: 'Refay Management test', text: `This is a test message sent from the Refay Management app${user?.displayName ? ` by ${user.displayName}` : ''}.` }), 'Test email sent. Check your inbox.')} />
           ) : null}
           {a.status === 'active' && a.features.includes('files') && (reports.data?.reports.length ?? 0) > 0 ? (
             picking === a.id ? (

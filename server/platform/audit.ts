@@ -5,7 +5,7 @@ import { platformAuditLogs } from '../db/app-schema'
 import { canonicalJson, redactForAudit } from '../audit/auditLog'
 
 /**
- * The platform operators' audit trail: who at BidExact did what across companies. Append-only (the database refuses edits and deletes,
+ * The platform operators' audit trail: who at Refay Management did what across companies. Append-only (the database refuses edits and deletes,
  * see database/audit_immutability.sql) and hash-chained, so any alteration, removal or reordering is detectable (verifyPlatformChain).
  *
  * Unlike the company trail this is NOT best effort for the actions it describes: callers pass their own transaction so the action and

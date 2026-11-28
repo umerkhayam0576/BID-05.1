@@ -49,7 +49,7 @@ export default function MoreScreen() {
     <Screen>
       <Title sub={user?.email || undefined}>{user?.displayName || 'Account'}</Title>
       {ws.permissionsFailed ? <Card onPress={() => void ws.reload()} label="Try again"><Heading>Could not load what you may open</Heading><Body muted small>Some sections are hidden until this loads. Tap to try again.</Body></Card> : null}
-      {lock.deviceCanLock === false ? <Notice kind="warn">This phone has no screen lock. Set a passcode, fingerprint or face unlock in the phone's settings so BidExact can protect your data.</Notice> : null}
+      {lock.deviceCanLock === false ? <Notice kind="warn">This phone has no screen lock. Set a passcode, fingerprint or face unlock in the phone's settings so Refay Management can protect your data.</Notice> : null}
       {items.filter((i) => i.show).map((i) => (
         <Card key={i.path} onPress={() => router.push(i.path as never)} label={i.title}><Heading>{i.title}</Heading><Body muted small>{i.text}</Body></Card>
       ))}

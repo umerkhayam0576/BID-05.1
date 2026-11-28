@@ -27,7 +27,7 @@ export interface RequestOptions {
 }
 
 /**
- * Talks to the BidExact server. Sends the sign-in token, renews it once if it has just expired, never keeps a request waiting for more than
+ * Talks to the Refay Management server. Sends the sign-in token, renews it once if it has just expired, never keeps a request waiting for more than
  * `timeoutMs`, and turns failures into errors the screens can show. Tokens are never written to logs.
  */
 export function createApi(options: ApiOptions) {

@@ -173,7 +173,7 @@ export const FinanceWorkflowView: React.FC<FinanceWorkflowViewProps> = ({ privac
 
   const exportSummary = () => {
     const lines = [
-      'Bid Exact Personal Finance Monthly Summary',
+      'Refay Management Personal Finance Monthly Summary',
       `Generated: ${new Date().toLocaleDateString()}`,
       `Net worth: $${totals.netWorth.toLocaleString()}`,
       `Assets: $${totals.assets.toLocaleString()}`,

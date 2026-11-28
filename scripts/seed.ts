@@ -15,7 +15,7 @@ async function seed() {
   const wsId = 'a0000000-0000-0000-0000-000000000001'
   await db.insert(workspaces).values({
     id: wsId,
-    name: 'BidExact Enterprise',
+    name: 'Refay Management Enterprise',
     slug: 'bidexact-enterprise',
   }).onConflictDoNothing()
 
@@ -73,8 +73,8 @@ async function seed() {
   ]).onConflictDoNothing()
 
   await db.insert(employees).values([
-    { id: 'e0000000-0000-0000-0000-000000000001', workspaceId: wsId, name: 'Marcus Vance', department: 'Estimating', title: 'Senior Pre-Con Estimator', email: 'marcus.vance@bidexact.internal', status: 'active' },
-    { id: 'e0000000-0000-0000-0000-000000000002', workspaceId: wsId, name: 'Elena Rostova', department: 'Engineering', title: 'Lead Structural Engineer', email: 'elena.rostova@bidexact.internal', status: 'active' },
+    { id: 'e0000000-0000-0000-0000-000000000001', workspaceId: wsId, name: 'Marcus Vance', department: 'Estimating', title: 'Senior Pre-Con Estimator', email: 'marcus.vance@refaymanagement.internal', status: 'active' },
+    { id: 'e0000000-0000-0000-0000-000000000002', workspaceId: wsId, name: 'Elena Rostova', department: 'Engineering', title: 'Lead Structural Engineer', email: 'elena.rostova@refaymanagement.internal', status: 'active' },
   ]).onConflictDoNothing()
 
   await db.insert(reminders).values([

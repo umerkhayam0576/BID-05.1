@@ -255,7 +255,7 @@ describe('push notifications', () => {
     await notify(co.users.ben.id, 'A client accepted a quotation')
     const sent = received.flat()
     expect(sent).toHaveLength(1)
-    expect(sent[0]).toMatchObject({ to: 'ExponentPushToken[ben-1]', title: 'BidExact', body: 'You have a new notification' })
+    expect(sent[0]).toMatchObject({ to: 'ExponentPushToken[ben-1]', title: 'Refay Management', body: 'You have a new notification' })
     expect(JSON.stringify(sent[0])).not.toMatch(/quotation|secret detail/i)
   })
 

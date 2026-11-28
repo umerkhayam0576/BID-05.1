@@ -33,7 +33,7 @@ export default function Login() {
   return (
     <Screen>
       <View style={{ paddingTop: space.xl * 2, gap: space.sm }}>
-        <Text style={{ color: colors.accent, fontSize: 32, fontWeight: '800' }}>BidExact</Text>
+        <Text style={{ color: colors.accent, fontSize: 32, fontWeight: '800' }}>Refay Management</Text>
         <Body muted>Sign in with the email and password you use on the web.</Body>
       </View>
       {endedMessage ? <Notice kind="warn">{endedMessage}</Notice> : null}
@@ -44,7 +44,7 @@ export default function Login() {
       {needsCode ? <Field label={useRecovery ? 'Recovery code' : '6-digit code'} value={second} onChangeText={setSecond} autoCapitalize={useRecovery ? 'characters' : 'none'} autoCorrect={false} keyboardType={useRecovery ? 'default' : 'number-pad'} autoComplete="one-time-code" textContentType="oneTimeCode" onSubmitEditing={submit} /> : null}
       <Button title={needsCode ? 'Verify and sign in' : 'Sign in'} onPress={submit} busy={busy} disabled={!email || !password || (needsCode && !second)} />
       {needsCode ? <Button title={useRecovery ? 'Use the app code instead' : 'Use a recovery code'} onPress={() => { setUseRecovery(!useRecovery); setSecond('') }} /> : null}
-      <Body small muted>Forgot your password? Reset it on the BidExact website, then sign in here again.</Body>
+      <Body small muted>Forgot your password? Reset it on the Refay Management website, then sign in here again.</Body>
     </Screen>
   )
 }

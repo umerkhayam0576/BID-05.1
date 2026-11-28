@@ -24,7 +24,7 @@ export class CompanyNotApprovedError extends Error {
       : status === 'rejected'
         ? 'This company\'s registration was not approved.'
         : 'This company is waiting for approval.'
-    super(`${why} You cannot ${doing} until it is approved. Contact BidExact support if you have questions.`)
+    super(`${why} You cannot ${doing} until it is approved. Contact Refay Management support if you have questions.`)
     this.code = status === 'pending' || status === null ? 'company_pending_approval' : `company_${status}`
   }
 }
@@ -71,5 +71,5 @@ export async function isCompanySuspended(workspaceId: string): Promise<boolean> 
 
 /** Throws (as a 403 "Permission denied") when the company is suspended. Starts with the words most routes already turn into a 403. */
 export async function assertCompanyNotSuspended(workspaceId: string): Promise<void> {
-  if (await isCompanySuspended(workspaceId)) throw new Error('Permission denied: this company is suspended. Contact BidExact support.')
+  if (await isCompanySuspended(workspaceId)) throw new Error('Permission denied: this company is suspended. Contact Refay Management support.')
 }

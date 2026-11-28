@@ -1,5 +1,5 @@
 /**
- * Where the BidExact server is. Set EXPO_PUBLIC_API_URL when building (see README). A release build refuses to talk to anything that is not
+ * Where the Refay Management server is. Set EXPO_PUBLIC_API_URL when building (see README). A release build refuses to talk to anything that is not
  * https, so a mistake in the setting can never send sign-ins over an unprotected connection.
  */
 const raw = (process.env.EXPO_PUBLIC_API_URL || '').trim().replace(/\/+$/, '')

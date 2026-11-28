@@ -227,10 +227,10 @@ export const LoanPaymentReceiptModal: React.FC<LoanPaymentReceiptModalProps> = (
   <div class="sheet">
     <div class="header">
       <div>
-        <div class="brand-title">BID EXACT LLC</div>
+        <div class="brand-title">REFAY MANAGEMENT LLC</div>
         <div class="brand-sub">Treasury & Payroll Finance Operations</div>
         <div style="font-size: 10px; color: #64748b; margin-top: 4px;">
-          100 Enterprise Blvd, Suite 400 • Chicago, IL 60601 • finance@bidexact.com
+          100 Enterprise Blvd, Suite 400 • Chicago, IL 60601 • finance@refaymanagement.com
         </div>
       </div>
       <div class="receipt-title">
@@ -245,7 +245,7 @@ export const LoanPaymentReceiptModal: React.FC<LoanPaymentReceiptModalProps> = (
       <div class="card">
         <div class="card-title">ISSUED BY (CREDITOR / TREASURY)</div>
         <div class="card-content">
-          <strong>Bid Exact LLC</strong><br>
+          <strong>Refay Management LLC</strong><br>
           Operating Account: ${receipt.disbursementAccount}<br>
           Transaction Ref: ${receipt.transactionId}<br>
           Authorized Officer: ${receipt.authorizedOfficer}
@@ -256,7 +256,7 @@ export const LoanPaymentReceiptModal: React.FC<LoanPaymentReceiptModalProps> = (
         <div class="card-content">
           <strong>${receipt.borrowerName}</strong> (${receipt.borrowerId || 'Staff'})<br>
           ${receipt.borrowerRole || 'Employee / Contractor'}<br>
-          Email: ${receipt.borrowerEmail || 'finance@bidexact.com'}<br>
+          Email: ${receipt.borrowerEmail || 'finance@refaymanagement.com'}<br>
           Facility: ${receipt.loanName} (${receipt.loanId})
         </div>
       </div>
@@ -319,7 +319,7 @@ export const LoanPaymentReceiptModal: React.FC<LoanPaymentReceiptModalProps> = (
         <div style="font-size: 10px; color: #475569; font-weight: 700; border-top: 1px solid #cbd5e1; padding-top: 2px;">
           Umer Khayam, Chief Executive Officer
         </div>
-        <div style="font-size: 9px; color: #64748b;">Bid Exact Corporate Treasury</div>
+        <div style="font-size: 9px; color: #64748b;">Refay Management Corporate Treasury</div>
       </div>
     </div>
 
@@ -342,7 +342,7 @@ export const LoanPaymentReceiptModal: React.FC<LoanPaymentReceiptModalProps> = (
   };
 
   const handleCopyReference = () => {
-    const summaryText = `Bid Exact Loan Repayment Receipt
+    const summaryText = `Refay Management Loan Repayment Receipt
 Receipt No: ${receipt.receiptNumber}
 Payment Date: ${receipt.paymentDate}
 Borrower: ${receipt.borrowerName} (${receipt.borrowerRole || 'Staff'})
@@ -512,7 +512,7 @@ Txn Ref: ${receipt.transactionId}`;
                   </div>
                   <div>
                     <h1 className="text-xl font-extrabold tracking-tight text-slate-900 leading-tight">
-                      BID EXACT LLC
+                      REFAY MANAGEMENT LLC
                     </h1>
                     <div className="text-[10px] uppercase font-bold tracking-wider text-emerald-700">
                       Corporate Treasury & Estimating Technology
@@ -521,7 +521,7 @@ Txn Ref: ${receipt.transactionId}`;
                 </div>
                 <div className="text-[11px] text-slate-500 mt-2 space-y-0.5 font-mono">
                   <div>100 Enterprise Boulevard, Suite 400 • Chicago, IL 60601</div>
-                  <div>Disbursement Department: finance@bidexact.com • (312) 555-0198</div>
+                  <div>Disbursement Department: finance@refaymanagement.com • (312) 555-0198</div>
                 </div>
               </div>
 
@@ -553,7 +553,7 @@ Txn Ref: ${receipt.transactionId}`;
                   <span>Issuing Entity (Creditor)</span>
                 </div>
                 <div className="space-y-1 text-[11px]">
-                  <div className="font-bold text-slate-900">Bid Exact LLC</div>
+                  <div className="font-bold text-slate-900">Refay Management LLC</div>
                   <div className="text-slate-600">Disbursement Account: <span className="font-semibold text-slate-800">{receipt.disbursementAccount}</span></div>
                   <div className="text-slate-600">Treasury Ref: <span className="font-semibold text-slate-800">{receipt.transactionId}</span></div>
                   <div className="text-slate-600">Officer in Charge: <span className="text-slate-800">{receipt.authorizedOfficer}</span></div>
@@ -575,7 +575,7 @@ Txn Ref: ${receipt.transactionId}`;
                     )}
                   </div>
                   <div className="text-slate-600">Role: <span className="text-slate-800">{receipt.borrowerRole || 'Staff Member'}</span></div>
-                  <div className="text-slate-600">Email: <span className="text-slate-800">{receipt.borrowerEmail || 'finance@bidexact.com'}</span></div>
+                  <div className="text-slate-600">Email: <span className="text-slate-800">{receipt.borrowerEmail || 'finance@refaymanagement.com'}</span></div>
                   <div className="text-slate-600">Facility: <span className="font-semibold text-emerald-800">{receipt.loanName} ({receipt.loanId})</span></div>
                 </div>
               </div>
@@ -701,7 +701,7 @@ Txn Ref: ${receipt.transactionId}`;
                   SECURITY HASH: SHA256-{receipt.receiptNumber.replace(/[^0-9A-Z]/g, '')}-RECONCILED
                 </div>
                 <div className="text-[9px] text-slate-400 font-sans mt-0.5">
-                  Generated via Bid Exact Executive Treasury System • Automated Receipt Daemon
+                  Generated via Refay Management Executive Treasury System • Automated Receipt Daemon
                 </div>
               </div>
 
@@ -713,14 +713,14 @@ Txn Ref: ${receipt.transactionId}`;
                   Umer Khayam, Chief Executive Officer
                 </div>
                 <div className="text-[9px] font-mono text-slate-500">
-                  Bid Exact Corporate Treasury & Financial Controller
+                  Refay Management Corporate Treasury & Financial Controller
                 </div>
               </div>
             </div>
 
             {/* Legal compliance disclosure */}
             <div className="text-[8.5px] text-slate-400 mt-6 pt-2 border-t border-slate-100 leading-tight">
-              Notice: This document certifies receipt of payment toward the designated employee loan or corporate debt obligation. All transactions are logged under Bid Exact internal financial control guidelines and federal payroll withholding standards. Retain this receipt for tax and payroll verification purposes.
+              Notice: This document certifies receipt of payment toward the designated employee loan or corporate debt obligation. All transactions are logged under Refay Management internal financial control guidelines and federal payroll withholding standards. Retain this receipt for tax and payroll verification purposes.
             </div>
           </div>
         </div>

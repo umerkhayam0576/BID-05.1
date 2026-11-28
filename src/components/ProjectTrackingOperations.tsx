@@ -1653,7 +1653,7 @@ export const ProjectTrackingOperations: React.FC<ProjectTrackingOperationsProps>
           </div>
 
           <button
-            onClick={() => showToast('Connecting to BidExact Cloud Archival Vault (2022-2024)...')}
+            onClick={() => showToast('Connecting to Refay Management Cloud Archival Vault (2022-2024)...')}
             className="text-xs font-mono text-[#adc6ff] hover:text-white flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <span>View Entire Archival Vault (2022-2024)</span>

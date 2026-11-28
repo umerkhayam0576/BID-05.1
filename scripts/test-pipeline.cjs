@@ -28,7 +28,7 @@ function test(name, path, method = 'GET', body = null, headers = {}) {
 }
 
 async function runSuite() {
-  console.log('=== BID EXACT FULL SYSTEM PIPELINE AUDIT ===');
+  console.log('=== REFAY MANAGEMENT FULL SYSTEM PIPELINE AUDIT ===');
   
   const results = [];
   

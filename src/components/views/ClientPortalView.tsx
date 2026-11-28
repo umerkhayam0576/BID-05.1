@@ -269,7 +269,7 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
 
     // Create simulated file content
     const content = `==================================================================
-BID EXACT LLC - VERIFIED PROJECT DELIVERABLE PACKAGE
+REFAY MANAGEMENT LLC - VERIFIED PROJECT DELIVERABLE PACKAGE
 ==================================================================
 File Name: ${deliverable.fileName}
 File Type: ${deliverable.fileType.toUpperCase()}
@@ -284,7 +284,7 @@ Accuracy Guarantee: $10,000 Bonded Guarantee / Max 0.5% Variance
 ==================================================================
 Package Verification Status: PASSED ALL DUAL AUDIT CRITERIA
 This document certifies that all quantities were calculated using dual-takeoff
-methodology and audited by Bid Exact Senior Estimators.
+methodology and audited by Refay Management Senior Estimators.
 ==================================================================`;
 
     const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
@@ -675,7 +675,7 @@ methodology and audited by Bid Exact Senior Estimators.
             </h2>
             <span className="text-xs font-mono text-[#4edea3] flex items-center gap-1">
               <CheckCircle2 className="w-3.5 h-3.5" />
-              Live Sync with Bid Exact PM Engine
+              Live Sync with Refay Management PM Engine
             </span>
           </div>
 
@@ -763,7 +763,7 @@ methodology and audited by Bid Exact Senior Estimators.
                   </div>
                 </div>
 
-                {/* Bottom Row: Scope Divisions & Assigned Bid Exact Leads */}
+                {/* Bottom Row: Scope Divisions & Assigned Refay Management Leads */}
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs font-mono pt-1">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-[#94a3b8]">Covered CSI Divisions:</span>
@@ -778,7 +778,7 @@ methodology and audited by Bid Exact Senior Estimators.
                   </div>
 
                   <div className="flex items-center gap-3">
-                    <span className="text-[#94a3b8]">Assigned Bid Exact Leads:</span>
+                    <span className="text-[#94a3b8]">Assigned Refay Management Leads:</span>
                     <div className="flex items-center gap-1.5">
                       {project.leadEstimators.map((lead, idx) => (
                         <div
@@ -975,7 +975,7 @@ methodology and audited by Bid Exact Senior Estimators.
                 </span>
               </h2>
               <p className="text-xs text-[#94a3b8]">
-                Packages have passed the Bid Exact 4-point peer quality audit with $\le 0.5\%$ variance.
+                Packages have passed the Refay Management 4-point peer quality audit with $\le 0.5\%$ variance.
               </p>
             </div>
             <button
@@ -1293,7 +1293,7 @@ Transaction ID: pi_3Pz7Q12eZvKYlo2C`;
                 ) : (
                   <div className="flex items-center justify-between pt-1">
                     <span className="text-[10px] text-[#94a3b8] font-sans">
-                      Will update RFI state to <code>UNDER_REVIEW</code> in Bid Exact team queue.
+                      Will update RFI state to <code>UNDER_REVIEW</code> in Refay Management team queue.
                     </span>
                     <button
                       onClick={() => handleSendClientResponse(selectedRfiForDetail.id)}
@@ -1334,7 +1334,7 @@ Transaction ID: pi_3Pz7Q12eZvKYlo2C`;
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-white">
-                    Submit New RFI to Bid Exact
+                    Submit New RFI to Refay Management
                   </h3>
                   <p className="text-xs text-[#94a3b8]">
                     Inquire regarding drawing revisions, schedule shifts, or scope questions

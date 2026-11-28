@@ -53,7 +53,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
           <div className="border-b-2 border-[#4edea3] pb-4 flex justify-between items-start">
             <div>
               <div className="text-lg font-bold tracking-tight text-white">
-                BID EXACT LLC
+                REFAY MANAGEMENT LLC
               </div>
               <div className="text-[10px] text-[#4edea3] font-semibold tracking-widest uppercase">
                 Pre-Construction Estimating Tech & Quantity Reconciliation
@@ -107,7 +107,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
               Certified by: <strong className="text-white">Marcus Vance</strong>, Managing Principal
             </div>
             <div>
-              Generated via Bid Exact Accuracy Guarantee Engine
+              Generated via Refay Management Accuracy Guarantee Engine
             </div>
           </div>
         </div>

@@ -606,7 +606,7 @@ export const DocumentManagementSection: React.FC<DocumentManagementSectionProps>
                 <ShieldCheck className="w-5 h-5 text-[#4edea3] flex-shrink-0" />
                 <span>
                   By uploading this signed document, you certify authorization under ESIGN/UETA standards.
-                  All quantities covered by Bid Exact remain under the $10,000 / 0.5% variance bonded warranty.
+                  All quantities covered by Refay Management remain under the $10,000 / 0.5% variance bonded warranty.
                 </span>
               </div>
 

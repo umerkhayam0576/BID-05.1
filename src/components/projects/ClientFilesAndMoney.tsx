@@ -111,7 +111,7 @@ export function ClientFiles({ workspaceId }: { workspaceId: string }) {
       )}
       <div className="rounded-xl border border-[#222a3d] p-3">
         <p className="text-xs font-semibold text-white">Your email</p>
-        <p className="mb-2 text-[11px] text-[#86948a]">Connect your own Gmail or Outlook so the files you send on come from you. BidExact can send as you but cannot read your mail.</p>
+        <p className="mb-2 text-[11px] text-[#86948a]">Connect your own Gmail or Outlook so the files you send on come from you. Refay Management can send as you but cannot read your mail.</p>
         {(accounts.data?.accounts ?? []).map((a) => (
           <div key={a.id} className="mb-1 flex items-center justify-between gap-2 text-xs text-[#dae2fd]"><span>{a.provider === 'google' ? 'Gmail' : 'Outlook'}: {a.accountEmail}{a.status !== 'active' ? ' (needs reconnecting)' : ''}</span><button type="button" className={button} disabled={busy === `d${a.id}`} onClick={() => void disconnect(a.id)}>Disconnect</button></div>
         ))}

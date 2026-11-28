@@ -34,7 +34,7 @@ export const DatabaseSchemaModal: React.FC<DatabaseSchemaModalProps> = ({
 
   const generateFullSql = () => {
     return `-- =========================================================
--- BID EXACT LLC - ENTERPRISE WORKFLOW POSTGRESQL SCHEMA
+-- REFAY MANAGEMENT LLC - ENTERPRISE WORKFLOW POSTGRESQL SCHEMA
 -- Deliverable 1: Core Entity Models & Relationships
 -- =========================================================
 

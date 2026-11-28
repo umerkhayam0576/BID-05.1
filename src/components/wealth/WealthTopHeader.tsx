@@ -118,13 +118,13 @@ export const WealthTopHeader: React.FC<WealthTopHeaderProps> = ({
                     <span>Cap Table Change Request</span>
                   </div>
                   <p className="text-[11px] text-[#bbcabf]">
-                    Ahmad Khan proposed equity adjustment in Bid Exact LLC (Ahmad 60%, Umer 40%).
+                    Ahmad Khan proposed equity adjustment in Refay Management LLC (Ahmad 60%, Umer 40%).
                   </p>
                   <span className="text-[10px] font-mono text-[#bbcabf] block">1 hour ago</span>
                 </div>
                 <div className="p-2 rounded bg-[#171f33] space-y-0.5">
                   <div className="text-xs font-medium text-[#dae2fd]">Distribution Cleared</div>
-                  <p className="text-[11px] text-[#bbcabf]">+$10,000.00 wired from Bid Exact to Chase Personal Checking.</p>
+                  <p className="text-[11px] text-[#bbcabf]">+$10,000.00 wired from Refay Management to Chase Personal Checking.</p>
                   <span className="text-[10px] font-mono text-[#bbcabf] block">Sep 14, 2024</span>
                 </div>
               </div>

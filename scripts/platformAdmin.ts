@@ -2,7 +2,7 @@ import 'dotenv/config'
 import { grantPlatformRole, listPlatformStaff, PlatformGrantError, revokePlatformRole } from '../server/platform/grant'
 
 /**
- * Manage who runs the BidExact platform. This is the ONLY way to give or take away a platform role.
+ * Manage who runs the Refay Management platform. This is the ONLY way to give or take away a platform role.
  *
  *   npm run platform:grant -- you@example.com                      (platform_admin)
  *   npm run platform:grant -- you@example.com platform_support

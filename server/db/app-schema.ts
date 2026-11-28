@@ -11,7 +11,7 @@ export const users = pgTable('app_users', {
   email: text('email').notNull(),
   displayName: text('display_name').notNull(),
   status: text('status').default('active').notNull(),
-  // Runs the BidExact platform itself, across all companies. Null for everybody else. Not a company role: it is never granted from a
+  // Runs the Refay Management platform itself, across all companies. Null for everybody else. Not a company role: it is never granted from a
   // screen or an API, only from the server command `npm run platform:grant` (see server/platform/).
   platformRole: text('platform_role'),
   createdAt: timestamps.createdAt,
@@ -50,7 +50,7 @@ export const platformStaffState = pgTable('app_platform_staff_state', {
   feedSeenAt: timestamp('feed_seen_at', { withTimezone: true }).defaultNow().notNull(),
 })
 
-// What BidExact charges companies. A plan is a price list entry; a company's subscription copies the price it agreed to, so changing
+// What Refay Management charges companies. A plan is a price list entry; a company's subscription copies the price it agreed to, so changing
 // a plan later never silently changes what an existing company pays. Recorded by the platform: no card is charged from here.
 export const platformPlans = pgTable('app_platform_plans', {
   id: uuid('id').defaultRandom().primaryKey(),

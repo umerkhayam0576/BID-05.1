@@ -46,7 +46,7 @@ function DetailsCard({ d, workspaceId, onSaved }: { d: Dashboard; workspaceId: s
           <div className="flex gap-2 md:col-span-2"><button type="button" className={btnPrimary} disabled={busy} onClick={() => void save()}>Save details</button><button type="button" className={btn} onClick={() => setEditing(false)}>Cancel</button></div>
         </div>
       ) : (
-        <div>{row('Name', c.name)}{row('Legal structure', label(LEGAL_STRUCTURES, c.legalStructure))}{row('Industry', c.industryLabel || label(INDUSTRIES, c.industryType))}{row('Country', c.country)}{row('Currency', c.currency)}{row('Tax ID', c.taxId)}{row('On BidExact since', c.createdAt.slice(0, 10))}</div>
+        <div>{row('Name', c.name)}{row('Legal structure', label(LEGAL_STRUCTURES, c.legalStructure))}{row('Industry', c.industryLabel || label(INDUSTRIES, c.industryType))}{row('Country', c.country)}{row('Currency', c.currency)}{row('Tax ID', c.taxId)}{row('On Refay Management since', c.createdAt.slice(0, 10))}</div>
       )}
     </section>
   )

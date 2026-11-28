@@ -107,7 +107,7 @@ export const StudioView: React.FC = () => {
           ) : (
             <div className="mt-5 rounded-lg border border-dashed border-[#2d3449] p-8 text-center">
               <div className="text-sm font-semibold text-[#dae2fd]">{active.title}</div>
-              <p className="text-xs text-[#86948a] mt-2 max-w-xl mx-auto">Studio foundation is connected. This section is intentionally configuration-first; the database-backed administration controls will be added here without hardcoding Bid Exact as the SaaS platform.</p>
+              <p className="text-xs text-[#86948a] mt-2 max-w-xl mx-auto">Studio foundation is connected. This section is intentionally configuration-first; the database-backed administration controls will be added here without hardcoding Refay Management as the SaaS platform.</p>
             </div>
           )}
         </section>

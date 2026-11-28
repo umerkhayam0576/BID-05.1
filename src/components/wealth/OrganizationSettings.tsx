@@ -240,7 +240,7 @@ export const OrganizationSettings: React.FC<OrganizationSettingsProps> = ({
   };
 
   const restoreRoleDefaults = async () => {
-    if (!window.confirm('Restore the built-in role names and permissions to BidExact defaults? Custom roles will not be removed.')) return;
+    if (!window.confirm('Restore the built-in role names and permissions to Refay Management defaults? Custom roles will not be removed.')) return;
     try {
       setSaving(true);
       setError(null);

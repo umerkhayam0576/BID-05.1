@@ -5,7 +5,7 @@ const path = require('node:path')
 const { resolvePortalUrl, decide } = require('./urlPolicy')
 
 /**
- * BidExact for the desktop: one app for every company. On first start the person connects it to their company's portal (by typing its address or
+ * Refay Management for the desktop: one app for every company. On first start the person connects it to their company's portal (by typing its address or
  * pasting the invitation link they were emailed) and signs in with their own email; what they see is decided by the portal, not by this app. It
  * shows the live portal, so it is always the current version and the same data as the website and the phone app.
  * It is locked down: the page has no access to files or the system, only the connected portal is shown here, and everything else opens in the
@@ -50,7 +50,7 @@ const loadPortal = (target) => {
   win.loadURL(target || `${portalOrigin}/`).catch(() => showOffline())
 }
 
-/** Checks that an address really is a BidExact server before remembering it, so a typo never strands the person on a blank page. */
+/** Checks that an address really is a Refay Management server before remembering it, so a typo never strands the person on a blank page. */
 async function checkServer(origin) {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 8000)
@@ -67,7 +67,7 @@ const fromConnectPage = (event) => { try { return event.senderFrame.url.startsWi
 async function connect(text) {
   let target
   try { target = resolvePortalUrl(text) } catch (error) { return { ok: false, error: error.message } }
-  if (!(await checkServer(target.origin))) return { ok: false, error: 'Could not reach a BidExact portal at that address. Check the spelling and your internet connection.' }
+  if (!(await checkServer(target.origin))) return { ok: false, error: 'Could not reach a Refay Management portal at that address. Check the spelling and your internet connection.' }
   portalOrigin = target.origin
   writeJson(dataFile('server.json'), { origin: portalOrigin })
   // An invitation link opens straight on the invitation (sign in or create the account for the invited email, then join the company).
@@ -78,13 +78,13 @@ async function connect(text) {
 function createWindow() {
   const state = loadState()
   win = new BrowserWindow({
-    ...state, minWidth: 900, minHeight: 600, show: false, backgroundColor: '#0b1326', title: 'BidExact', autoHideMenuBar: true,
+    ...state, minWidth: 900, minHeight: 600, show: false, backgroundColor: '#0b1326', title: 'Refay Management', autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, spellcheck: true },
   })
   if (state.maximized) win.maximize()
   win.once('ready-to-show', () => win.show())
   win.on('resize', saveState); win.on('move', saveState); win.on('close', saveState)
-  win.on('page-title-updated', (e, title) => { e.preventDefault(); win.setTitle(title && title !== 'BidExact' ? `${title} - BidExact` : 'BidExact') })
+  win.on('page-title-updated', (e, title) => { e.preventDefault(); win.setTitle(title && title !== 'Refay Management' ? `${title} - Refay Management` : 'Refay Management') })
 
   // Only the connected portal is shown here; any other website opens in the normal browser, and odd schemes are dropped.
   const route = (url) => {

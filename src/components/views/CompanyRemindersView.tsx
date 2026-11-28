@@ -335,7 +335,7 @@ export const CompanyRemindersView: React.FC<CompanyRemindersViewProps> = ({
 
   // Export summary report
   const handleExportSummary = () => {
-    const reportText = `BID EXACT LLC - EXECUTIVE REMINDERS & COMPLIANCE BRIEFING
+    const reportText = `REFAY MANAGEMENT LLC - EXECUTIVE REMINDERS & COMPLIANCE BRIEFING
 Generated: ${new Date().toLocaleString()}
 ============================================================
 Total Reminders: ${stats.total} | Pending: ${stats.pendingCount} | Urgent: ${stats.urgentCount}
@@ -371,7 +371,7 @@ ${reminders
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `BidExact-Reminders-Compliance-Report-${new Date().toISOString().slice(0, 10)}.txt`;
+    link.download = `Refay Management-Reminders-Compliance-Report-${new Date().toISOString().slice(0, 10)}.txt`;
     link.click();
     URL.revokeObjectURL(url);
   };

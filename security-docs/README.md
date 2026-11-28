@@ -1,7 +1,7 @@
 # Web Application Security Documentation
 
-**Project:** BidExact — construction pre-con business platform (website, API and phone app)
-**Owner:** BidExact engineering
+**Project:** Refay Management — construction pre-con business platform (website, API and phone app)
+**Owner:** Refay Management engineering
 **Reviewer:** Automated review by Claude, 2026-11-06. An independent human review is recommended before live money is connected.
 **Last Updated:** 2026-11-06
 **Issue Tracker Project:** None configured (findings are tracked in [threat-summary.md](threat-summary.md))
@@ -53,7 +53,7 @@ The checks are repeatable: `server/security/securityAudit.int.test.ts` probes th
 
 ## Threat Severity Totals
 
-Severity of the 79 threats in the register (68 from the template plus 11 specific to BidExact):
+Severity of the 79 threats in the register (68 from the template plus 11 specific to Refay Management):
 
 | Severity | Count |
 |----------|-------|

@@ -87,7 +87,7 @@ export const ClientPortalModal: React.FC<ClientPortalModalProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-xs font-bold text-white uppercase tracking-wider font-mono">
-                  Bid Exact Client Gateway
+                  Refay Management Client Gateway
                 </span>
                 <span className="px-1.5 py-0.2 text-[9px] font-mono font-bold bg-[#4edea3]/20 text-[#4edea3] rounded">
                   256-BIT ENCRYPTED
@@ -254,7 +254,7 @@ export const ClientPortalModal: React.FC<ClientPortalModalProps> = ({
               <div className="flex items-center justify-between pt-2">
                 <div className="text-xs text-[#94a3b8] flex items-center gap-1.5">
                   <ShieldCheck className="w-4 h-4 text-[#4edea3]" />
-                  <span>Bid Exact LLC Pre-Construction Services Agreement v4.2</span>
+                  <span>Refay Management LLC Pre-Construction Services Agreement v4.2</span>
                 </div>
                 <button
                   onClick={() => setActiveStep('sign_and_pay')}
@@ -537,7 +537,7 @@ export const ClientPortalModal: React.FC<ClientPortalModalProps> = ({
         {/* Modal Footer */}
         <div className="bg-[#0b1329] border-t border-[#1e293b] px-6 py-3 flex items-center justify-between">
           <div className="text-xs text-[#94a3b8]">
-            Questions? Contact Bid Exact Pre-Con Desk: <span className="text-white">estimating@bidexact.com</span>
+            Questions? Contact Refay Management Pre-Con Desk: <span className="text-white">estimating@refaymanagement.com</span>
           </div>
           <button
             onClick={onClose}

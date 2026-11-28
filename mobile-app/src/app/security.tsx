@@ -35,7 +35,7 @@ export default function SecurityScreen() {
       {error ? <Notice>{error}</Notice> : null}
       <Card>
         <Heading>App lock</Heading>
-        <Body muted small>BidExact locks itself after {Math.round(policy.idleLockSeconds / 60 * 10) / 10} minute{policy.idleLockSeconds === 60 ? '' : 's'} out of sight and asks for your fingerprint, face or phone passcode. The screen is hidden in the app switcher, and screenshots and screen recordings are blocked.</Body>
+        <Body muted small>Refay Management locks itself after {Math.round(policy.idleLockSeconds / 60 * 10) / 10} minute{policy.idleLockSeconds === 60 ? '' : 's'} out of sight and asks for your fingerprint, face or phone passcode. The screen is hidden in the app switcher, and screenshots and screen recordings are blocked.</Body>
         <Row><Chip tone={lock.deviceCanLock ? 'ok' : 'warn'}>{lock.deviceCanLock ? 'Phone lock is on' : 'No phone lock set'}</Chip></Row>
         <Button title="Lock now" kind="secondary" onPress={lock.lockNow} />
       </Card>

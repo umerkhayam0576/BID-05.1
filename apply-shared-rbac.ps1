@@ -6,7 +6,7 @@ $workspacePath = 'server\workspace\routes.ts'
 $sharedPath = 'server\auth\workspaceRbac.ts'
 
 if (!(Test-Path $entityPath) -or !(Test-Path $workspacePath)) {
-    throw 'Expected route files were not found. Run from C:\BidExact\BID-05.1.'
+    throw 'Expected route files were not found. Run from C:\Refay Management\BID-05.1.'
 }
 if (Test-Path $sharedPath) {
     throw "Shared module already exists: $sharedPath. No files changed."

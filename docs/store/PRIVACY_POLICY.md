@@ -1,9 +1,9 @@
-# BidExact privacy policy (DRAFT — have a lawyer review before publishing)
+# Refay Management privacy policy (DRAFT — have a lawyer review before publishing)
 
 Last updated: [DATE]. Who we are: [COMPANY LEGAL NAME], [ADDRESS], [CONTACT EMAIL].
 
 ## What this app is
-The BidExact phone app lets people use their company's BidExact workspace from a phone. Your **company** controls the workspace and decides who gets an account. For the data inside the workspace (projects, finance, people records) your company is the controller and we process it on its behalf. For account and security data described below, we are responsible.
+The Refay Management phone app lets people use their company's Refay Management workspace from a phone. Your **company** controls the workspace and decides who gets an account. For the data inside the workspace (projects, finance, people records) your company is the controller and we process it on its behalf. For account and security data described below, we are responsible.
 
 ## What we collect
 - **Account:** your name, work email, role and permissions in each company you belong to.

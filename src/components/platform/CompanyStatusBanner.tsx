@@ -7,9 +7,9 @@ const dismissed = (key: string) => { try { return sessionStorage.getItem(key) ==
 const remember = (key: string) => { try { sessionStorage.setItem(key, '1'); } catch { /* it just comes back next time */ } };
 
 const WORDS: Record<string, { title: string; body: string; tone: string }> = {
-  pending: { title: 'waiting for approval', body: 'You can set everything up now. Inviting clients, sending email and connecting a bank start once BidExact approves it.', tone: 'border-[#ffb95f]/60 text-[#ffb95f]' },
+  pending: { title: 'waiting for approval', body: 'You can set everything up now. Inviting clients, sending email and connecting a bank start once Refay Management approves it.', tone: 'border-[#ffb95f]/60 text-[#ffb95f]' },
   rejected: { title: 'was not approved', body: 'Inviting clients, sending email and connecting a bank stay switched off.', tone: 'border-[#ffb4ab]/60 text-[#ffb4ab]' },
-  suspended: { title: 'is suspended', body: 'Nothing in it can be opened until BidExact reactivates it.', tone: 'border-[#ffb4ab]/60 text-[#ffb4ab]' },
+  suspended: { title: 'is suspended', body: 'Nothing in it can be opened until Refay Management reactivates it.', tone: 'border-[#ffb4ab]/60 text-[#ffb4ab]' },
 };
 
 /**

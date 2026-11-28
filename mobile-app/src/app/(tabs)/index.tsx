@@ -68,9 +68,9 @@ export default function TodayScreen() {
         </Row>
       ) : null}
       {ws.error ? <Notice>{ws.error}</Notice> : null}
-      {companyStatus === 'pending' ? <Notice kind="warn">{ws.current?.name} is waiting for BidExact to approve it. You can set it up now; inviting clients, sending email and connecting a bank start once it is approved.</Notice> : null}
+      {companyStatus === 'pending' ? <Notice kind="warn">{ws.current?.name} is waiting for Refay Management to approve it. You can set it up now; inviting clients, sending email and connecting a bank start once it is approved.</Notice> : null}
       {companyStatus === 'rejected' ? <Notice kind="warn">{ws.current?.name} was not approved{ws.current?.statusReason ? `: ${ws.current.statusReason}` : '.'} Inviting clients, sending email and connecting a bank stay switched off.</Notice> : null}
-      {companyStatus === 'suspended' ? <Notice kind="warn">{ws.current?.name} is suspended{ws.current?.statusReason ? `: ${ws.current.statusReason}` : '.'} Nothing in it can be opened until BidExact reactivates it.</Notice> : null}
+      {companyStatus === 'suspended' ? <Notice kind="warn">{ws.current?.name} is suspended{ws.current?.statusReason ? `: ${ws.current.statusReason}` : '.'} Nothing in it can be opened until Refay Management reactivates it.</Notice> : null}
       {data.error ? <Notice>{data.error}</Notice> : null}
       {(ws.loading || data.loading) && !d ? <Loading /> : null}
       {d ? (

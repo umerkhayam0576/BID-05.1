@@ -21,7 +21,7 @@ export async function pushToUsers(userIds: string[], notification: { title: stri
     const details = process.env.MOBILE_PUSH_SHOW_DETAILS === 'true'
     const messages = devices.map((d: { token: string }) => ({
       to: d.token, sound: 'default', priority: 'high', channelId: 'default',
-      title: 'BidExact', body: details ? notification.title.slice(0, 120) : 'You have a new notification',
+      title: 'Refay Management', body: details ? notification.title.slice(0, 120) : 'You have a new notification',
       // No business detail in the data either; the app fetches the notification itself once unlocked.
       data: { type: notification.type, entityType: notification.entityType ?? null },
     }))

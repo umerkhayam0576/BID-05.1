@@ -108,7 +108,7 @@ async function tellOwners(workspaceId: string, notice: { type: string; title: st
     for (const owner of owners as Array<{ userId: string; email: string }>) {
       await enqueue({
         kind: 'plain_email', dedupeKey: `company-decision:${workspaceId}:${outcome}:${stamp}:${owner.userId}`,
-        payload: { to: owner.email, subject: notice.title, text: `${notice.body}\n\n${link ? `Sign in to see more: ${link}\n\n` : ''}BidExact` },
+        payload: { to: owner.email, subject: notice.title, text: `${notice.body}\n\n${link ? `Sign in to see more: ${link}\n\n` : ''}Refay Management` },
       })
     }
   } catch (error) { console.error('[platform] could not notify the owners', error instanceof Error ? error.message : error) }

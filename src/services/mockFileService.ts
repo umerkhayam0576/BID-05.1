@@ -307,7 +307,7 @@ export const MockFileService = {
 
     // Generate formatted content simulating the binary or structured payload
     const textContent = `========================================================================================
-BID EXACT LLC - SECURE DOCUMENT MANAGEMENT REPOSITORY
+REFAY MANAGEMENT LLC - SECURE DOCUMENT MANAGEMENT REPOSITORY
 ========================================================================================
 Document Title:    ${doc.name}
 Document ID:       ${doc.id}
@@ -330,7 +330,7 @@ ${doc.contractTerms ? `Contract Scope:    $${doc.contractTerms.scopeTotal.toLoca
 
 GUARANTEE & BOND CLAUSE:
 ----------------------------------------------------------------------------------------
-All takeoff items contained within Bid Exact certified packages carry a bonded guarantee
+All takeoff items contained within Refay Management certified packages carry a bonded guarantee
 up to $10,000 for any itemized variance exceeding 0.5% tolerance.
 ========================================================================================
 [END OF SECURE ENCRYPTED FILE TRANSMISSION HEADER]`;

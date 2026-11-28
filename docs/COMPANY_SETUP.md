@@ -1,6 +1,6 @@
 # Setting up a company
 
-The system is not built for one line of business. BidExact (the pre-construction estimating firm) is only a demo company used for testing; its sample screens belong to that demo entity alone and a company you register gets none of them. A new company starts **blank**: nothing about construction, farming, logistics or any other trade is created for it. Each company describes itself and names its own departments, services and rules.
+The system is not built for one line of business. Refay Management (the pre-construction estimating firm) is only a demo company used for testing; its sample screens belong to that demo entity alone and a company you register gets none of them. A new company starts **blank**: nothing about construction, farming, logistics or any other trade is created for it. Each company describes itself and names its own departments, services and rules.
 
 ## What happens when you register a company
 

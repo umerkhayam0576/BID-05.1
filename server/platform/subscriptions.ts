@@ -6,7 +6,7 @@ import { PlatformActionError } from './companies'
 import type { PlatformIdentity } from './access'
 
 /**
- * Plans and company subscriptions. This records what each company has agreed to pay BidExact so the platform can see who pays what;
+ * Plans and company subscriptions. This records what each company has agreed to pay Refay Management so the platform can see who pays what;
  * nothing here charges a card. A subscription keeps its own copy of the price, so editing a plan never changes an existing company.
  */
 

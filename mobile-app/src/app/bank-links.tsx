@@ -47,7 +47,7 @@ export default function BankLinks() {
       {data ? (
         <Card>
           <Heading>Connect a bank</Heading>
-          <Body muted small>You choose your bank and sign in on the bank's own page; BidExact never sees your bank password. New transactions are fetched every few hours and appear under Money as evidence: nothing is posted to the books until finance matches it.</Body>
+          <Body muted small>You choose your bank and sign in on the bank's own page; Refay Management never sees your bank password. New transactions are fetched every few hours and appear under Money as evidence: nothing is posted to the books until finance matches it.</Body>
           {!data.configured ? <Notice kind="warn">Bank connections have not been set up on your company's server yet. Ask your administrator.</Notice> : null}
           {!data.canManage ? <Body muted small>Only people allowed to manage integrations can connect or remove a bank.</Body> : null}
           <Button title="Connect a bank" onPress={() => void connect()} busy={busy === 'connect'} disabled={!data.configured || !data.canManage} />

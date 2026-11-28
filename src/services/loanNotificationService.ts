@@ -180,7 +180,7 @@ export class LoanNotificationService {
           loanId: loan.id,
           loanName: loan.name,
           borrowerName: loan.borrowerName || loan.name,
-          borrowerEmail: loan.borrowerEmail || 'estimating@bidexact.com',
+          borrowerEmail: loan.borrowerEmail || 'estimating@refaymanagement.com',
           borrowerRole: loan.borrowerRole,
           monthlyPayment: loan.monthlyPayment,
           currentBalance: loan.currentBalance,
@@ -268,7 +268,7 @@ export class LoanNotificationService {
     const subject = `🚨 URGENT: Loan Payment ${alert.daysOverdue} Days Overdue - ${alert.borrowerName} ($${alert.monthlyPayment.toLocaleString()})`;
     
     const bodyText = `
-BID EXACT FINANCIAL TREASURY - OVERDUE REPAYMENT NOTICE
+REFAY MANAGEMENT FINANCIAL TREASURY - OVERDUE REPAYMENT NOTICE
 ---------------------------------------------------------
 Alert: Monthly Loan Repayment Overdue by ${alert.daysOverdue} Days.
 Borrower: ${alert.borrowerName} (${alert.borrowerEmail})
@@ -292,7 +292,7 @@ Generated: ${new Date().toLocaleString()}
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; background: #0b1326; color: #dae2fd; border-radius: 8px; border: 1px solid #222a3d; overflow: hidden;">
         <div style="background: #171f33; padding: 18px 24px; border-bottom: 1px solid #222a3d; display: flex; align-items: center; justify-content: space-between;">
           <div>
-            <h2 style="margin: 0; font-size: 16px; color: #ffffff; letter-spacing: 0.5px;">BID EXACT FINANCIAL TREASURY</h2>
+            <h2 style="margin: 0; font-size: 16px; color: #ffffff; letter-spacing: 0.5px;">REFAY MANAGEMENT FINANCIAL TREASURY</h2>
             <p style="margin: 3px 0 0; font-size: 11px; color: #86948a; font-family: monospace;">AUTOMATED REPAYMENT MONITORING SERVICE</p>
           </div>
           <span style="background: #ffb4ab; color: #410002; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: bold; font-family: monospace;">${a.daysOverdue} DAYS OVERDUE</span>
@@ -333,7 +333,7 @@ Generated: ${new Date().toLocaleString()}
           </p>
         </div>
         <div style="background: #080d1a; padding: 12px 24px; border-top: 1px solid #222a3d; font-size: 11px; color: #86948a; text-align: center;">
-          Dispatched to: <strong>${esc(recipientEmail)}</strong> &bull; Bid Exact Internal Financial Controller Daemon
+          Dispatched to: <strong>${esc(recipientEmail)}</strong> &bull; Refay Management Internal Financial Controller Daemon
         </div>
       </div>
     `;
@@ -449,7 +449,7 @@ Generated: ${new Date().toLocaleString()}
         loanId: 'LOAN-EMP-03',
         loanName: 'Syed Ahmed - Family Emergency Hardship Advance',
         borrowerName: 'Syed Ahmed',
-        borrowerEmail: 'syed.ahmed@bidexact.com',
+        borrowerEmail: 'syed.ahmed@refaymanagement.com',
         recipientEmail: 'bidxact@gmail.com',
         daysOverdue: 3,
         amountDue: 400,

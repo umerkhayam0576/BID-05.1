@@ -30,7 +30,7 @@ export async function startLink(input: { workspaceId: string; userId: string; re
   let created: Record<string, any>
   try {
     created = await plaid('/link/token/create', {
-      client_name: 'BidExact', language: 'en', country_codes: countries, products: ['transactions'], user: { client_user_id: input.userId },
+      client_name: 'Refay Management', language: 'en', country_codes: countries, products: ['transactions'], user: { client_user_id: input.userId },
       hosted_link: { is_mobile_app: true, ...(input.redirect ? { completion_redirect_uri: input.redirect } : {}) },
     })
   } catch (error) { throw asBankError(error) }

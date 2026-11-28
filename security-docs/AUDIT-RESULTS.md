@@ -1,8 +1,8 @@
-# Audit Results — BidExact
+# Audit Results — Refay Management
 
 **Date:** 2026-11-06 · **Stack:** Node.js + Express API, React web app, PostgreSQL (Drizzle), Expo phone app. No AI/LLM. Integrations: Stripe, Plaid, Google/Microsoft OAuth, SMTP, Expo push, telephony and payment-feed webhooks.
 
-> The template folder `security-docs-template/` is an example filled in for a different project (a property marketplace with no database, accounts or uploads). It was used for its structure and checklists only. Nothing in it was carried over as a result for BidExact: every status in this folder was checked against this code.
+> The template folder `security-docs-template/` is an example filled in for a different project (a property marketplace with no database, accounts or uploads). It was used for its structure and checklists only. Nothing in it was carried over as a result for Refay Management: every status in this folder was checked against this code.
 
 ## How this was verified
 
@@ -47,7 +47,7 @@
 | Infrastructure (10) | 4 | 0 | 6 | 0 | 0 |
 | User access (8) | 3 | 5 | 0 | 0 | 0 |
 | Audit logs (5) | 1 | 2 | 2 | 0 | 0 |
-| BidExact-specific (11) | 10 | 1 | 0 | 0 | 0 |
+| Refay Management-specific (11) | 10 | 1 | 0 | 0 | 0 |
 
 Full detail: [threat-summary.md](threat-summary.md) and each layer file.
 

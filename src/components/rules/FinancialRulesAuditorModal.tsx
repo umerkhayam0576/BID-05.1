@@ -128,7 +128,7 @@ export const FinancialRulesAuditorModal: React.FC<FinancialRulesAuditorModalProp
                   Corporate Treasury & Compensation Rules Engine
                 </h2>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#4edea3]/20 text-[#4edea3] font-bold">
-                  BID EXACT CERTIFIED
+                  REFAY MANAGEMENT CERTIFIED
                 </span>
               </div>
               <p className="text-xs text-[#86948a]">
@@ -699,7 +699,7 @@ export const FinancialRulesAuditorModal: React.FC<FinancialRulesAuditorModalProp
                         onChange={(e) => setStripePolicy(e.target.value as any)}
                         className="w-full px-3 py-1.5 bg-[#131b2e] border border-[#222a3d] rounded font-mono text-white text-xs"
                       >
-                        <option value="absorb_by_company">Absorbed by Bid Exact LLC</option>
+                        <option value="absorb_by_company">Absorbed by Refay Management LLC</option>
                         <option value="surcharge_to_client">Surcharge Client (Pass Convenience Fee)</option>
                       </select>
                     </div>

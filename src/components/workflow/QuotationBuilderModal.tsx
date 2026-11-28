@@ -462,7 +462,7 @@ export const QuotationBuilderModal: React.FC<QuotationBuilderModalProps> = ({
               <p>We are pleased to submit our quotation for the {projectTitle} project as outlined below:</p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 rounded-lg bg-[#131b2e] p-3 font-mono text-[11px]"><span>Client: {clientCompany}</span><span>Scope: {scopeSummary}</span><span>Total Quotation: ${totalAmount.toLocaleString()}</span><span>Pending Cost: ${Math.max(0, totalAmount - requiredDepositAmount).toLocaleString()}</span></div>
               <p>Click here to pay ${requiredDepositAmount.toLocaleString()}: We confirm that our team will complete the work as per the agreed scope and deliver it within the specified timeframe.</p>
-              <p>Best regards,<br />Bid Exact Estimating Team</p>
+              <p>Best regards,<br />Refay Management Estimating Team</p>
             </div>}
           </div>
         </div>

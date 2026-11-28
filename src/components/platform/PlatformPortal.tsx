@@ -19,7 +19,7 @@ const NAV: Array<{ key: View; label: string; adminOnly?: boolean }> = [
 ];
 
 /**
- * The BidExact super admin portal: a separate place from any company's workspace. It manages every registered company, the people,
+ * The Refay Management super admin portal: a separate place from any company's workspace. It manages every registered company, the people,
  * what each company pays and who is allowed in. Reached only by people holding a platform role who have set up two-step sign-in.
  */
 export function PlatformPortal({ onLogout, onOpenCompanies }: { onLogout: () => void; onOpenCompanies: () => void }) {
@@ -41,7 +41,7 @@ export function PlatformPortal({ onLogout, onOpenCompanies }: { onLogout: () => 
     return (
       <div className="min-h-screen bg-[#0b1326] text-[#dae2fd] flex items-center justify-center p-6">
         <div className={`${card} w-full max-w-lg space-y-4 p-6`}>
-          <div className="text-[10px] font-mono tracking-[0.2em] text-[#4edea3]">BIDEXACT PLATFORM</div>
+          <div className="text-[10px] font-mono tracking-[0.2em] text-[#4edea3]">REFAY MANAGEMENT PLATFORM</div>
           <h1 className="text-xl font-semibold text-white">Set up two-step sign-in first</h1>
           <p className="text-sm text-[#ffb95f]">The platform console can see every company, so it only opens for accounts that use an authenticator app.</p>
           <TwoStepSetup onDone={identify} />
@@ -77,7 +77,7 @@ function Console({ me, view, setView, companyId, setCompanyId, onLogout, onOpenC
       <aside className="border-b border-[#2d3449] bg-[#0f1729] md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0 md:border-b-0 md:border-r md:overflow-y-auto">
         <div className="flex items-center justify-between px-4 py-3 md:block">
           <div>
-            <div className="text-[10px] font-mono tracking-[0.2em] text-[#4edea3]">BIDEXACT</div>
+            <div className="text-[10px] font-mono tracking-[0.2em] text-[#4edea3]">REFAY MANAGEMENT</div>
             <div className="text-base font-semibold text-white">Platform console</div>
           </div>
           <div className="text-right text-xs text-[#86948a] md:mt-3 md:text-left"><div className="text-[#dae2fd]">{me.displayName}</div>{me.role === 'platform_admin' ? 'Administrator' : 'Support'}</div>

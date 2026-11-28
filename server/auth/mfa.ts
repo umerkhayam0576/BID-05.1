@@ -14,7 +14,7 @@ import { newSecret, otpauthUrl, stepAt, verifyCode } from './totp'
  * - Who must use it: people whose role in any company is in MFA_REQUIRED_ROLES (default owner, admin, finance). It is enforced when
  *   MFA_ENFORCEMENT=on, and by default in production (off in development and tests). Enforcement blocks the API until it is set up.
  */
-export const ISSUER = 'BidExact'
+export const ISSUER = 'Refay Management'
 export const CHALLENGE_TTL_MS = 5 * 60 * 1000
 export const MAX_CHALLENGE_ATTEMPTS = 5
 export const RECOVERY_CODE_COUNT = 10

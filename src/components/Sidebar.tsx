@@ -93,7 +93,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
           <div>
             <div className="text-sm font-bold tracking-tight text-white flex items-center gap-1.5">
-              Bid Exact LLC
+              Refay Management LLC
             </div>
             <div className="text-[10px] font-mono tracking-widest text-[#4edea3] uppercase font-semibold">
               Estimating Tech
@@ -125,7 +125,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <span className="text-[9px] font-mono font-bold text-[#f0b44d]">SAMPLE</span>
             </div>
           </div>
-          <div className="text-xs font-semibold text-[#dae2fd]">Bid Exact LLC</div>
+          <div className="text-xs font-semibold text-[#dae2fd]">Refay Management LLC</div>
           <div className="text-[11px] text-[#86948a] mb-2">Active Enterprise Workspace</div>
           <button
             onClick={() => {

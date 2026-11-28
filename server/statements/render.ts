@@ -41,7 +41,7 @@ export function emailText(f: StatementFigures, id: string, hash: string, opts: {
   lines.push(opts.protectedPdf ? 'The attached PDF holds the full detail, line by line. It is password protected with the password set in Settings.' : 'The attached PDF holds the summary and every line; the CSV holds every line for a spreadsheet.')
   lines.push('', 'Keep this email. If the portal is ever unavailable, or you want to check it, compare these figures with the statement of the same month in the portal.', `Statement ID: ${id}`, `Fingerprint (SHA-256 of the figures): ${hash}`)
   if (opts.link) lines.push('', `Open the portal: ${opts.link}`)
-  lines.push('', 'You can change who receives this, or turn it off, under Settings > Monthly statements.', '', 'BidExact')
+  lines.push('', 'You can change who receives this, or turn it off, under Settings > Monthly statements.', '', 'Refay Management')
   return lines.join('\n')
 }
 

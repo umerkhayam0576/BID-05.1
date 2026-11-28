@@ -1,6 +1,6 @@
-# BidExact Mobile (iPhone and Android)
+# Refay Management Mobile (iPhone and Android)
 
-The BidExact phone app. One code base builds for iPhone/iPad and Android (React Native with Expo). It lives in its own folder (`mobile-app/`) with its own packages, and talks to the same BidExact server as the website, so what people do on the phone is the same real, shared, permissioned data.
+The Refay Management phone app. One code base builds for iPhone/iPad and Android (React Native with Expo). It lives in its own folder (`mobile-app/`) with its own packages, and talks to the same Refay Management server as the website, so what people do on the phone is the same real, shared, permissioned data.
 
 > Status: built and checked on a computer (type-check, 17 logic tests, 12 screen tests that draw each main screen and press its buttons against a stand-in server, and a full build of the Android and iPhone bundles). **It has not yet been run on a real phone or simulator** — that, and the store builds, are done with the steps below.
 
@@ -44,7 +44,7 @@ You need Node 20+ and, to see it on a phone, the **Expo Go** app or a developmen
 ```bash
 cd mobile-app
 npm install
-cp .env.example .env.local        # then set EXPO_PUBLIC_API_URL to your BidExact server
+cp .env.example .env.local        # then set EXPO_PUBLIC_API_URL to your Refay Management server
 npx expo start                    # scan the QR code with a phone on the same Wi-Fi
 ```
 
@@ -60,7 +60,7 @@ Expo Go cannot run everything (Face ID, remote push and some security modules ne
 
 ### The server side
 
-The phone app needs these on the BidExact server (see `docs/MOBILE_APP.md`):
+The phone app needs these on the Refay Management server (see `docs/MOBILE_APP.md`):
 
 - `APP_URL` (public https address), `INTEGRATION_ENCRYPTION_KEY`
 - optional: `MOBILE_MIN_APP_VERSION`, `MOBILE_IDLE_LOCK_SECONDS`, `MOBILE_BLOCK_COMPROMISED`, `MOBILE_PUSH_SHOW_DETAILS`
@@ -92,4 +92,4 @@ Always include a backup pin and a way to ship an app update before the primary k
 - **Two-step sign-in (one-time codes)** does not exist on the web yet, so it is not in the app either.
 - Google, Microsoft, Plaid and push connections have been tested against stand-ins for those services, not against the real ones.
 - Not on the phone yet: creating or editing projects and tasks, uploading deliverable files, sales and calls, HR and payroll administration. Use the website for those.
-- The icons and splash image are the starter ones; replace them with BidExact artwork before a store build.
+- The icons and splash image are the starter ones; replace them with Refay Management artwork before a store build.

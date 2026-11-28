@@ -432,7 +432,7 @@ export function RolePortalHrPreview({ permissionCodes }: RolePortalHrPreviewProp
           <div className="border-b border-[#222a3d] p-5">
             <div className="flex items-center gap-3">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#4edea3]/10 text-[#4edea3]"><ShieldCheck className="h-5 w-5" /></div>
-              <div><p className="text-sm font-bold text-white">HR workspace</p><p className="text-[10px] uppercase tracking-widest text-[#4edea3]">Bid Exact LLC</p></div>
+              <div><p className="text-sm font-bold text-white">HR workspace</p><p className="text-[10px] uppercase tracking-widest text-[#4edea3]">Refay Management LLC</p></div>
             </div>
           </div>
           <div className="border-b border-[#222a3d] p-4"><p className="text-[10px] uppercase tracking-widest text-[#86948a]">Previewing role</p><p className="mt-1 text-sm font-semibold text-white">Selected workspace role</p><p className="text-[11px] text-[#86948a]">Permission-scoped preview</p></div>

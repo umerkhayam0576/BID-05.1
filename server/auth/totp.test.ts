@@ -43,7 +43,7 @@ describe('one-time codes', () => {
   })
 
   it('builds the address an authenticator app reads', () => {
-    const url = otpauthUrl('pat@example.test', 'BidExact', 'ABCDEF')
-    expect(url).toBe('otpauth://totp/BidExact%3Apat%40example.test?secret=ABCDEF&issuer=BidExact&algorithm=SHA1&digits=6&period=30')
+    const url = otpauthUrl('pat@example.test', 'Refay Management', 'ABCDEF')
+    expect(url).toBe('otpauth://totp/Refay%20Management%3Apat%40example.test?secret=ABCDEF&issuer=Refay%20Management&algorithm=SHA1&digits=6&period=30')
   })
 })

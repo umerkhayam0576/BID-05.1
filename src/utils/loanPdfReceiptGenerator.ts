@@ -28,13 +28,13 @@ export function generateLoanPaymentPdf(receipt: LoanPaymentReceiptData): jsPDF {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(18);
   doc.setTextColor(255, 255, 255);
-  doc.text('BID EXACT LLC', margin, 18);
+  doc.text('REFAY MANAGEMENT LLC', margin, 18);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
   doc.setTextColor(148, 163, 184); // slate-400
   doc.text('TREASURY & PAYROLL FINANCE OPERATIONS', margin, 24);
-  doc.text('100 Enterprise Blvd, Suite 400 • Chicago, IL 60601 • finance@bidexact.com', margin, 29);
+  doc.text('100 Enterprise Blvd, Suite 400 • Chicago, IL 60601 • finance@refaymanagement.com', margin, 29);
 
   // Receipt Title & Badge on Right
   doc.setFont('helvetica', 'bold');
@@ -78,7 +78,7 @@ export function generateLoanPaymentPdf(receipt: LoanPaymentReceiptData): jsPDF {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
   doc.setTextColor(15, 23, 42);
-  doc.text('Bid Exact LLC', margin + 5, y + 14);
+  doc.text('Refay Management LLC', margin + 5, y + 14);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
@@ -106,7 +106,7 @@ export function generateLoanPaymentPdf(receipt: LoanPaymentReceiptData): jsPDF {
   doc.setFontSize(8.5);
   doc.setTextColor(71, 85, 105);
   doc.text(`Role: ${receipt.borrowerRole || 'Staff Member'}`, rightX + 5, y + 20);
-  doc.text(`Email: ${receipt.borrowerEmail || 'finance@bidexact.com'}`, rightX + 5, y + 26);
+  doc.text(`Email: ${receipt.borrowerEmail || 'finance@refaymanagement.com'}`, rightX + 5, y + 26);
   doc.text(`Facility: ${receipt.loanName} [${receipt.loanId}]`, rightX + 5, y + 32);
 
   y += 46;
@@ -248,7 +248,7 @@ export function generateLoanPaymentPdf(receipt: LoanPaymentReceiptData): jsPDF {
   doc.setTextColor(148, 163, 184);
   const hash = `SHA256:${receipt.receiptNumber}-${receipt.transactionId || 'TXN'}-${receipt.amount}`.toUpperCase();
   doc.text(hash, margin, y + 10);
-  doc.text(`TIMESTAMP: ${receipt.paymentDate}T${receipt.timestamp || '12:00:00'}Z • HOST: treasury.bidexact.internal`, margin, y + 14);
+  doc.text(`TIMESTAMP: ${receipt.paymentDate}T${receipt.timestamp || '12:00:00'}Z • HOST: treasury.refaymanagement.internal`, margin, y + 14);
 
   // Right: Corporate Officer Signature
   doc.setFont('helvetica', 'normal');
@@ -264,7 +264,7 @@ export function generateLoanPaymentPdf(receipt: LoanPaymentReceiptData): jsPDF {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
   doc.setTextColor(100, 116, 139);
-  doc.text('Bid Exact LLC Treasury & Executive Committee', pageWidth - margin, y + 16, { align: 'right' });
+  doc.text('Refay Management LLC Treasury & Executive Committee', pageWidth - margin, y + 16, { align: 'right' });
 
   // Footer Disclaimer
   doc.setFont('helvetica', 'italic');

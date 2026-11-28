@@ -53,7 +53,7 @@ export const LiveBankLinks: React.FC<{ workspaceId: string | null }> = ({ worksp
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="text-sm font-bold text-white flex items-center gap-2"><Landmark className="w-4 h-4 text-[#4edea3]" />Bank Connections</h2>
-          <p className="text-[11px] text-[#86948a]">Real connections. You choose your bank and sign in on the bank&apos;s own page, and BidExact never sees your bank password. New transactions arrive as evidence under Payments &amp; Bank Feeds; nothing is posted to the books until finance matches it.</p>
+          <p className="text-[11px] text-[#86948a]">Real connections. You choose your bank and sign in on the bank&apos;s own page, and Refay Management never sees your bank password. New transactions arrive as evidence under Payments &amp; Bank Feeds; nothing is posted to the books until finance matches it.</p>
         </div>
         {d?.canManage && d.configured && (
           <button type="button" disabled={!!busy} onClick={() => void connect()} className="h-9 px-4 shrink-0 bg-[#4edea3] hover:bg-[#40cf95] text-[#003824] rounded-md text-xs font-semibold disabled:opacity-60">{busy === 'connect' ? 'Opening…' : 'Connect a bank'}</button>

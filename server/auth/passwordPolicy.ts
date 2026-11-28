@@ -11,7 +11,7 @@ const COMMON = new Set([
   'admin', 'admin123', 'administrator', 'root', 'toor', 'changeme', 'changeme123', 'default', 'secret', 'iloveyou', 'monkey', 'dragon', 'football', 'baseball', 'superman',
   'batman', 'master', 'shadow', 'sunshine', 'princess', 'trustno1', 'qwerty', 'qwerty123', 'qwertyuiop', 'qwertyuiop123', 'asdfghjkl', 'asdfghjkl123', 'zxcvbnm', 'zxcvbnm123',
   '1q2w3e4r', '1q2w3e4r5t', '1qaz2wsx', '1qaz2wsx3edc', 'abc123', 'abcd1234', 'abc12345', '123456', '1234567', '12345678', '123456789', '1234567890', '0123456789', '0987654321',
-  '111111', '11111111', '1111111111', '000000', '0000000000', 'aaaaaaaaaa', 'bidexact', 'bidexact123', 'bidexact2024', 'bidexact2025', 'bidexact2026', 'company123', 'company1234',
+  '111111', '11111111', '1111111111', '000000', '0000000000', 'aaaaaaaaaa', 'bidexact', 'bidexact123', 'bidexact2024', 'bidexact2025', 'bidexact2026', 'refay', 'refay123', 'refaymanagement', 'refaymanagement123', 'refaymanagement2025', 'refaymanagement2026', 'company123', 'company1234',
 ])
 
 const squash = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '')

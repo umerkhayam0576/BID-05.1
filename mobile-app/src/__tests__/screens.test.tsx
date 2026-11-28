@@ -336,7 +336,7 @@ describe('today', () => {
     mockWorkspace = workspace({ workspaces: [pending], current: pending })
     mockApi = fakeApi({ ...base(), 'GET /api/home': () => homeFixture() })
     await render(<Today />)
-    expect(await screen.findByText(/Test Co is waiting for BidExact to approve it/)).toBeTruthy()
+    expect(await screen.findByText(/Test Co is waiting for Refay Management to approve it/)).toBeTruthy()
     expect(screen.getByText(/inviting clients, sending email and connecting a bank start once it is approved/)).toBeTruthy()
     // It can still be set up: the usual cards are there.
     expect(await screen.findByText('Reminders today')).toBeTruthy()
@@ -348,7 +348,7 @@ describe('today', () => {
     mockApi = fakeApi({ ...base(), 'GET /api/comms/summary': asked, 'GET /api/home': asked })
     await render(<Today />)
     expect(await screen.findByText(/Test Co is suspended: Unpaid invoices/)).toBeTruthy()
-    expect(screen.getByText(/Nothing in it can be opened until BidExact reactivates it/)).toBeTruthy()
+    expect(screen.getByText(/Nothing in it can be opened until Refay Management reactivates it/)).toBeTruthy()
     expect(asked).not.toHaveBeenCalled()
     expect(screen.queryByText('Reminders today')).toBeNull()
   })

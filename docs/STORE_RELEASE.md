@@ -1,4 +1,4 @@
-# Putting the BidExact phone app in the App Store and Google Play
+# Putting the Refay Management phone app in the App Store and Google Play
 
 The app is one code base (`mobile-app/`) that builds for iPhone/iPad and Android. This is the order of work. Steps marked **YOU** need your accounts or decisions; everything else is already prepared in the repository.
 

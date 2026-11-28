@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { getPref, setPref } from '../platform/secureTokenStore'
 import { useAuth } from './auth'
 
-/** status: pending = waiting for BidExact to approve it; rejected / suspended = stopped by BidExact (statusReason says why); active = normal. */
+/** status: pending = waiting for Refay Management to approve it; rejected / suspended = stopped by Refay Management (statusReason says why); active = normal. */
 export interface Workspace { id: string; name: string; role: string; status: 'pending' | 'active' | 'suspended' | 'rejected'; statusReason: string | null }
 interface WorkspaceState {
   loading: boolean

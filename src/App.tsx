@@ -786,7 +786,7 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
                   <div className="flex items-center gap-1.5 font-mono text-[10px] tracking-wider uppercase text-[#86948a] mb-1">
                     <span>OPERATIONS CORE</span>
                     <span>/</span>
-                    <span>BID EXACT LLC ENTERPRISE</span>
+                    <span>REFAY MANAGEMENT LLC ENTERPRISE</span>
                     <span className="w-1.5 h-1.5 rounded-full bg-[#4edea3] ml-1" />
                   </div>
 

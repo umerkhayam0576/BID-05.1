@@ -1,6 +1,6 @@
 # Studio audit (2026-10-21)
 
-The **Studio** is the detailed working portal of the app: a left-hand menu of 26 screens (overview, workflow automation, treasury, company finance and general ledger, project tracking, employees, employee portal, payroll, commission settings, contractors, time, loans, partner payouts, connected banks, emergency fund, cap table, client portal, clients, RFIs and bids, proposals, invoices, messages, documents and contracts, audit and API keys). It is opened from the demo company ("Bid Exact LLC") in the company workspace.
+The **Studio** is the detailed working portal of the app: a left-hand menu of 26 screens (overview, workflow automation, treasury, company finance and general ledger, project tracking, employees, employee portal, payroll, commission settings, contractors, time, loans, partner payouts, connected banks, emergency fund, cap table, client portal, clients, RFIs and bids, proposals, invoices, messages, documents and contracts, audit and API keys). It is opened from the demo company ("Refay Management LLC") in the company workspace.
 
 It was checked in a real browser: every screen was opened and every button on each screen was pressed.
 
@@ -40,7 +40,7 @@ Direction agreed in conversation: make the Studio generic (wording configurable 
 
 ## Update (2026-10-21): the Studio for a real company is now live
 
-- **A real company opens its own Studio on its own records.** From the company workspace, "Studio" opens `LiveStudio` (`src/components/studio/LiveStudio.tsx`). Nothing in it is sample data. The demo company ("Bid Exact LLC") still opens the sample Studio described above.
+- **A real company opens its own Studio on its own records.** From the company workspace, "Studio" opens `LiveStudio` (`src/components/studio/LiveStudio.tsx`). Nothing in it is sample data. The demo company ("Refay Management LLC") still opens the sample Studio described above.
 - **Needs attention (the first screen):** active projects, late projects, deliverables still to do, RFIs waiting on you, approvals waiting on you, and the list of projects in delivery with open tasks and deliverables. Work done by employees in the project screens appears here by itself (it refreshes every 30 seconds).
 - **RFIs are now real** (`server/projects/rfis.ts`, table `app_project_rfis`): either the client asks the company or the company asks the client. Each has a number per project, a responder, a respond-by date, and notifications. The list shows what is waiting on the signed-in person, and what is overdue. Only the named responder (or a project manager) answers a client question; only a client user on the project answers a company question; clients see only their own projects. Raising, answering and closing are in the audit trail.
 - **Money areas** (expenses and advances, loans, payments and bank feeds, budgets and ledger, partners, payroll, approvals) open the same live panels as the company workspace.
