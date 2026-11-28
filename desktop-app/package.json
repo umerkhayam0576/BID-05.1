@@ -1,0 +1,51 @@
+{
+  "name": "bidexact-desktop",
+  "productName": "BidExact",
+  "version": "1.0.0",
+  "description": "BidExact portal for Windows and Mac: the same portal, in its own window, with desktop alerts.",
+  "main": "src/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/",
+    "smoke": "electron . --smoke",
+    "dist:win": "electron-builder --win nsis",
+    "dist:mac": "electron-builder --mac dmg",
+    "dist:dir": "electron-builder --dir"
+  },
+  "devDependencies": {
+    "electron": "^39.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "com.bidexact.portal",
+    "productName": "BidExact",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "src/**/*",
+      "app.config.json",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "mac": {
+      "category": "public.app-category.business",
+      "target": [
+        "dmg"
+      ]
+    }
+  },
+  "allowScripts": {
+    "electron@39.8.10": true
+  }
+}
