@@ -122,12 +122,14 @@ describe('sending', () => {
   })
 
   it('can also email them, once each, and says how many', async () => {
-    const sent = await post('/announcements', { title: 'New feature: monthly statements', body: 'Every month you now get a saved copy of your books.', scope: 'company', companyId: globex.id, audience: 'staff', sendEmail: true })
+    const sent = await post('/announcements', { title: 'A new feature is available', body: 'Every month you now get a saved copy of your books.', scope: 'company', companyId: globex.id, audience: 'staff', sendEmail: true })
     expect(sent.body).toMatchObject({ people: 2, emailed: 2 })
     const jobs = await db.select().from(schema.jobs).where(like(schema.jobs.dedupeKey, `announcement:${sent.body.id}:%`))
     expect(jobs).toHaveLength(2)
     expect(jobs.every((j: { kind: string; workspaceId: string | null }) => j.kind === 'plain_email' && j.workspaceId === null)).toBe(true)
     const to = jobs.map((j: { payload: { to: string } }) => j.payload.to).sort()
     expect(to).toEqual([await emailOf(globex.users.owner), await emailOf(globex.users.worker)].sort())
+    // The queue is shared with other test files; leave no mail behind for them to send.
+    await db.delete(schema.jobs).where(like(schema.jobs.dedupeKey, 'announcement:%'))
   })
 })

@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm'
 import { db } from '../db'
-import { companySubscriptions, memberships, platformInvoices, platformPlans, platformSettings, users, workspaces } from '../db/app-schema'
+import { companySubscriptions, memberships, notifications, platformInvoices, platformPlans, platformSettings, users, workspaces } from '../db/app-schema'
 import { isDeliverableAddress } from '../jobs/email'
 import { enqueue } from '../jobs/queue'
 import { appendPlatformEvent } from './audit'
@@ -22,6 +22,7 @@ export const LEAD_DAYS = 7
 export const PAST_DUE_AFTER_DAYS = 7
 const AUTO = 'auto_billing'
 const AUTO_LAST_DAY = 'auto_billing_last_day'
+const PAY_HOW = 'payment_instructions'
 
 const iso = (d: Date) => d.toISOString().slice(0, 10)
 const utc = (s: string) => new Date(`${s}T00:00:00Z`)
@@ -38,6 +39,24 @@ const periodEnd = (start: string, interval: 'month' | 'year') => addDays(addInte
 export async function autoBillingOn(): Promise<boolean> {
   const [row] = await db.select({ value: platformSettings.value }).from(platformSettings).where(eq(platformSettings.key, AUTO)).limit(1)
   return (row?.value as { enabled?: boolean } | undefined)?.enabled === true
+}
+
+/** How a company should pay (bank details, a payment link): written once by the platform and shown on invoices, in emails and to the company's owners. */
+export async function getPaymentInstructions(): Promise<string> {
+  const [row] = await db.select({ value: platformSettings.value }).from(platformSettings).where(eq(platformSettings.key, PAY_HOW)).limit(1)
+  return typeof (row?.value as { text?: string } | undefined)?.text === 'string' ? (row!.value as { text: string }).text : ''
+}
+
+export async function setPaymentInstructions(actor: PlatformIdentity, text: unknown) {
+  if (typeof text !== 'string') throw new PlatformActionError(400, 'Write how companies should pay')
+  const clean = text.replace(/\r/g, '').trim().slice(0, 1000)
+  await db.transaction(async (tx: any) => {
+    const now = new Date()
+    await tx.insert(platformSettings).values({ key: PAY_HOW, value: { text: clean }, updatedByUserId: actor.userId, updatedAt: now })
+      .onConflictDoUpdate({ target: platformSettings.key, set: { value: { text: clean }, updatedByUserId: actor.userId, updatedAt: now } })
+    await appendPlatformEvent({ actorUserId: actor.userId, actorRole: actor.role, action: 'platform.payment_instructions_changed', targetType: 'setting', targetId: PAY_HOW, details: { length: clean.length } }, tx)
+  })
+  return { text: clean }
 }
 
 export async function setAutoBilling(actor: PlatformIdentity, enabled: unknown) {
@@ -79,8 +98,23 @@ async function lastPeriodEndOf(tx: any, workspaceId: string): Promise<string | n
   return row?.end ?? null
 }
 
+/** Tells the company's owners and admins in the app that an invoice has been issued. A failure here never undoes the invoice. */
+async function noticeInvoiceIssued(invoice: typeof platformInvoices.$inferSelect) {
+  try {
+    const people = await db.select({ userId: memberships.userId }).from(memberships).where(and(eq(memberships.workspaceId, invoice.workspaceId), eq(memberships.status, 'active'), inArray(memberships.role, ['owner', 'admin']))) as Array<{ userId: string }>
+    if (!people.length) return
+    await db.insert(notifications).values(people.map((p) => ({ workspaceId: invoice.workspaceId, recipientUserId: p.userId, type: 'platform_invoice', title: `New invoice ${invoice.invoiceNumber}`, body: `${invoice.amount} ${invoice.currency} for ${invoice.planName}, due ${invoice.dueOn}. See Settings, Plan and billing.`, entityType: 'platform_invoice', entityId: invoice.id })))
+  } catch (error) { console.error('[billing] could not notify the owners', error instanceof Error ? error.message : error) }
+}
+
 /** Creates the next invoice for a company. `actor` is null for the automatic run. */
 export async function createInvoice(actor: PlatformIdentity | null, workspaceId: string, now = new Date()) {
+  const invoice = await createInvoiceRecord(actor, workspaceId, now)
+  await noticeInvoiceIssued(invoice)
+  return invoice
+}
+
+async function createInvoiceRecord(actor: PlatformIdentity | null, workspaceId: string, now: Date) {
   if (!UUID.test(workspaceId)) throw new PlatformActionError(404, 'Company not found')
   const today = iso(now)
   try {
@@ -160,12 +194,13 @@ export async function sendInvoice(actor: PlatformIdentity, id: string, now = new
     .where(and(eq(memberships.workspaceId, invoice.workspaceId), eq(memberships.role, 'owner'), eq(memberships.status, 'active'), eq(users.status, 'active'))) as Array<{ id: string; email: string }>
   const to = owners.filter((o) => isDeliverableAddress(o.email))
   if (to.length === 0) throw new PlatformActionError(409, 'This company has no owner with a valid email address')
+  const instructions = await getPaymentInstructions()
   const late = invoice.dueOn < today
   const subject = `${late ? 'Payment overdue: ' : ''}Invoice ${invoice.invoiceNumber} from Refay Management`
   const text = [
     `Invoice ${invoice.invoiceNumber} for ${company?.name ?? 'your company'}`, '',
     `Plan: ${invoice.planName}`, `Period: ${invoice.periodStart} to ${invoice.periodEnd}`, `Amount: ${invoice.amount} ${invoice.currency}`, `Due: ${invoice.dueOn}${late ? ' (this is now overdue)' : ''}`, '',
-    'Please pay by the due date and reply to this email with the payment reference so we can mark it paid.', '', 'Refay Management',
+    ...(instructions ? ['How to pay:', instructions, ''] : []), 'Please pay by the due date and reply to this email with the payment reference so we can mark it paid.', '', 'Refay Management',
   ].join('\n')
   for (const o of to) await enqueue({ kind: 'plain_email', dedupeKey: `platform-invoice:${id}:${o.id}:${today}`, payload: { to: o.email, subject, text } })
   await db.update(platformInvoices).set({ lastSentAt: now, updatedAt: now }).where(eq(platformInvoices.id, id))
@@ -210,7 +245,7 @@ export async function getBilling(now = new Date()) {
   }
   upcoming.sort((a, b) => String(a.periodStart).localeCompare(String(b.periodStart)))
   return {
-    autoBilling: await autoBillingOn(), dueDays: DUE_DAYS,
+    autoBilling: await autoBillingOn(), dueDays: DUE_DAYS, paymentInstructions: await getPaymentInstructions(),
     summary: {
       outstanding: sumBy(open), overdue: sumBy(open.filter((i) => i.overdue)), overdueCount: open.filter((i) => i.overdue).length, openCount: open.length,
       paidLast30Days: sumBy(invoices.filter((i) => i.status === 'paid' && i.paidOn && i.paidOn >= monthAgo)),

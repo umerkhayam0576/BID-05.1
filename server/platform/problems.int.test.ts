@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import request from 'supertest'
-import { eq } from 'drizzle-orm'
+import { eq, like } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { assertTestDatabase, bearer, createTenant, type TestTenant, type TestUser } from '../testing/fixtures'
 import { codeForStep, stepAt } from '../auth/totp'
@@ -57,7 +57,8 @@ beforeAll(async () => {
   other = await createTenant('Trouble Other Co', { boss: 'OWNER' })
 })
 beforeEach(() => resetRateLimits())
-afterAll(() => {
+afterAll(async () => {
+  await db.delete(schema.jobs).where(like(schema.jobs.dedupeKey, 'problems-test-%'))
   if (keep.key === undefined) delete process.env.INTEGRATION_ENCRYPTION_KEY; else process.env.INTEGRATION_ENCRYPTION_KEY = keep.key
 })
 

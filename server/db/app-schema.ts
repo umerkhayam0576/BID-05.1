@@ -3270,3 +3270,68 @@ export const platformInvoices = pgTable('app_platform_invoices', {
   periodCheck: check('app_platform_invoices_period_check', sql`${table.periodEnd} >= ${table.periodStart}`),
   currencyCheck: check('app_platform_invoices_currency_check', sql`${table.currency} ~ '^[A-Z]{3}$'`),
 }))
+
+// One row per backup attempt: when, whether it worked, what files it made and whether the copy was checked. The backups themselves live in BACKUP_DIR,
+// never in the database. Status and sizes only; nothing from inside a company.
+export const backupRuns = pgTable('app_backup_runs', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  startedAt: timestamp('started_at', { withTimezone: true }).defaultNow().notNull(),
+  finishedAt: timestamp('finished_at', { withTimezone: true }),
+  // scheduled = the daily run; manual = an administrator asked for one.
+  trigger: text('trigger').default('scheduled').notNull(),
+  triggeredByUserId: text('triggered_by_user_id'),
+  status: text('status').default('running').notNull(),
+  // The folder name inside BACKUP_DIR and the files in it: [{ name, kind: database | files | uploads, bytes }].
+  folder: text('folder'),
+  artifacts: jsonb('artifacts').default([]).notNull(),
+  encrypted: boolean('encrypted').default(false).notNull(),
+  // The database copy was read back and its table list checked.
+  verified: boolean('verified').default(false).notNull(),
+  // none | ok | failed: the optional command that copies the backup somewhere else.
+  copyStatus: text('copy_status').default('none').notNull(),
+  error: text('error'),
+  purgedAt: timestamp('purged_at', { withTimezone: true }),
+}, (table) => ({
+  startedIndex: index('app_backup_runs_started_idx').on(table.startedAt),
+  // Only one backup can be running at a time, however many tried to start together.
+  oneRunning: uniqueIndex('app_backup_runs_one_running_idx').on(table.status).where(sql`${table.status} = 'running'`),
+  statusCheck: check('app_backup_runs_status_check', sql`${table.status} in ('running', 'succeeded', 'failed')`),
+  triggerCheck: check('app_backup_runs_trigger_check', sql`${table.trigger} in ('scheduled', 'manual')`),
+  copyCheck: check('app_backup_runs_copy_check', sql`${table.copyStatus} in ('none', 'ok', 'failed')`),
+}))
+
+// Help requests from a company to Refay Management, and the conversation about each. A request is written by the company on purpose; nothing else from
+// inside the company is attached to it. open = waiting for the platform; answered = the platform replied; closed.
+export const supportTickets = pgTable('app_support_tickets', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  createdByUserId: text('created_by_user_id').notNull(),
+  subject: text('subject').notNull(),
+  category: text('category').default('question').notNull(),
+  status: text('status').default('open').notNull(),
+  lastMessageAt: timestamp('last_message_at', { withTimezone: true }).defaultNow().notNull(),
+  // Someone on the other side has written since this side last looked.
+  companyUnread: boolean('company_unread').default(false).notNull(),
+  platformUnread: boolean('platform_unread').default(true).notNull(),
+  closedAt: timestamp('closed_at', { withTimezone: true }),
+  ...timestamps,
+}, (table) => ({
+  workspaceIndex: index('app_support_tickets_workspace_idx').on(table.workspaceId, table.status),
+  statusIndex: index('app_support_tickets_status_idx').on(table.status, table.lastMessageAt),
+  statusCheck: check('app_support_tickets_status_check', sql`${table.status} in ('open', 'answered', 'closed')`),
+  categoryCheck: check('app_support_tickets_category_check', sql`${table.category} in ('question', 'problem', 'billing', 'other')`),
+}))
+
+export const supportMessages = pgTable('app_support_messages', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  ticketId: uuid('ticket_id').notNull(),
+  workspaceId: uuid('workspace_id').notNull(),
+  authorUserId: text('author_user_id').notNull(),
+  // company = a person in the company; platform = Refay Management staff.
+  authorKind: text('author_kind').notNull(),
+  body: text('body').notNull(),
+  createdAt: timestamps.createdAt,
+}, (table) => ({
+  ticketIndex: index('app_support_messages_ticket_idx').on(table.ticketId, table.createdAt),
+  kindCheck: check('app_support_messages_kind_check', sql`${table.authorKind} in ('company', 'platform')`),
+}))

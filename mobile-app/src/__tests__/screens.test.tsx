@@ -1190,3 +1190,65 @@ describe('personal monthly statements', () => {
     await waitFor(() => expect(mockApi.calls.find((c) => c.path.endsWith('/settings'))?.body).toEqual({ extraRecipients: ['me@mail.test', 'you@mail.test'] }))
   })
 })
+
+describe('plan and billing', () => {
+  const PlanBilling = require('../app/plan-billing').default
+  const payload = {
+    plan: { name: 'Team', status: 'active', price: '120.00', currency: 'USD', interval: 'month', trialEndsOn: null, renewsOn: '2026-12-01' },
+    usage: { seats: { used: 3, waiting: 1, limit: 10 }, storage: { usedBytes: 5 * 1024 * 1024, limitBytes: 500 * 1024 * 1024 } },
+    invoices: [{ id: 'i1', number: 'INV-2026-00007', periodStart: '2026-11-01', periodEnd: '2026-11-30', amount: '120.00', currency: 'USD', status: 'open', dueOn: '2026-11-15', paidOn: null, overdue: true }],
+    owed: [{ currency: 'USD', amount: '120.00' }], overdueCount: 1, howToPay: 'Bank: Example Bank\nAccount: 123-456',
+  }
+
+  it('shows the plan, what is used, the invoices with what is overdue, and how to pay', async () => {
+    mockApi = fakeApi({ 'GET /api/billing': () => payload })
+    await render(<PlanBilling />)
+    expect(await screen.findByText('Team')).toBeTruthy()
+    expect(screen.getByText('3 of 10 (+1 invited)')).toBeTruthy()
+    expect(screen.getByText('INV-2026-00007')).toBeTruthy()
+    expect(screen.getByText('Overdue')).toBeTruthy()
+    expect(screen.getByText(/1 invoice is overdue/)).toBeTruthy()
+    expect(screen.getByText(/Account: 123-456/)).toBeTruthy()
+  })
+
+  it('says so when the company has no plan yet', async () => {
+    mockApi = fakeApi({ 'GET /api/billing': () => ({ ...payload, plan: null, usage: null, invoices: [], owed: [], overdueCount: 0, howToPay: '' }) })
+    await render(<PlanBilling />)
+    expect(await screen.findByText(/not on a plan yet/)).toBeTruthy()
+  })
+})
+
+describe('support requests', () => {
+  const Support = require('../app/support-requests').default
+  const list = { seesAll: false, requests: [{ id: 'r1', subject: 'Invoice PDF will not open', category: 'question', status: 'answered', by: 'Ann Lee', mine: true, lastMessageAt: '2026-11-28T10:00:00Z', newReply: true }] }
+  const detail = { id: 'r1', subject: 'Invoice PDF will not open', status: 'answered', by: 'Ann Lee', messages: [
+    { id: 'm1', fromPlatform: false, author: 'Ann Lee', body: 'The PDF is blank on my phone.', createdAt: '2026-11-28T09:00:00Z' },
+    { id: 'm2', fromPlatform: true, author: 'Refay Management support', body: 'Please update the app.', createdAt: '2026-11-28T10:00:00Z' },
+  ] }
+
+  it('lists the requests with a new reply, opens one, and sends a reply', async () => {
+    const replied = jest.fn(() => ({ status: 'open' }))
+    mockApi = fakeApi({ 'GET /api/support-requests': () => list, 'GET /api/support-requests/r1': () => detail, 'POST /api/support-requests/r1/reply': replied })
+    await render(<Support />)
+    expect(await screen.findByText('Invoice PDF will not open')).toBeTruthy()
+    expect(screen.getByText('New reply')).toBeTruthy()
+    await fireEvent.press(screen.getByLabelText('Invoice PDF will not open'))
+    expect(await screen.findByText('Please update the app.')).toBeTruthy()
+    expect(screen.getByText(/Refay Management support/)).toBeTruthy()
+    await fireEvent.changeText(screen.getByLabelText('Your reply'), 'Thanks, fixed.')
+    await fireEvent.press(screen.getByRole('button', { name: 'Send reply' }))
+    await waitFor(() => expect(mockApi.calls.find((c) => c.path === '/api/support-requests/r1/reply')?.body).toEqual({ workspaceId: 'w1', body: 'Thanks, fixed.' }))
+  })
+
+  it('sends a new request, and will not send an empty one', async () => {
+    mockApi = fakeApi({ 'GET /api/support-requests': () => ({ seesAll: false, requests: [] }), 'POST /api/support-requests': () => ({ id: 'r9' }), 'GET /api/support-requests/r9': () => ({ ...detail, id: 'r9', subject: 'Help', status: 'open', messages: [] }) })
+    await render(<Support />)
+    expect(await screen.findByText('No requests yet.')).toBeTruthy()
+    await fireEvent.press(screen.getByRole('button', { name: 'New request' }))
+    expect(screen.getByRole('button', { name: 'Send request' })).toBeDisabled()
+    await fireEvent.changeText(screen.getByLabelText('Subject'), 'Help with invoices')
+    await fireEvent.changeText(screen.getByLabelText('Tell us more'), 'I need help.')
+    await fireEvent.press(screen.getByRole('button', { name: 'Send request' }))
+    await waitFor(() => expect(mockApi.calls.find((c) => c.path === '/api/support-requests' && c.method === 'POST')?.body).toMatchObject({ workspaceId: 'w1', subject: 'Help with invoices', category: 'question', body: 'I need help.' }))
+  })
+})

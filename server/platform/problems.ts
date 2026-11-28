@@ -3,6 +3,7 @@ import { db } from '../db'
 import { jobs, schedulerRuns, workspaces } from '../db/app-schema'
 import { emailConfigured } from '../jobs/email'
 import { STUCK_AFTER_MS } from '../jobs/queue'
+import { backupStatus } from '../backups/backup'
 import { appendPlatformEvent } from './audit'
 import { PlatformActionError } from './companies'
 import type { PlatformIdentity } from './access'
@@ -78,6 +79,7 @@ export async function getProblems(now = new Date()) {
     generatedAt: now.toISOString(),
     scheduler: { running: newestScan !== null && now.getTime() - newestScan.getTime() < SCHEDULER_STALE_MS, lastScanAt: newestScan },
     email: { configured: emailConfigured() },
+    backup: await (async () => { const b = await backupStatus(now); return { configured: b.configured, stale: b.stale, ageHours: b.ageHours, copyFailed: b.lastCopyFailed } })(),
     waiting: { count: waiting?.n ?? 0, oldestMinutes: waiting?.oldest ? Math.max(0, Math.round((now.getTime() - new Date(waiting.oldest).getTime()) / 60_000)) : 0 },
     totals: { ...totals, all: rows.length },
     categories: (Object.keys(CATEGORIES) as ProblemCategory[]).filter((c) => categories.has(c)).map((key) => ({ key, ...CATEGORIES[key], count: categories.get(key)! })),

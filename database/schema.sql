@@ -319,6 +319,25 @@ CREATE TABLE "app_automation_settings" (
 	CONSTRAINT "app_automation_settings_workspace_key_unique" UNIQUE("workspace_id","key")
 );
 
+CREATE TABLE "app_backup_runs" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"started_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"finished_at" timestamp with time zone,
+	"trigger" text DEFAULT 'scheduled' NOT NULL,
+	"triggered_by_user_id" text,
+	"status" text DEFAULT 'running' NOT NULL,
+	"folder" text,
+	"artifacts" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"encrypted" boolean DEFAULT false NOT NULL,
+	"verified" boolean DEFAULT false NOT NULL,
+	"copy_status" text DEFAULT 'none' NOT NULL,
+	"error" text,
+	"purged_at" timestamp with time zone,
+	CONSTRAINT "app_backup_runs_status_check" CHECK ("app_backup_runs"."status" in ('running', 'succeeded', 'failed')),
+	CONSTRAINT "app_backup_runs_trigger_check" CHECK ("app_backup_runs"."trigger" in ('scheduled', 'manual')),
+	CONSTRAINT "app_backup_runs_copy_check" CHECK ("app_backup_runs"."copy_status" in ('none', 'ok', 'failed'))
+);
+
 CREATE TABLE "app_bank_links" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"workspace_id" uuid NOT NULL,
@@ -2591,6 +2610,34 @@ CREATE TABLE "app_support_access_grants" (
 	CONSTRAINT "app_support_access_grants_hours_check" CHECK ("app_support_access_grants"."requested_hours" between 1 and 24)
 );
 
+CREATE TABLE "app_support_messages" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"ticket_id" uuid NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"author_user_id" text NOT NULL,
+	"author_kind" text NOT NULL,
+	"body" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_support_messages_kind_check" CHECK ("app_support_messages"."author_kind" in ('company', 'platform'))
+);
+
+CREATE TABLE "app_support_tickets" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"created_by_user_id" text NOT NULL,
+	"subject" text NOT NULL,
+	"category" text DEFAULT 'question' NOT NULL,
+	"status" text DEFAULT 'open' NOT NULL,
+	"last_message_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"company_unread" boolean DEFAULT false NOT NULL,
+	"platform_unread" boolean DEFAULT true NOT NULL,
+	"closed_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_support_tickets_status_check" CHECK ("app_support_tickets"."status" in ('open', 'answered', 'closed')),
+	CONSTRAINT "app_support_tickets_category_check" CHECK ("app_support_tickets"."category" in ('question', 'problem', 'billing', 'other'))
+);
+
 CREATE TABLE "app_telephony_calls" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"workspace_id" uuid NOT NULL,
@@ -2840,6 +2887,8 @@ CREATE INDEX "app_approval_policies_lookup_idx" ON "app_approval_policies" USING
 CREATE INDEX "app_approval_requests_state_idx" ON "app_approval_requests" USING btree ("workspace_id","state","deadline_at");
 CREATE INDEX "app_approval_requests_requester_idx" ON "app_approval_requests" USING btree ("workspace_id","requester_user_id");
 CREATE INDEX "app_approval_requests_linked_idx" ON "app_approval_requests" USING btree ("workspace_id","linked_entity_type","linked_entity_id");
+CREATE INDEX "app_backup_runs_started_idx" ON "app_backup_runs" USING btree ("started_at");
+CREATE UNIQUE INDEX "app_backup_runs_one_running_idx" ON "app_backup_runs" USING btree ("status") WHERE "app_backup_runs"."status" = 'running';
 CREATE INDEX "app_bank_links_workspace_idx" ON "app_bank_links" USING btree ("workspace_id","status");
 CREATE INDEX "app_bid_rfis_workspace_idx" ON "app_bid_rfis" USING btree ("workspace_id","status");
 CREATE INDEX "app_bids_workspace_idx" ON "app_bids" USING btree ("workspace_id","status");
@@ -2921,6 +2970,9 @@ CREATE UNIQUE INDEX "app_service_categories_name_unique" ON "app_service_categor
 CREATE UNIQUE INDEX "app_services_name_unique" ON "app_services" USING btree ("workspace_id",lower("name"));
 CREATE INDEX "app_services_category_idx" ON "app_services" USING btree ("workspace_id","category_id");
 CREATE INDEX "app_support_access_grants_workspace_idx" ON "app_support_access_grants" USING btree ("workspace_id","status");
+CREATE INDEX "app_support_messages_ticket_idx" ON "app_support_messages" USING btree ("ticket_id","created_at");
+CREATE INDEX "app_support_tickets_workspace_idx" ON "app_support_tickets" USING btree ("workspace_id","status");
+CREATE INDEX "app_support_tickets_status_idx" ON "app_support_tickets" USING btree ("status","last_message_at");
 CREATE INDEX "app_telephony_calls_lead_idx" ON "app_telephony_calls" USING btree ("workspace_id","lead_id","created_at");
 CREATE INDEX "app_telephony_calls_owner_idx" ON "app_telephony_calls" USING btree ("workspace_id","owner_user_id","created_at");
 CREATE INDEX "app_telephony_connections_workspace_idx" ON "app_telephony_connections" USING btree ("workspace_id");

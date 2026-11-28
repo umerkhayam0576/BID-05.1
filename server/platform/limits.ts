@@ -64,9 +64,9 @@ type State = 'none' | 'ok' | 'near' | 'full' | 'over'
 const stateOf = (used: number, limit: number | null): State => (limit === null ? 'none' : used > limit ? 'over' : used === limit ? 'full' : used >= limit * NEAR ? 'near' : 'ok')
 const RANK: Record<State, number> = { over: 0, full: 1, near: 2, ok: 3, none: 4 }
 
-export async function usageOverview() {
+export async function usageOverview(only?: string) {
   const enforced = await limitsEnforced()
-  const companies = await db.select({ id: workspaces.id, name: workspaces.name, status: workspaces.status }).from(workspaces).where(inArray(workspaces.status, ['active', 'pending', 'suspended'])).limit(500) as Array<{ id: string; name: string; status: string }>
+  const companies = await db.select({ id: workspaces.id, name: workspaces.name, status: workspaces.status }).from(workspaces).where(and(inArray(workspaces.status, ['active', 'pending', 'suspended']), only ? eq(workspaces.id, only) : sql`true`)).limit(500) as Array<{ id: string; name: string; status: string }>
   if (companies.length === 0) return { enforced, defaultStorageBytes: workspaceQuotaBytes(), companies: [] }
   const ids = companies.map((c) => c.id)
   const people = await db.select({ workspaceId: memberships.workspaceId, staff: sql<number>`count(*) filter (where ${memberships.role} <> 'client')::int`, clients: sql<number>`count(*) filter (where ${memberships.role} = 'client')::int` })

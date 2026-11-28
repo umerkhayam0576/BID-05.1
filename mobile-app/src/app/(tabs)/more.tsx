@@ -38,6 +38,8 @@ export default function MoreScreen() {
     { title: 'Reminders', text: 'Set reminders and mark them done.', path: '/reminders', show: true },
     { title: 'Chat', text: 'Message your team.', path: '/chat', show: staff },
     { title: 'Reports', text: 'Cash, receivables, projects, RFIs and contracts.', path: '/reports', show: staff && ws.can('reports.view', 'finance.view', 'finance.manage', 'projects.manage') },
+    { title: 'Support requests', text: 'Ask Refay Management for help and read the replies.', path: '/support-requests', show: staff },
+    { title: 'Plan and billing', text: 'Your plan with Refay Management, what you use, and your invoices.', path: '/plan-billing', show: staff && ['owner', 'admin'].includes(ws.current?.role ?? '') },
     { title: 'Monthly statements', text: 'A saved copy of each month, emailed to the owners.', path: '/statements', show: staff && ws.can('finance.view', 'finance.manage') },
     { title: 'Bank connections', text: 'Connect a bank so its transactions arrive as payment history.', path: '/bank-links', show: staff && ws.can('finance.manage') },
     { title: 'Connected accounts', text: 'Gmail, Outlook, Google Drive and OneDrive, to send email and save reports from your own accounts.', path: '/connected-apps', show: staff },

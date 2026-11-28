@@ -88,7 +88,8 @@ beforeAll(async () => {
   await turnOnMfa(support.id)
 })
 beforeEach(() => resetRateLimits())
-afterAll(() => {
+afterAll(async () => {
+  await db.delete(schema.jobs).where(like(schema.jobs.dedupeKey, 'platform-invoice:%'))
   if (keep.key === undefined) delete process.env.INTEGRATION_ENCRYPTION_KEY; else process.env.INTEGRATION_ENCRYPTION_KEY = keep.key
 })
 

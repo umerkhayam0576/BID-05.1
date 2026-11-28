@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import type { Response } from 'express'
-import { listPlatformEvents, verifyPlatformChain } from './audit'
+import { appendPlatformEvent, listPlatformEvents, verifyPlatformChain } from './audit'
 import { requirePlatform } from './access'
 import { approveCompany, listCompanies, PlatformActionError, reactivateCompany, rejectCompany, setRegistrationMode, suspendCompany } from './companies'
 import { resetTwoStep, sendPasswordReset, setAccountStatus, signOutEverywhere } from './people'
@@ -11,11 +11,14 @@ import { getDailySummary, setDailySummary } from './summary'
 import { companyDetail, listUsers, platformStats } from './overview'
 import { createPlan, listPlans, setSubscription, updatePlan } from './subscriptions'
 import { getProblems, retryProblems } from './problems'
+import { backupStatus, runBackup } from '../backups/backup'
+import { getForPlatform, listForPlatform, platformCounts, platformReply, platformSetClosed, TicketError } from '../support/tickets'
 import { setLimitsEnforced, usageOverview } from './limits'
-import { createInvoice, getBilling, markPaid, sendInvoice, setAutoBilling, voidInvoice } from './billing'
+import { createInvoice, getBilling, markPaid, sendInvoice, setAutoBilling, setPaymentInstructions, voidInvoice } from './billing'
 import { listAnnouncements, previewAnnouncement, sendAnnouncement } from './announcements'
 
 function fail(res: Response, error: unknown, fallback: string) {
+  if (error instanceof TicketError) return res.status(error.status).json({ error: error.message })
   if (error instanceof PlatformActionError) return res.status(error.status).json({ error: error.message })
   return res.status(500).json({ error: fallback })
 }
@@ -226,4 +229,43 @@ platformRoutes.post('/invoices/:id/void', requirePlatform(['platform_admin']), a
 })
 platformRoutes.post('/invoices/:id/send', requirePlatform(['platform_admin']), async (req, res) => {
   try { res.json(await sendInvoice(req.platform!, req.params.id)) } catch (error) { fail(res, error, 'Could not send the invoice') }
+})
+
+// Automatic backups: the last good one, how old it is, and every attempt. Any platform role may look; starting one now is for administrators.
+platformRoutes.get('/backups', requirePlatform(), async (_req, res) => {
+  try { res.json(await backupStatus()) } catch (error) { fail(res, error, 'Could not load the backups') }
+})
+platformRoutes.post('/backups/run', requirePlatform(['platform_admin']), async (req, res) => {
+  try {
+    const result = await runBackup('manual', req.platform!.userId)
+    await appendPlatformEvent({ actorUserId: req.platform!.userId, actorRole: req.platform!.role, action: result.status === 'succeeded' ? 'platform.backup_started_by_hand' : 'platform.backup_failed', targetType: 'platform', details: { runId: result.id, status: result.status } })
+    res.status(result.status === 'succeeded' ? 201 : 500).json(result)
+  } catch (error) {
+    const status = (error as { status?: number }).status
+    if (status === 409) return res.status(409).json({ error: (error as Error).message })
+    fail(res, error, 'Could not start the backup')
+  }
+})
+platformRoutes.put('/settings/payment-instructions', requirePlatform(['platform_admin']), async (req, res) => {
+  try { res.json(await setPaymentInstructions(req.platform!, req.body?.text)) } catch (error) { fail(res, error, 'Could not save how to pay') }
+})
+
+// Help requests from companies. Platform support and administrators both answer them.
+platformRoutes.get('/support/counts', requirePlatform(), async (_req, res) => {
+  try { res.json(await platformCounts()) } catch (error) { fail(res, error, 'Could not count the requests') }
+})
+platformRoutes.get('/support', requirePlatform(), async (req, res) => {
+  try { res.json(await listForPlatform(req.query.status)) } catch (error) { fail(res, error, 'Could not load the requests') }
+})
+platformRoutes.get('/support/:id', requirePlatform(), async (req, res) => {
+  try { res.json(await getForPlatform(req.params.id)) } catch (error) { fail(res, error, 'Could not load the request') }
+})
+platformRoutes.post('/support/:id/reply', requirePlatform(), async (req, res) => {
+  try { res.status(201).json(await platformReply(req.platform!, req.params.id, req.body?.body)) } catch (error) { fail(res, error, 'Could not send the reply') }
+})
+platformRoutes.post('/support/:id/close', requirePlatform(), async (req, res) => {
+  try { res.json(await platformSetClosed(req.platform!, req.params.id, true)) } catch (error) { fail(res, error, 'Could not close the request') }
+})
+platformRoutes.post('/support/:id/reopen', requirePlatform(), async (req, res) => {
+  try { res.json(await platformSetClosed(req.platform!, req.params.id, false)) } catch (error) { fail(res, error, 'Could not reopen the request') }
 })

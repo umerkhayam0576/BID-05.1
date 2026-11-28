@@ -1083,6 +1083,10 @@ async function main() {
     check('usage and limits: lists companies with their people and files, and says limits are off', await waitForText(adminPage, 'Usage and limits') && await waitForText(adminPage, 'Limits are OFF') && await waitForText(adminPage, 'Stored files'))
     await clickByText(adminPage, 'Billing', 'nav button')
     check('billing: shows what is owed and that automatic billing is off', await waitForText(adminPage, 'Owed now') && await waitForText(adminPage, 'Automatic billing is OFF'))
+    await clickByText(adminPage, 'Backups', 'nav button')
+    check('backups: says plainly that automatic backups are not set up on this server', await waitForText(adminPage, 'Automatic backups are not set up') && await waitForText(adminPage, 'Last good backup'))
+    await clickByText(adminPage, 'Support requests', 'nav button')
+    check('support requests: the inbox opens and says nothing is waiting', await waitForText(adminPage, 'Questions and problems that companies send you') && await waitForText(adminPage, 'Waiting for us'))
 
     // the people & phone directory, and correcting details
     await db.insert(schema.userProfiles).values({ userId: toApprove.users.boss.id, phone: '+1 555 777 8899' }).onConflictDoUpdate({ target: schema.userProfiles.userId, set: { phone: '+1 555 777 8899' } })

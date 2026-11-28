@@ -36,6 +36,12 @@ services:
       AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET in .env}
       INTEGRATION_ENCRYPTION_KEY: ${INTEGRATION_ENCRYPTION_KEY:?set INTEGRATION_ENCRYPTION_KEY in .env}
       FILE_STORAGE_ROOT: /data/private-storage
+      # Automatic daily backups (database, files, photos), checked and encrypted, kept 14 days. Copy them OFF this server too: docs/DEPLOY_WEBAPP.md.
+      BACKUP_DIR: /backups
+      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:?set BACKUP_ENCRYPTION_KEY in .env}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_HOUR_UTC: ${BACKUP_HOUR_UTC:-2}
+      BACKUP_AFTER_COMMAND: ${BACKUP_AFTER_COMMAND:-}
       # Every uploaded file is virus-scanned by the clamav service below. Uploads are refused (never saved unchecked) while it is still starting.
       CLAMAV_HOST: clamav
       CLAMAV_PORT: "3310"
@@ -52,6 +58,7 @@ services:
     volumes:
       - files:/data/private-storage
       - uploads:/app/uploads
+      - backups:/backups
     expose:
       - "3000"
 

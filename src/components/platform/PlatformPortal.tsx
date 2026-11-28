@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { TwoStepSetup } from '../auth/TwoStepSetup';
+import { useLive } from '../employee/live/liveApi';
 import { ActivityView } from './ActivityView';
 import { AnnouncementsView } from './AnnouncementsView';
+import { BackupsView } from './BackupsView';
 import { BillingView } from './BillingView';
 import { ApprovalsView } from './ApprovalsView';
 import { AuditView, SettingsView } from './AuditSettingsViews';
@@ -10,15 +12,16 @@ import { CompanyDetailView } from './CompanyDetailView';
 import { OverviewView } from './OverviewView';
 import { PeopleView } from './PeopleView';
 import { PlansView } from './PlansView';
+import { SupportView } from './SupportView';
 import { UsageView } from './UsageView';
 import { ProblemsView } from './ProblemsView';
 import { platformCall, PlatformError, useStats, useUnread, type PlatformMe } from './platformApi';
 import { card, Loading, Notice, quietButton } from './ui';
 
-type View = 'overview' | 'activity' | 'problems' | 'announcements' | 'usage' | 'billing' | 'approvals' | 'companies' | 'people' | 'plans' | 'audit' | 'settings';
+type View = 'overview' | 'activity' | 'problems' | 'announcements' | 'usage' | 'billing' | 'backups' | 'support' | 'approvals' | 'companies' | 'people' | 'plans' | 'audit' | 'settings';
 
 const NAV: Array<{ key: View; label: string; adminOnly?: boolean }> = [
-  { key: 'overview', label: 'Overview' }, { key: 'activity', label: 'Activity' }, { key: 'problems', label: 'Problems & deliveries' }, { key: 'announcements', label: 'Announcements' }, { key: 'usage', label: 'Usage & limits' }, { key: 'billing', label: 'Billing' }, { key: 'approvals', label: 'Waiting for approval' }, { key: 'companies', label: 'Companies' },
+  { key: 'overview', label: 'Overview' }, { key: 'activity', label: 'Activity' }, { key: 'problems', label: 'Problems & deliveries' }, { key: 'announcements', label: 'Announcements' }, { key: 'usage', label: 'Usage & limits' }, { key: 'billing', label: 'Billing' }, { key: 'backups', label: 'Backups' }, { key: 'support', label: 'Support requests' }, { key: 'approvals', label: 'Waiting for approval' }, { key: 'companies', label: 'Companies' },
   { key: 'people', label: 'People & phones' }, { key: 'plans', label: 'Plans & revenue' }, { key: 'audit', label: 'Audit trail', adminOnly: true }, { key: 'settings', label: 'Settings' },
 ];
 
@@ -73,6 +76,8 @@ function Console({ me, view, setView, companyId, setCompanyId, onLogout, onOpenC
   const waiting = stats?.companies.pending ?? 0;
   const { data: unreadData } = useUnread();
   const unread = unreadData?.unread ?? 0;
+  const { data: supportCounts } = useLive(() => platformCall<{ waiting: number }>('/support/counts'), [], 30_000);
+  const supportWaiting = supportCounts?.waiting ?? 0;
   const go = (next: View) => { setCompanyId(null); setView(next); };
   const openCompany = (id: string) => { setCompanyId(id); setView('companies'); };
 
@@ -94,6 +99,7 @@ function Console({ me, view, setView, companyId, setCompanyId, onLogout, onOpenC
                 className={`flex shrink-0 items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm md:w-full ${on ? 'bg-[#4edea3]/15 text-[#4edea3]' : 'text-[#dae2fd] hover:bg-[#171f33]'}`}>
                 <span>{n.label}</span>
                 {n.key === 'activity' && unread > 0 && <span className="rounded-full bg-[#4edea3] px-1.5 text-[10px] font-semibold text-[#003824]" aria-label={`${unread} new`}>{unread}</span>}
+                {n.key === 'support' && supportWaiting > 0 && <span className="rounded-full bg-[#ffb95f] px-1.5 text-[10px] font-semibold text-[#472a00]" aria-label={`${supportWaiting} waiting`}>{supportWaiting}</span>}
                 {n.key === 'approvals' && waiting > 0 && <span className="rounded-full bg-[#ffb95f] px-1.5 text-[10px] font-semibold text-[#472a00]" aria-label={`${waiting} waiting`}>{waiting}</span>}
               </button>
             );
@@ -113,6 +119,8 @@ function Console({ me, view, setView, companyId, setCompanyId, onLogout, onOpenC
           {view === 'announcements' && <AnnouncementsView canSend={isAdmin} />}
           {view === 'usage' && <UsageView canChange={isAdmin} onOpenCompany={openCompany} />}
           {view === 'billing' && <BillingView canEdit={isAdmin} onOpenCompany={openCompany} />}
+          {view === 'backups' && <BackupsView canRun={isAdmin} />}
+          {view === 'support' && <SupportView onOpenCompany={openCompany} />}
           {view === 'approvals' && <ApprovalsView canDecide={isAdmin} onOpenCompany={openCompany} />}
           {view === 'companies' && (companyId
             ? <CompanyDetailView companyId={companyId} canEdit={isAdmin} onBack={() => setCompanyId(null)} />

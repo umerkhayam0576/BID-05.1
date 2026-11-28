@@ -9,7 +9,7 @@ interface Invoice {
 }
 interface Money { currency: string; amount: string }
 interface Billing {
-  autoBilling: boolean; dueDays: number;
+  autoBilling: boolean; dueDays: number; paymentInstructions: string;
   summary: { outstanding: Money[]; overdue: Money[]; overdueCount: number; openCount: number; paidLast30Days: Money[] };
   invoices: Invoice[];
   upcoming: Array<{ companyId: string; company: string; plan: string; amount: string; currency: string; periodStart: string; periodEnd: string; canInvoiceNow: boolean }>;
@@ -28,6 +28,7 @@ export function BillingView({ canEdit, onOpenCompany }: { canEdit: boolean; onOp
   const [failure, setFailure] = useState('');
   const [paying, setPaying] = useState<string | null>(null);
   const [pay, setPay] = useState({ paidOn: '', method: 'Bank transfer', reference: '' });
+  const [howToPay, setHowToPay] = useState<string | null>(null);
 
   const run = async (key: string, work: () => Promise<string>) => {
     setBusy(key); setNote(''); setFailure('');
@@ -46,6 +47,13 @@ export function BillingView({ canEdit, onOpenCompany }: { canEdit: boolean; onOp
       {failure && <Notice kind="error">{failure}</Notice>}
       {note && <Notice kind="good">{note}</Notice>}
       <Notice kind={data.autoBilling ? 'good' : 'info'}>{data.autoBilling ? `Automatic billing is ON: once a day it creates invoices coming up within a week, turns an invoiced trial into a paying subscription, and marks a subscription past due when an invoice is a week overdue.` : `Automatic billing is OFF: nothing is created or changed on its own. You create, send and mark invoices here. Invoices fall due ${data.dueDays} days after they are issued.`}</Notice>
+
+      <section className={`${card} space-y-2 p-4`}>
+        <h2 className="text-sm font-semibold text-white">How companies pay you</h2>
+        <p className="text-xs text-[#86948a]">Bank details or a payment link. It appears on every invoice, in the invoice email, and on each company&apos;s Plan &amp; billing page.</p>
+        <textarea aria-label="How companies pay" className={`${input} min-h-24`} value={howToPay ?? data.paymentInstructions} maxLength={1000} disabled={!canEdit} onChange={(e) => setHowToPay(e.target.value)} placeholder="Bank name, account number, and a note to use the invoice number as the reference" />
+        {canEdit && howToPay !== null && howToPay !== data.paymentInstructions && <div className="flex gap-2"><button type="button" className={primaryButton} disabled={Boolean(busy)} onClick={() => void run('how', async () => { await platformCall('/settings/payment-instructions', 'PUT', { text: howToPay }); setHowToPay(null); return 'Saved. New invoices and emails use it.'; })}>Save</button><button type="button" className={quietButton} onClick={() => setHowToPay(null)}>Undo</button></div>}
+      </section>
 
       <div className="grid gap-3 sm:grid-cols-3">
         <Stat label="Owed now" value={lines(data.summary.outstanding)} sub={`${data.summary.openCount} open invoice${data.summary.openCount === 1 ? '' : 's'}`} />

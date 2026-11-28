@@ -44,13 +44,36 @@ things on the first real run, and do it on a throw-away server before real custo
 |---|---|
 | See what is running | `docker compose ps` |
 | Read the logs | `docker compose logs -f app` |
-| **Back up (do this every day)** | `docker compose exec -T db pg_dump -U app_user -Fc refay > refay-$(date +%F).dump`, and copy the `files` and `uploads` volumes. Keep the copies on a different machine. See `docs/OPERATIONS.md` section 2. |
+| Backups | They run by themselves every day (next section). Check the **Backups** page in the Platform console. |
 | Update to a new version | `git pull`, `docker compose up -d --build`. If the release added database changes, run the matching `database/*_upgrade.sql` first (the release notes name them; see `docs/OPERATIONS.md` section 6). |
 | Restart | `docker compose restart app` |
 
+## Backups (automatic, but you must also keep a copy elsewhere)
+
+Every day at 02:00 UTC the app makes a backup by itself: the database (`pg_dump`), every stored file, and the uploaded photos. It reads the database copy
+back to check it, **encrypts everything** with `BACKUP_ENCRYPTION_KEY`, keeps 14 days (the three newest good ones are always kept), and records each attempt.
+The Platform console has a **Backups** page (last good backup, size, checked, encrypted, every attempt, and "Back up now"); the Problems page shows a warning when
+the newest good backup is more than 36 hours old.
+
+**A backup that lives only on the same server is not a backup against losing that server.** Copy them elsewhere, either:
+- **Pull them to another computer** each day (you keep the key separately): `scp -r root@SERVER:/var/lib/docker/volumes/<project>_backups/_data /your/backup/folder`
+  (find the exact path with `docker volume inspect <project>_backups`), or run that from a scheduled task on your own PC; or
+- **Push them automatically**: set `BACKUP_AFTER_COMMAND` in `.env` to a command that copies the finished backup (it can use `$BACKUP_FOLDER`, `$BACKUP_DB_FILE`,
+  `$BACKUP_RUN_ID`). The command runs inside the app container, so the tool it uses (for example `rclone` with a cloud storage account) has to be installed there.
+  If it fails, the Backups page says so.
+
+**Keep `BACKUP_ENCRYPTION_KEY` somewhere other than this server.** Without it a backup cannot be opened.
+
+**Restoring** (practise once a month on a spare database; a backup you have never restored is not yet proven):
+1. Copy the backup folder to a computer with the project and PostgreSQL tools. Set `BACKUP_ENCRYPTION_KEY` to the key.
+2. `npm run backup:decrypt -- database.dump.enc` (and `files.tar.gz.enc`, `uploads.tar.gz.enc`).
+3. Make a NEW empty database and load it: `pg_restore --no-owner --dbname "postgresql://user:password@host/newdb" database.dump`. **Never restore over the live database.**
+4. Unpack the files into the storage folder (`tar -xzf files.tar.gz -C /data/private-storage`) and photos into `uploads/`.
+5. Point the app at the new database and check `npx tsx scripts/verifyDatabase.ts`.
+
 ## Before real customers
 
-- A backup that you have **restored once** onto a spare database (`docs/OPERATIONS.md` section 2).
+- A backup that you have **restored once** onto a spare database (see Backups above), and a copy of the backups and the key kept away from this server.
 - Card payments: set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, and point Stripe's webhook at `https://refaymanagement.com/api/stripe/webhook`.
 - Real-service tests (Stripe, banks, Google and Microsoft sign-in, push) are still outstanding; see `.progress/PROGRESS.md`.
 - Only the web app is covered here. The desktop app is pre-pointed at `https://refaymanagement.com`; the phone app is configured separately.

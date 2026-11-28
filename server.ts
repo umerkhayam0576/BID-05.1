@@ -28,6 +28,8 @@ import { rfiRoutes } from './server/projects/rfis'
 import { contractRoutes } from './server/projects/contracts'
 import { reserveRoutes } from './server/reserve/routes'
 import { statementRoutes } from './server/statements/routes'
+import { companyBillingRoutes } from './server/billing/routes'
+import { supportRequestRoutes } from './server/support/ticketRoutes'
 import { requestLog, requestLogEnabled } from './server/middleware/requestLog'
 import { personalStatementRoutes } from './server/statements/personal'
 import { financeOverviewRoutes } from './server/finance/overview'
@@ -138,6 +140,8 @@ export function createApp() {
   app.use('/api/contracts', requireAuthentication, contractRoutes)
   app.use('/api/reserve', requireAuthentication, reserveRoutes)
   app.use('/api/statements', requireAuthentication, statementRoutes)
+  app.use('/api/billing', requireAuthentication, companyBillingRoutes)
+  app.use('/api/support-requests', requireAuthentication, supportRequestRoutes)
   app.use('/api/finance-overview', requireAuthentication, financeOverviewRoutes)
   app.use('/api/home', requireAuthentication, homeRoutes)
   app.use('/api/reports', requireAuthentication, reportRoutes)

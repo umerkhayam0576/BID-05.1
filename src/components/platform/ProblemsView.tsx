@@ -9,6 +9,7 @@ interface Problems {
   generatedAt: string;
   scheduler: { running: boolean; lastScanAt: string | null };
   email: { configured: boolean };
+  backup: { configured: boolean; stale: boolean; ageHours: number | null; copyFailed: boolean };
   waiting: { count: number; oldestMinutes: number };
   totals: { blocked: number; failed: number; dead: number; stuck: number; all: number };
   categories: ProblemCategory[];
@@ -37,7 +38,7 @@ export function ProblemsView({ canRetry, onOpenCompany }: { canRetry: boolean; o
 
   if (loading && !data) return <Loading what="the problems" />;
   if (!data) return <Notice kind="error">{error || 'Could not load the problems'}</Notice>;
-  const healthy = data.totals.all === 0 && data.scheduler.running;
+  const healthy = data.totals.all === 0 && data.scheduler.running && (!data.backup.configured || (!data.backup.stale && !data.backup.copyFailed));
   return (
     <div className="space-y-5">
       <Heading title="Problems and deliveries" note="What is failing in the background across every company: emails that could not be sent (invitations, notices, monthly statements), jobs that stopped, and whether the scheduler is alive. Reasons are plain categories; what a message said or who it was for stays inside the company."
@@ -46,7 +47,8 @@ export function ProblemsView({ canRetry, onOpenCompany }: { canRetry: boolean; o
       {note && <Notice kind="good">{note}</Notice>}
       {healthy && <Notice kind="good">Nothing is failing, and the scheduler is running.</Notice>}
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <Stat label="Backups" value={!data.backup.configured ? 'Not set up' : data.backup.stale ? 'Too old' : data.backup.copyFailed ? 'Not copied' : 'Up to date'} tone={!data.backup.configured ? 'warn' : data.backup.stale || data.backup.copyFailed ? 'bad' : 'good'} sub={data.backup.ageHours === null ? 'No backup yet' : `Last good one ${data.backup.ageHours < 1 ? 'less than an hour' : `${data.backup.ageHours} h`} ago`} />
         <Stat label="Scheduler" value={data.scheduler.running ? 'Running' : 'Not running'} tone={data.scheduler.running ? 'good' : 'bad'} sub={data.scheduler.lastScanAt ? `Last pass ${dayTime(data.scheduler.lastScanAt)}` : 'It has not run yet'} />
         <Stat label="Email" value={data.email.configured ? 'Set up' : 'Not set up'} tone={data.email.configured ? 'good' : 'warn'} sub={data.email.configured ? 'The server can send email' : 'Emails wait until SMTP is configured'} />
         <Stat label="In trouble" value={data.totals.all} tone={data.totals.all ? 'bad' : 'good'} sub={`${data.totals.blocked} waiting on a fix, ${data.totals.dead} gave up, ${data.totals.failed} failed${data.totals.stuck ? `, ${data.totals.stuck} stuck` : ''}`} />

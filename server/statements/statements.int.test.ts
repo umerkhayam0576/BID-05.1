@@ -19,7 +19,13 @@ const as = (who: string, t: TestTenant = co) => bearer(t.users[who])
 const get = (who: string, path = '', t: TestTenant = co) => request(app).get(`/api/statements${path}${path.includes('?') ? '&' : '?'}workspaceId=${t.id}`).set(as(who, t))
 const put = (who: string, body: object, t: TestTenant = co) => request(app).put('/api/statements/settings').set(as(who, t)).send({ workspaceId: t.id, ...body })
 const send = (who: string, period: string, t: TestTenant = co) => request(app).post('/api/statements/send').set(as(who, t)).send({ workspaceId: t.id, period })
-const drain = () => queue.drain(new Date(Date.now() + 2000))
+// The job queue is shared with other test files that also send mail (invoices, notices), so only statement mail counts here.
+const drain = async () => {
+  const result = await queue.drain(new Date(Date.now() + 2000))
+  const keep = inbox.filter((m) => /monthly statement/i.test(decoded(m)))
+  inbox.splice(0, inbox.length, ...keep)
+  return result
+}
 
 interface Captured { to: string[]; raw: string }
 const inbox: Captured[] = []

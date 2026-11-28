@@ -70,6 +70,8 @@ function Shell() {
           <Stack.Screen name="reminders" />
           <Stack.Screen name="reports" />
           <Stack.Screen name="statements" />
+          <Stack.Screen name="plan-billing" />
+          <Stack.Screen name="support-requests" />
           <Stack.Screen name="personal-statements" />
           <Stack.Screen name="bank-links" />
           <Stack.Screen name="chat/index" />

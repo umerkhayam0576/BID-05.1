@@ -23,6 +23,7 @@
     "db:export": "drizzle-kit export --sql > database/schema.sql",
     "db:studio": "drizzle-kit studio",
     "db:seed": "tsx scripts/seed.ts",
+    "backup:decrypt": "tsx scripts/backupDecrypt.ts",
     "platform:grant": "tsx scripts/platformAdmin.ts grant",
     "platform:revoke": "tsx scripts/platformAdmin.ts revoke",
     "platform:list": "tsx scripts/platformAdmin.ts list"
