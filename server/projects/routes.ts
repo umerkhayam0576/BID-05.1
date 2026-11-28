@@ -14,6 +14,7 @@ import {
   projectTasks, projects, securityAlerts, users, workspaces,
 } from '../db/app-schema'
 import { DEFAULT_RULES, ruleLabels, scanWithRules, severityOf, type RuleToggles } from '../../src/shared/messagePolicy'
+import { storageQuotaFor } from '../platform/limits'
 import { FileTooLargeError, InvalidFileError, maxFileBytes, mediaTypeForFileName, openStoredFile, removeStoredFile, safeFileName, storageProviderName, storeFile, workspaceQuotaBytes } from './fileStorage'
 
 /**
@@ -570,7 +571,7 @@ projectRoutes.post('/deliverables/:deliverableId/versions', async (req, res) => 
       if (!['draft', 'revision_requested'].includes(locked.status)) throw new HttpError(409, `A deliverable that is ${locked.status.replace(/_/g, ' ')} cannot take a new version`)
       const [usage] = await tx.select({ bytes: sql<string>`COALESCE(SUM(${deliverableVersions.fileSizeBytes}), 0)::text` })
         .from(deliverableVersions).where(and(eq(deliverableVersions.workspaceId, workspaceId), sql`${deliverableVersions.storageRef} IS NOT NULL`))
-      if (Number(usage?.bytes ?? 0) + stored!.sizeBytes > workspaceQuotaBytes()) throw new HttpError(413, 'Workspace storage quota would be exceeded')
+      if (Number(usage?.bytes ?? 0) + stored!.sizeBytes > await storageQuotaFor(workspaceId)) throw new HttpError(413, 'Workspace storage quota would be exceeded')
       const [duplicate] = await tx.select({ version: deliverableVersions.version }).from(deliverableVersions)
         .where(and(eq(deliverableVersions.deliverableId, locked.id), eq(deliverableVersions.sha256, stored!.sha256))).limit(1)
       if (duplicate) throw new HttpError(409, `This file already exists as version ${duplicate.version}`)
@@ -645,7 +646,7 @@ projectRoutes.get('/storage/usage', async (req, res) => {
     const [usage] = await db.select({ bytes: sql<string>`COALESCE(SUM(${deliverableVersions.fileSizeBytes}), 0)::text` })
       .from(deliverableVersions).where(and(eq(deliverableVersions.workspaceId, workspaceId), sql`${deliverableVersions.storageRef} IS NOT NULL`))
     const usedBytes = Number(usage?.bytes ?? 0)
-    const quotaBytes = workspaceQuotaBytes()
+    const quotaBytes = await storageQuotaFor(workspaceId)
     return res.json({
       provider: storageProviderName(), usedBytes, quotaBytes, maxFileBytes: maxFileBytes(),
       percentUsed: Math.min(100, Math.round((usedBytes / quotaBytes) * 100)),

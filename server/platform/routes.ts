@@ -10,6 +10,10 @@ import { getRegistrationMode } from './companyStatus'
 import { getDailySummary, setDailySummary } from './summary'
 import { companyDetail, listUsers, platformStats } from './overview'
 import { createPlan, listPlans, setSubscription, updatePlan } from './subscriptions'
+import { getProblems, retryProblems } from './problems'
+import { setLimitsEnforced, usageOverview } from './limits'
+import { createInvoice, getBilling, markPaid, sendInvoice, setAutoBilling, voidInvoice } from './billing'
+import { listAnnouncements, previewAnnouncement, sendAnnouncement } from './announcements'
 
 function fail(res: Response, error: unknown, fallback: string) {
   if (error instanceof PlatformActionError) return res.status(error.status).json({ error: error.message })
@@ -170,4 +174,56 @@ platformRoutes.patch('/users/:id', requirePlatform(['platform_admin']), async (r
 })
 platformRoutes.patch('/companies/:id', requirePlatform(['platform_admin']), async (req, res) => {
   try { res.json(await updateCompany(req, req.platform!, req.params.id, req.body ?? {})) } catch (error) { fail(res, error, 'Could not save the change') }
+})
+
+// What is failing in the background across every company (emails not sent, stuck jobs, the scheduler). Counts and plain reasons only. Any platform role may look.
+platformRoutes.get('/problems', requirePlatform(), async (_req, res) => {
+  try { res.json(await getProblems()) } catch (error) { fail(res, error, 'Could not load the problems') }
+})
+
+// Put troubled jobs back in line, for one kind of problem and/or one company. Administrators only; recorded in the platform trail.
+platformRoutes.post('/problems/retry', requirePlatform(['platform_admin']), async (req, res) => {
+  try { res.json(await retryProblems(req.platform!, { category: req.body?.category, companyId: req.body?.companyId })) } catch (error) { fail(res, error, 'Could not retry') }
+})
+
+// Notices from the platform to companies. Any platform role may read the history; sending is for administrators and is recorded in the platform trail.
+platformRoutes.get('/announcements', requirePlatform(), async (_req, res) => {
+  try { res.json({ announcements: await listAnnouncements() }) } catch (error) { fail(res, error, 'Could not load the announcements') }
+})
+
+platformRoutes.post('/announcements/preview', requirePlatform(['platform_admin']), async (req, res) => {
+  try { res.json(await previewAnnouncement(req.body ?? {})) } catch (error) { fail(res, error, 'Could not count who would receive it') }
+})
+
+platformRoutes.post('/announcements', requirePlatform(['platform_admin']), async (req, res) => {
+  try { res.status(201).json(await sendAnnouncement(req.platform!, req.body ?? {})) } catch (error) { fail(res, error, 'Could not send the announcement') }
+})
+
+// What each company uses against its plan, and whether limits are applied or only shown.
+platformRoutes.get('/usage', requirePlatform(), async (_req, res) => {
+  try { res.json(await usageOverview()) } catch (error) { fail(res, error, 'Could not load the usage') }
+})
+
+platformRoutes.put('/settings/enforce-limits', requirePlatform(['platform_admin']), async (req, res) => {
+  try { res.json(await setLimitsEnforced(req.platform!, req.body?.enabled)) } catch (error) { fail(res, error, 'Could not change the setting') }
+})
+
+// What the platform bills each company for its plan. Any platform role may look; creating, sending, marking paid and cancelling are for administrators.
+platformRoutes.get('/billing', requirePlatform(), async (_req, res) => {
+  try { res.json(await getBilling()) } catch (error) { fail(res, error, 'Could not load the billing') }
+})
+platformRoutes.put('/settings/auto-billing', requirePlatform(['platform_admin']), async (req, res) => {
+  try { res.json(await setAutoBilling(req.platform!, req.body?.enabled)) } catch (error) { fail(res, error, 'Could not change the setting') }
+})
+platformRoutes.post('/companies/:id/invoices', requirePlatform(['platform_admin']), async (req, res) => {
+  try { res.status(201).json({ invoice: await createInvoice(req.platform!, req.params.id) }) } catch (error) { fail(res, error, 'Could not create the invoice') }
+})
+platformRoutes.post('/invoices/:id/paid', requirePlatform(['platform_admin']), async (req, res) => {
+  try { res.json({ invoice: await markPaid(req.platform!, req.params.id, req.body ?? {}) }) } catch (error) { fail(res, error, 'Could not mark the invoice paid') }
+})
+platformRoutes.post('/invoices/:id/void', requirePlatform(['platform_admin']), async (req, res) => {
+  try { res.json({ invoice: await voidInvoice(req.platform!, req.params.id, req.body?.reason) }) } catch (error) { fail(res, error, 'Could not cancel the invoice') }
+})
+platformRoutes.post('/invoices/:id/send', requirePlatform(['platform_admin']), async (req, res) => {
+  try { res.json(await sendInvoice(req.platform!, req.params.id)) } catch (error) { fail(res, error, 'Could not send the invoice') }
 })

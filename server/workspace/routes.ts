@@ -11,6 +11,7 @@ import { recordAudit, verifyAuditChain } from '../audit/auditLog'
 import { assertLeaveAvailable, balanceFor, LeaveBalanceError } from '../hr/leaveBalances'
 import { payPayrollRun, PayrollPostingError } from '../hr/payrollPosting'
 import { remainingToSchedule } from '../hr/advances'
+import { assertSeatAvailable } from '../platform/limits';
 import { workspaces, attendanceRecords, auditLogs, clients, departments, employeeCompensation, employees, hrAdvances, hrOffboardings, hrAttendance, hrLeaveRequests, hrPayrollDeductions, hrPayrollItems, hrPayrollRuns, memberships, notifications, projects, projectAccess, reminders, salesActivities, salesLeads, workspaceInvitations, users, roles, permissions, rolePermissions, userRoles } from '../db/app-schema'
 
 export const workspaceRoutes = Router()
@@ -1854,6 +1855,9 @@ workspaceRoutes.post('/invitations', async (req, res) => {
       return res.status(400).json({ error: 'Department and portalRole are only valid for employee invitations' })
     }
 
+    // With limits on, a company at its plan's seat limit cannot invite another employee (people already in plus invitations still waiting).
+    if (role === 'employee') await assertSeatAvailable(workspaceId)
+
     const token = randomBytes(32).toString('base64url')
     const [invite] = await db.insert(workspaceInvitations).values({
       workspaceId,
@@ -1882,7 +1886,7 @@ workspaceRoutes.post('/invitations', async (req, res) => {
     await recordAudit(req, { workspaceId, action: 'invitation.created', entityType: 'invitation', entityId: invite.id, after: { email, role, department, portalRole } })
     return res.status(201).json({ invitation: invite, inviteToken: token })
   } catch (error: any) {
-    const status = error?.status === 403 ? 403 : authzErrorStatus(error)
+    const status = error?.status === 403 || error?.status === 409 ? error.status : authzErrorStatus(error)
     return res.status(status).json({ error: error?.message || 'Failed to create invitation' })
   }
 })

@@ -28,6 +28,7 @@ import { rfiRoutes } from './server/projects/rfis'
 import { contractRoutes } from './server/projects/contracts'
 import { reserveRoutes } from './server/reserve/routes'
 import { statementRoutes } from './server/statements/routes'
+import { requestLog, requestLogEnabled } from './server/middleware/requestLog'
 import { personalStatementRoutes } from './server/statements/personal'
 import { financeOverviewRoutes } from './server/finance/overview'
 import { reportRoutes } from './server/reports/routes'
@@ -80,6 +81,9 @@ export function createApp() {
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean)
+
+  // Optional one-line-per-request log (REQUEST_LOG=on): for finding out whether a request reached this server. Never logs bodies, queries or cookies.
+  if (requestLogEnabled()) app.use(requestLog())
 
   app.use(baseSecurityHeaders)
   app.use((req, res, next) => {

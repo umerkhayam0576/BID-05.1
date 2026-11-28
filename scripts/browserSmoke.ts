@@ -1073,6 +1073,17 @@ async function main() {
     await clickByText(adminPage, 'Audit trail', 'nav button')
     check('audit trail records the decisions and verifies', await waitForText(adminPage, 'Company approved') && await waitForText(adminPage, 'Company rejected') && await clickByText(adminPage, 'Check it has not been tampered with', 'main button') && await waitForText(adminPage, 'Intact'))
 
+    // the four newer screens: problems, announcements, usage and limits, billing
+    await db.insert(schema.jobs).values({ workspaceId: toApprove.id, kind: 'monthly_statement', dedupeKey: `smoke-problem-${Date.now()}`, status: 'blocked', lastError: 'Email is not configured on the server (SMTP_HOST and SMTP_FROM)', attempts: 1, payload: { to: 'private@example.test' } })
+    await clickByText(adminPage, 'Problems & deliveries', 'nav button')
+    check('problems: shows what is stuck in plain words, never the message itself', await waitForText(adminPage, 'Problems and deliveries') && await waitForText(adminPage, 'Email is not set up on the server') && await waitForText(adminPage, 'Monthly statement email') && !(await bodyText(adminPage)).includes('private@example.test'))
+    await clickByText(adminPage, 'Announcements', 'nav button')
+    check('announcements: shows how many people a notice reaches before it is sent', await waitForText(adminPage, 'Send a notice to companies') && await waitForText(adminPage, 'Reaches'))
+    await clickByText(adminPage, 'Usage & limits', 'nav button')
+    check('usage and limits: lists companies with their people and files, and says limits are off', await waitForText(adminPage, 'Usage and limits') && await waitForText(adminPage, 'Limits are OFF') && await waitForText(adminPage, 'Stored files'))
+    await clickByText(adminPage, 'Billing', 'nav button')
+    check('billing: shows what is owed and that automatic billing is off', await waitForText(adminPage, 'Owed now') && await waitForText(adminPage, 'Automatic billing is OFF'))
+
     // the people & phone directory, and correcting details
     await db.insert(schema.userProfiles).values({ userId: toApprove.users.boss.id, phone: '+1 555 777 8899' }).onConflictDoUpdate({ target: schema.userProfiles.userId, set: { phone: '+1 555 777 8899' } })
     await clickByText(adminPage, 'People & phones', 'nav button')

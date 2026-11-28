@@ -2028,6 +2028,23 @@ CREATE TABLE "app_personal_wealth_events" (
 	CONSTRAINT "app_personal_wealth_events_amount_check" CHECK ("app_personal_wealth_events"."amount" > 0)
 );
 
+CREATE TABLE "app_platform_announcements" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"title" text NOT NULL,
+	"body" text NOT NULL,
+	"scope" text NOT NULL,
+	"workspace_id" uuid,
+	"audience" text NOT NULL,
+	"send_email" boolean DEFAULT false NOT NULL,
+	"created_by_user_id" text NOT NULL,
+	"company_count" integer DEFAULT 0 NOT NULL,
+	"recipient_count" integer DEFAULT 0 NOT NULL,
+	"email_count" integer DEFAULT 0 NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_platform_announcements_scope_check" CHECK ("app_platform_announcements"."scope" in ('all', 'company')),
+	CONSTRAINT "app_platform_announcements_audience_check" CHECK ("app_platform_announcements"."audience" in ('owners', 'staff'))
+);
+
 CREATE TABLE "app_platform_audit_logs" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"sequence" integer NOT NULL,
@@ -2057,6 +2074,34 @@ CREATE TABLE "app_platform_feed" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
+CREATE TABLE "app_platform_invoices" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"subscription_id" uuid,
+	"invoice_number" text NOT NULL,
+	"plan_name" text NOT NULL,
+	"period_start" date NOT NULL,
+	"period_end" date NOT NULL,
+	"amount" numeric(12, 2) NOT NULL,
+	"currency" text NOT NULL,
+	"status" text DEFAULT 'open' NOT NULL,
+	"issued_on" date NOT NULL,
+	"due_on" date NOT NULL,
+	"paid_on" date,
+	"payment_method" text,
+	"payment_reference" text,
+	"void_reason" text,
+	"last_sent_at" timestamp with time zone,
+	"created_by_user_id" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_platform_invoices_number_unique" UNIQUE("invoice_number"),
+	CONSTRAINT "app_platform_invoices_status_check" CHECK ("app_platform_invoices"."status" in ('open', 'paid', 'void')),
+	CONSTRAINT "app_platform_invoices_amount_check" CHECK ("app_platform_invoices"."amount" >= 0),
+	CONSTRAINT "app_platform_invoices_period_check" CHECK ("app_platform_invoices"."period_end" >= "app_platform_invoices"."period_start"),
+	CONSTRAINT "app_platform_invoices_currency_check" CHECK ("app_platform_invoices"."currency" ~ '^[A-Z]{3}$')
+);
+
 CREATE TABLE "app_platform_plans" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"code" text NOT NULL,
@@ -2066,6 +2111,7 @@ CREATE TABLE "app_platform_plans" (
 	"currency" text DEFAULT 'USD' NOT NULL,
 	"billing_interval" text DEFAULT 'month' NOT NULL,
 	"seat_limit" integer,
+	"storage_limit_mb" integer,
 	"status" text DEFAULT 'active' NOT NULL,
 	"created_by_user_id" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -2073,7 +2119,8 @@ CREATE TABLE "app_platform_plans" (
 	CONSTRAINT "app_platform_plans_code_unique" UNIQUE("code"),
 	CONSTRAINT "app_platform_plans_interval_check" CHECK ("app_platform_plans"."billing_interval" in ('month', 'year')),
 	CONSTRAINT "app_platform_plans_status_check" CHECK ("app_platform_plans"."status" in ('active', 'retired')),
-	CONSTRAINT "app_platform_plans_price_check" CHECK ("app_platform_plans"."price_amount" >= 0)
+	CONSTRAINT "app_platform_plans_price_check" CHECK ("app_platform_plans"."price_amount" >= 0),
+	CONSTRAINT "app_platform_plans_storage_check" CHECK ("app_platform_plans"."storage_limit_mb" is null or "app_platform_plans"."storage_limit_mb" > 0)
 );
 
 CREATE TABLE "app_platform_settings" (
@@ -2848,8 +2895,11 @@ CREATE INDEX "app_payment_movements_workspace_idx" ON "app_payment_movements" US
 CREATE INDEX "app_payment_requests_workspace_idx" ON "app_payment_requests" USING btree ("workspace_id","status","currency");
 CREATE INDEX "app_payment_requests_budget_idx" ON "app_payment_requests" USING btree ("budget_id","status");
 CREATE INDEX "app_personal_wealth_events_user_idx" ON "app_personal_wealth_events" USING btree ("user_id","event_date");
+CREATE INDEX "app_platform_announcements_created_idx" ON "app_platform_announcements" USING btree ("created_at");
 CREATE INDEX "app_platform_feed_created_idx" ON "app_platform_feed" USING btree ("created_at");
 CREATE INDEX "app_platform_feed_workspace_idx" ON "app_platform_feed" USING btree ("workspace_id");
+CREATE UNIQUE INDEX "app_platform_invoices_period_unique" ON "app_platform_invoices" USING btree ("workspace_id","period_start") WHERE "app_platform_invoices"."status" <> 'void';
+CREATE INDEX "app_platform_invoices_workspace_idx" ON "app_platform_invoices" USING btree ("workspace_id","status");
 CREATE INDEX "app_project_deliverables_project_idx" ON "app_project_deliverables" USING btree ("workspace_id","project_id");
 CREATE INDEX "app_project_events_project_idx" ON "app_project_events" USING btree ("workspace_id","project_id","created_at");
 CREATE INDEX "app_project_messages_project_time_idx" ON "app_project_messages" USING btree ("project_id","created_at");

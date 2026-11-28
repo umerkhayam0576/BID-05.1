@@ -293,6 +293,7 @@ const SCANS: Array<[string, (now: Date) => Promise<number>]> = [
   ['ownership-effective', async (now) => applyDueOwnershipChanges(now)],
   ['monthly-statements', async (now) => (await import('../statements/service')).scanMonthlyStatements(now)],
   ['personal-statements', async (now) => (await import('../statements/personal')).scanPersonalStatements(now)],
+  ['platform-billing', async (now) => { const r = await (await import('../platform/billing')).runAutoBilling(now); return r.invoiced + r.pastDue }],
   ['platform-summary', async (now) => (await import('../platform/summary')).scanPlatformSummary(now)],
   ['repeated-denials', scanRepeatedDenials], ['probing', scanProbing], ['ledger-drift', scanLedgerDrift],
   ['approvals', async (now) => { const r = await processDeadlines(now); return r.reminded + r.escalated + r.expired + r.continued }],

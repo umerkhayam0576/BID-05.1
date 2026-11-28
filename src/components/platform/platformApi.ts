@@ -57,7 +57,7 @@ export interface PlatformStats {
 
 export interface Plan {
   id: string; code: string; name: string; description: string | null; priceAmount: string; currency: string; billingInterval: 'month' | 'year';
-  seatLimit: number | null; status: 'active' | 'retired'; companies: number;
+  seatLimit: number | null; storageLimitMb: number | null; status: 'active' | 'retired'; companies: number;
 }
 
 export interface Subscription {

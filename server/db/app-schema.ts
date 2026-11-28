@@ -63,6 +63,8 @@ export const platformPlans = pgTable('app_platform_plans', {
   billingInterval: text('billing_interval').default('month').notNull(),
   // The most active members a company on this plan should have; null = no limit. Shown against usage, not enforced yet.
   seatLimit: integer('seat_limit'),
+  // Stored files a company on this plan may keep, in megabytes; null = the server's default. Applied only when the platform turns limits on.
+  storageLimitMb: integer('storage_limit_mb'),
   status: text('status').default('active').notNull(),
   createdByUserId: uuid('created_by_user_id'),
   ...timestamps,
@@ -71,6 +73,7 @@ export const platformPlans = pgTable('app_platform_plans', {
   intervalCheck: check('app_platform_plans_interval_check', sql`${table.billingInterval} in ('month', 'year')`),
   statusCheck: check('app_platform_plans_status_check', sql`${table.status} in ('active', 'retired')`),
   priceCheck: check('app_platform_plans_price_check', sql`${table.priceAmount} >= 0`),
+  storageCheck: check('app_platform_plans_storage_check', sql`${table.storageLimitMb} is null or ${table.storageLimitMb} > 0`),
 }))
 
 export const companySubscriptions = pgTable('app_company_subscriptions', {
@@ -3209,4 +3212,61 @@ export const personalStatementSettings = pgTable('app_personal_statement_setting
   ...timestamps,
 }, (table) => ({
   dayCheck: check('app_personal_statement_settings_day_check', sql`${table.sendDay} between 1 and 28`),
+}))
+
+// Notices the platform sends to companies (planned maintenance, a new feature). The notice and how far it reached are kept; each person receives
+// it as an ordinary notification in their company (and optionally by email).
+export const platformAnnouncements = pgTable('app_platform_announcements', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  title: text('title').notNull(),
+  body: text('body').notNull(),
+  // all = every active company; company = one company.
+  scope: text('scope').notNull(),
+  workspaceId: uuid('workspace_id'),
+  // owners = owners and admins; staff = every employee (never clients).
+  audience: text('audience').notNull(),
+  sendEmail: boolean('send_email').default(false).notNull(),
+  createdByUserId: text('created_by_user_id').notNull(),
+  companyCount: integer('company_count').default(0).notNull(),
+  recipientCount: integer('recipient_count').default(0).notNull(),
+  emailCount: integer('email_count').default(0).notNull(),
+  createdAt: timestamps.createdAt,
+}, (table) => ({
+  createdIndex: index('app_platform_announcements_created_idx').on(table.createdAt),
+  scopeCheck: check('app_platform_announcements_scope_check', sql`${table.scope} in ('all', 'company')`),
+  audienceCheck: check('app_platform_announcements_audience_check', sql`${table.audience} in ('owners', 'staff')`),
+}))
+
+// What Refay Management bills each company for its plan. One invoice per company per period; paid or voided, never edited. This is the platform's
+// own bookkeeping: it records what is owed and what was received, it does not charge a card.
+export const platformInvoices = pgTable('app_platform_invoices', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  subscriptionId: uuid('subscription_id'),
+  invoiceNumber: text('invoice_number').notNull(),
+  planName: text('plan_name').notNull(),
+  periodStart: date('period_start').notNull(),
+  periodEnd: date('period_end').notNull(),
+  amount: numeric('amount', { precision: 12, scale: 2 }).notNull(),
+  currency: text('currency').notNull(),
+  // open = waiting for payment; paid; void = cancelled (kept, never deleted).
+  status: text('status').default('open').notNull(),
+  issuedOn: date('issued_on').notNull(),
+  dueOn: date('due_on').notNull(),
+  paidOn: date('paid_on'),
+  paymentMethod: text('payment_method'),
+  paymentReference: text('payment_reference'),
+  voidReason: text('void_reason'),
+  lastSentAt: timestamp('last_sent_at', { withTimezone: true }),
+  createdByUserId: text('created_by_user_id'),
+  ...timestamps,
+}, (table) => ({
+  numberUnique: unique('app_platform_invoices_number_unique').on(table.invoiceNumber),
+  // A cancelled invoice frees its period, so it can be invoiced again.
+  periodUnique: uniqueIndex('app_platform_invoices_period_unique').on(table.workspaceId, table.periodStart).where(sql`${table.status} <> 'void'`),
+  workspaceIndex: index('app_platform_invoices_workspace_idx').on(table.workspaceId, table.status),
+  statusCheck: check('app_platform_invoices_status_check', sql`${table.status} in ('open', 'paid', 'void')`),
+  amountCheck: check('app_platform_invoices_amount_check', sql`${table.amount} >= 0`),
+  periodCheck: check('app_platform_invoices_period_check', sql`${table.periodEnd} >= ${table.periodStart}`),
+  currencyCheck: check('app_platform_invoices_currency_check', sql`${table.currency} ~ '^[A-Z]{3}$'`),
 }))

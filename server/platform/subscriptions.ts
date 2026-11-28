@@ -37,6 +37,13 @@ function optionalDate(value: unknown, label: string): string | null {
   return value
 }
 
+function storageLimit(value: unknown): number | null {
+  if (value === undefined || value === null || value === '') return null
+  const n = Number(value)
+  if (!Number.isInteger(n) || n < 1 || n > 10_000_000) throw new PlatformActionError(400, 'Storage limit must be a whole number of megabytes, or empty for the default')
+  return n
+}
+
 export async function listPlans(includeRetired = true) {
   const rows = await db.select().from(platformPlans).where(includeRetired ? undefined : eq(platformPlans.status, 'active')).orderBy(asc(platformPlans.status), asc(platformPlans.priceAmount), asc(platformPlans.name))
   const usage = await db.select({ planId: companySubscriptions.planId, n: sql<number>`count(*)::int` }).from(companySubscriptions).where(sql`${companySubscriptions.status} <> 'cancelled'`).groupBy(companySubscriptions.planId)
@@ -53,7 +60,7 @@ export async function createPlan(actor: PlatformIdentity, body: Record<string, u
   if (!INTERVALS.includes(interval as typeof INTERVALS[number])) throw new PlatformActionError(400, 'Billing interval must be month or year')
   const seatLimit = body.seatLimit === undefined || body.seatLimit === null || body.seatLimit === '' ? null : Number(body.seatLimit)
   if (seatLimit !== null && (!Number.isInteger(seatLimit) || seatLimit < 1 || seatLimit > 100_000)) throw new PlatformActionError(400, 'Seat limit must be a whole number, or empty for no limit')
-  const values = { code, name, description: clean(body.description, 500) || null, priceAmount: money(body.priceAmount ?? 0, 'Price'), currency: currencyCode(body.currency ?? 'USD'), billingInterval: interval as string, seatLimit, createdByUserId: actor.userId }
+  const values = { code, name, description: clean(body.description, 500) || null, priceAmount: money(body.priceAmount ?? 0, 'Price'), currency: currencyCode(body.currency ?? 'USD'), billingInterval: interval as string, seatLimit, storageLimitMb: storageLimit(body.storageLimitMb), createdByUserId: actor.userId }
   try {
     return await db.transaction(async (tx: any) => {
       const [plan] = await tx.insert(platformPlans).values(values).returning()
@@ -82,6 +89,7 @@ export async function updatePlan(actor: PlatformIdentity, id: string, body: Reco
       if (limit !== null && (!Number.isInteger(limit) || limit < 1 || limit > 100_000)) throw new PlatformActionError(400, 'Seat limit must be a whole number, or empty for no limit')
       changes.seatLimit = limit
     }
+    if (body.storageLimitMb !== undefined) changes.storageLimitMb = storageLimit(body.storageLimitMb)
     if (body.status !== undefined) { if (body.status !== 'active' && body.status !== 'retired') throw new PlatformActionError(400, 'Status must be active or retired'); changes.status = body.status }
     if (Object.keys(changes).length === 0) throw new PlatformActionError(400, 'Nothing to change')
     const [plan] = await tx.update(platformPlans).set({ ...changes, updatedAt: new Date() }).where(eq(platformPlans.id, id)).returning()
@@ -94,7 +102,7 @@ export async function updatePlan(actor: PlatformIdentity, id: string, body: Reco
 
 export async function subscriptionOf(workspaceId: string) {
   const [row] = await db.select({
-    id: companySubscriptions.id, planId: companySubscriptions.planId, planName: platformPlans.name, planCode: platformPlans.code, seatLimit: platformPlans.seatLimit,
+    id: companySubscriptions.id, planId: companySubscriptions.planId, planName: platformPlans.name, planCode: platformPlans.code, seatLimit: platformPlans.seatLimit, storageLimitMb: platformPlans.storageLimitMb,
     status: companySubscriptions.status, priceAmount: companySubscriptions.priceAmount, currency: companySubscriptions.currency, billingInterval: companySubscriptions.billingInterval,
     startedOn: companySubscriptions.startedOn, trialEndsOn: companySubscriptions.trialEndsOn, renewsOn: companySubscriptions.renewsOn, cancelledOn: companySubscriptions.cancelledOn, note: companySubscriptions.note,
   }).from(companySubscriptions).innerJoin(platformPlans, eq(platformPlans.id, companySubscriptions.planId)).where(eq(companySubscriptions.workspaceId, workspaceId)).limit(1)

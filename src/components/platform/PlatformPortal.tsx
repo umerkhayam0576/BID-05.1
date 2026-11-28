@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { TwoStepSetup } from '../auth/TwoStepSetup';
 import { ActivityView } from './ActivityView';
+import { AnnouncementsView } from './AnnouncementsView';
+import { BillingView } from './BillingView';
 import { ApprovalsView } from './ApprovalsView';
 import { AuditView, SettingsView } from './AuditSettingsViews';
 import { CompaniesView } from './CompaniesView';
@@ -8,13 +10,15 @@ import { CompanyDetailView } from './CompanyDetailView';
 import { OverviewView } from './OverviewView';
 import { PeopleView } from './PeopleView';
 import { PlansView } from './PlansView';
+import { UsageView } from './UsageView';
+import { ProblemsView } from './ProblemsView';
 import { platformCall, PlatformError, useStats, useUnread, type PlatformMe } from './platformApi';
 import { card, Loading, Notice, quietButton } from './ui';
 
-type View = 'overview' | 'activity' | 'approvals' | 'companies' | 'people' | 'plans' | 'audit' | 'settings';
+type View = 'overview' | 'activity' | 'problems' | 'announcements' | 'usage' | 'billing' | 'approvals' | 'companies' | 'people' | 'plans' | 'audit' | 'settings';
 
 const NAV: Array<{ key: View; label: string; adminOnly?: boolean }> = [
-  { key: 'overview', label: 'Overview' }, { key: 'activity', label: 'Activity' }, { key: 'approvals', label: 'Waiting for approval' }, { key: 'companies', label: 'Companies' },
+  { key: 'overview', label: 'Overview' }, { key: 'activity', label: 'Activity' }, { key: 'problems', label: 'Problems & deliveries' }, { key: 'announcements', label: 'Announcements' }, { key: 'usage', label: 'Usage & limits' }, { key: 'billing', label: 'Billing' }, { key: 'approvals', label: 'Waiting for approval' }, { key: 'companies', label: 'Companies' },
   { key: 'people', label: 'People & phones' }, { key: 'plans', label: 'Plans & revenue' }, { key: 'audit', label: 'Audit trail', adminOnly: true }, { key: 'settings', label: 'Settings' },
 ];
 
@@ -105,6 +109,10 @@ function Console({ me, view, setView, companyId, setCompanyId, onLogout, onOpenC
         <div className="mx-auto max-w-6xl">
           {view === 'overview' && <OverviewView onOpen={go} />}
           {view === 'activity' && <ActivityView onOpenCompany={openCompany} />}
+          {view === 'problems' && <ProblemsView canRetry={isAdmin} onOpenCompany={openCompany} />}
+          {view === 'announcements' && <AnnouncementsView canSend={isAdmin} />}
+          {view === 'usage' && <UsageView canChange={isAdmin} onOpenCompany={openCompany} />}
+          {view === 'billing' && <BillingView canEdit={isAdmin} onOpenCompany={openCompany} />}
           {view === 'approvals' && <ApprovalsView canDecide={isAdmin} onOpenCompany={openCompany} />}
           {view === 'companies' && (companyId
             ? <CompanyDetailView companyId={companyId} canEdit={isAdmin} onBack={() => setCompanyId(null)} />
