@@ -7,4 +7,5 @@ contextBridge.exposeInMainWorld('bidexactDesktop', {
   platform: process.platform,
   retry: () => ipcRenderer.send('desktop:retry'),
   portal: () => ipcRenderer.invoke('desktop:portal'),
+  connect: (text) => ipcRenderer.invoke('desktop:connect', typeof text === 'string' ? text.slice(0, 2000) : ''),
 })

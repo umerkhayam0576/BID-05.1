@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>BidExact</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'">
+<style>
+  :root { color-scheme: dark light; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0b1326; color: #dae2fd; font: 15px/1.5 system-ui, sans-serif; }
+  main { width: min(30rem, 92vw); padding: 2rem; }
+  h1 { font-size: 1.4rem; margin: 0 0 .25rem; }
+  p { color: #9aa7c0; margin: .25rem 0 1.25rem; }
+  label { display: block; font-size: .75rem; letter-spacing: .06em; text-transform: uppercase; color: #9aa7c0; margin-bottom: .35rem; }
+  input { width: 100%; box-sizing: border-box; background: #131b2e; border: 1px solid #2b3851; border-radius: .5rem; color: #fff; padding: .7rem .8rem; font-size: 1rem; }
+  button { margin-top: 1rem; background: #4edea3; color: #0b1326; border: 0; border-radius: .5rem; padding: .7rem 1.2rem; font-weight: 700; font-size: 1rem; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  #error { color: #ffb4ab; margin-top: .9rem; min-height: 1.2rem; font-size: .9rem; }
+  small { color: #667085; display: block; margin-top: 1.2rem; }
+</style></head>
+<body><main>
+  <h1>Connect to your company</h1>
+  <p>Enter your company's BidExact portal address, or paste the invitation link from your email. Then sign in with your own email address.</p>
+  <form id="form">
+    <label for="where">Portal address or invitation link</label>
+    <input id="where" name="where" autocomplete="off" spellcheck="false" placeholder="portal.yourcompany.com" autofocus>
+    <button id="go" type="submit">Connect</button>
+    <div id="error" role="alert"></div>
+  </form>
+  <small>Company owners: use the address you were given when your company portal was set up. You can change it later under File &gt; Change company or server.</small>
+</main><script src="connect.js"></script></body></html>

@@ -3,10 +3,19 @@
 The company portal in its own window, with desktop alerts. It shows the live portal, so it is always the current version and
 sign-in, two-step codes, roles and permissions work exactly as in the browser. Nothing is stored or computed here.
 
-## Set the portal address
+## How people use it (one app for every company)
 
-Edit `app.config.json` before building (`"portalUrl": "https://portal.yourcompany.com"`), or set `BIDEXACT_PORTAL_URL` when starting.
-A built (packaged) app only accepts an `https://` address. `http://localhost:3000` works only while developing.
+1. Install the same app on any computer. On first start it asks: **"Connect to your company"**.
+2. The company owner types the portal address they were given. A new employee, salesperson, HR person or service person instead
+   **pastes the invitation link from their email**: the app connects to the right company and opens their invitation.
+3. They sign in (or create their account) with **their own email address**. The portal decides what they see from their role in
+   that company; the app itself holds no company data.
+4. Next time the app opens straight into the company, still signed in. **File > Change company or server...** connects it elsewhere.
+
+Everything is live on the one server, so a record added on the website, the phone or the desktop shows on all of them.
+The portal address is not built into the app, so you can buy your domain later and nothing needs rebuilding. (A company that
+wants an app pre-pointed at its portal can set `portalUrl` in `app.config.json` before building, or `BIDEXACT_PORTAL_URL`.)
+Anything on the internet must be `https://`; plain `http://` is accepted only for `localhost`.
 
 ## Run it while developing
 
@@ -34,4 +43,5 @@ SmartScreen and macOS Gatekeeper warn on first run. Add a 512x512 `build/icon.pn
 ## Checks
 
     npm test           # address rules (what may be shown in the window)
-    npm run smoke      # starts the app on its offline page and checks the page can only reach the safe bridge
+    npm run smoke      # starts the app on its connect page and checks the page can only reach the safe bridge
+    (main folder) npx vite build && npx tsx scripts/desktopJourney.ts   # full journey against a real server
