@@ -8,6 +8,7 @@ import { BillingView } from './BillingView';
 import { ApprovalsView } from './ApprovalsView';
 import { AuditView, SettingsView } from './AuditSettingsViews';
 import { CompaniesView } from './CompaniesView';
+import { DataRequestsView } from './DataRequestsView';
 import { CompanyDetailView } from './CompanyDetailView';
 import { OverviewView } from './OverviewView';
 import { PeopleView } from './PeopleView';
@@ -18,10 +19,10 @@ import { ProblemsView } from './ProblemsView';
 import { platformCall, PlatformError, useStats, useUnread, type PlatformMe } from './platformApi';
 import { card, Loading, Notice, quietButton } from './ui';
 
-type View = 'overview' | 'activity' | 'problems' | 'announcements' | 'usage' | 'billing' | 'backups' | 'support' | 'approvals' | 'companies' | 'people' | 'plans' | 'audit' | 'settings';
+type View = 'overview' | 'activity' | 'problems' | 'announcements' | 'usage' | 'billing' | 'backups' | 'support' | 'data' | 'approvals' | 'companies' | 'people' | 'plans' | 'audit' | 'settings';
 
 const NAV: Array<{ key: View; label: string; adminOnly?: boolean }> = [
-  { key: 'overview', label: 'Overview' }, { key: 'activity', label: 'Activity' }, { key: 'problems', label: 'Problems & deliveries' }, { key: 'announcements', label: 'Announcements' }, { key: 'usage', label: 'Usage & limits' }, { key: 'billing', label: 'Billing' }, { key: 'backups', label: 'Backups' }, { key: 'support', label: 'Support requests' }, { key: 'approvals', label: 'Waiting for approval' }, { key: 'companies', label: 'Companies' },
+  { key: 'overview', label: 'Overview' }, { key: 'activity', label: 'Activity' }, { key: 'problems', label: 'Problems & deliveries' }, { key: 'announcements', label: 'Announcements' }, { key: 'usage', label: 'Usage & limits' }, { key: 'billing', label: 'Billing' }, { key: 'backups', label: 'Backups' }, { key: 'support', label: 'Support requests' }, { key: 'data', label: 'Data requests' }, { key: 'approvals', label: 'Waiting for approval' }, { key: 'companies', label: 'Companies' },
   { key: 'people', label: 'People & phones' }, { key: 'plans', label: 'Plans & revenue' }, { key: 'audit', label: 'Audit trail', adminOnly: true }, { key: 'settings', label: 'Settings' },
 ];
 
@@ -120,6 +121,7 @@ function Console({ me, view, setView, companyId, setCompanyId, onLogout, onOpenC
           {view === 'usage' && <UsageView canChange={isAdmin} onOpenCompany={openCompany} />}
           {view === 'billing' && <BillingView canEdit={isAdmin} onOpenCompany={openCompany} />}
           {view === 'backups' && <BackupsView canRun={isAdmin} />}
+          {view === 'data' && <DataRequestsView canHold={isAdmin} onOpenCompany={openCompany} />}
           {view === 'support' && <SupportView onOpenCompany={openCompany} />}
           {view === 'approvals' && <ApprovalsView canDecide={isAdmin} onOpenCompany={openCompany} />}
           {view === 'companies' && (companyId

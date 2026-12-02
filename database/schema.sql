@@ -644,6 +644,44 @@ CREATE TABLE "app_commissions" (
 	CONSTRAINT "app_commissions_currency_check" CHECK ("app_commissions"."currency" ~ '^[A-Z]{3}$')
 );
 
+CREATE TABLE "app_company_deletions" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"company_name" text NOT NULL,
+	"requested_by_user_id" text NOT NULL,
+	"requested_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"scheduled_for" timestamp with time zone NOT NULL,
+	"status" text DEFAULT 'pending' NOT NULL,
+	"reason" text,
+	"on_hold" boolean DEFAULT false NOT NULL,
+	"hold_reason" text,
+	"hold_by_user_id" text,
+	"reminder_sent_at" timestamp with time zone,
+	"cancelled_at" timestamp with time zone,
+	"cancelled_by_user_id" text,
+	"executed_at" timestamp with time zone,
+	"summary" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"error" text,
+	CONSTRAINT "app_company_deletions_status_check" CHECK ("app_company_deletions"."status" in ('pending', 'cancelled', 'executed', 'failed'))
+);
+
+CREATE TABLE "app_company_exports" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"requested_by_user_id" text NOT NULL,
+	"status" text DEFAULT 'working' NOT NULL,
+	"file_name" text,
+	"bytes" numeric(16, 0),
+	"sha256" text,
+	"summary" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"error" text,
+	"finished_at" timestamp with time zone,
+	"expires_at" timestamp with time zone,
+	"downloaded_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "app_company_exports_status_check" CHECK ("app_company_exports"."status" in ('working', 'ready', 'failed', 'expired'))
+);
+
 CREATE TABLE "app_company_loan_applications" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"workspace_id" uuid NOT NULL,
@@ -2852,7 +2890,7 @@ CREATE TABLE "app_workspaces" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "app_workspaces_slug_unique" UNIQUE("slug"),
-	CONSTRAINT "app_workspaces_status_check" CHECK ("app_workspaces"."status" in ('pending', 'active', 'suspended', 'rejected'))
+	CONSTRAINT "app_workspaces_status_check" CHECK ("app_workspaces"."status" in ('pending', 'active', 'suspended', 'rejected', 'deleted'))
 );
 
 ALTER TABLE "app_bid_rfis" ADD CONSTRAINT "app_bid_rfis_linked_bid_fk" FOREIGN KEY ("linked_bid_id") REFERENCES "public"."app_bids"("id") ON DELETE set null ON UPDATE no action;
@@ -2904,6 +2942,10 @@ CREATE INDEX "app_commission_events_commission_idx" ON "app_commission_events" U
 CREATE INDEX "app_commission_policies_lookup_idx" ON "app_commission_policies" USING btree ("workspace_id","kind","effective_from");
 CREATE INDEX "app_commissions_recipient_idx" ON "app_commissions" USING btree ("workspace_id","recipient_user_id","status");
 CREATE INDEX "app_commissions_status_idx" ON "app_commissions" USING btree ("workspace_id","status","created_at");
+CREATE INDEX "app_company_deletions_workspace_idx" ON "app_company_deletions" USING btree ("workspace_id","status");
+CREATE UNIQUE INDEX "app_company_deletions_one_pending_idx" ON "app_company_deletions" USING btree ("workspace_id") WHERE "app_company_deletions"."status" = 'pending';
+CREATE INDEX "app_company_exports_workspace_idx" ON "app_company_exports" USING btree ("workspace_id","created_at");
+CREATE UNIQUE INDEX "app_company_exports_one_working_idx" ON "app_company_exports" USING btree ("workspace_id") WHERE "app_company_exports"."status" = 'working';
 CREATE INDEX "app_company_loan_installments_loan_idx" ON "app_company_loan_installments" USING btree ("workspace_id","loan_id","status","due_date");
 CREATE INDEX "app_company_loan_restructures_loan_idx" ON "app_company_loan_restructures" USING btree ("workspace_id","loan_id","status");
 CREATE INDEX "app_connected_accounts_user_idx" ON "app_connected_accounts" USING btree ("workspace_id","user_id");

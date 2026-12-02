@@ -294,6 +294,7 @@ const SCANS: Array<[string, (now: Date) => Promise<number>]> = [
   ['monthly-statements', async (now) => (await import('../statements/service')).scanMonthlyStatements(now)],
   ['personal-statements', async (now) => (await import('../statements/personal')).scanPersonalStatements(now)],
   ['platform-billing', async (now) => { const r = await (await import('../platform/billing')).runAutoBilling(now); return r.invoiced + r.pastDue }],
+  ['data-rights', async (now) => { const m = await import('../dataRights/deletion'); const e = await import('../dataRights/export'); return (await m.processDataRights(now)) + (await e.purgeExports(now)) }],
   ['backups', async (now) => (await import('../backups/backup')).scanBackups(now)],
   ['platform-summary', async (now) => (await import('../platform/summary')).scanPlatformSummary(now)],
   ['repeated-denials', scanRepeatedDenials], ['probing', scanProbing], ['ledger-drift', scanLedgerDrift],

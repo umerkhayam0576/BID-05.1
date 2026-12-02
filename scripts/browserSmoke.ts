@@ -1087,6 +1087,8 @@ async function main() {
     check('backups: says plainly that automatic backups are not set up on this server', await waitForText(adminPage, 'Automatic backups are not set up') && await waitForText(adminPage, 'Last good backup'))
     await clickByText(adminPage, 'Support requests', 'nav button')
     check('support requests: the inbox opens and says nothing is waiting', await waitForText(adminPage, 'Questions and problems that companies send you') && await waitForText(adminPage, 'Waiting for us'))
+    await clickByText(adminPage, 'Data requests', 'nav button')
+    check('data requests: says no company is waiting to be deleted, and that a deletion cannot be hurried', await waitForText(adminPage, 'No company is waiting to be deleted') && await waitForText(adminPage, 'you cannot start or hurry one'))
 
     // the people & phone directory, and correcting details
     await db.insert(schema.userProfiles).values({ userId: toApprove.users.boss.id, phone: '+1 555 777 8899' }).onConflictDoUpdate({ target: schema.userProfiles.userId, set: { phone: '+1 555 777 8899' } })

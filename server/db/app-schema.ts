@@ -230,7 +230,7 @@ export const workspaces = pgTable('app_workspaces', {
   ...timestamps,
 }, (table) => ({
   slugUnique: unique('app_workspaces_slug_unique').on(table.slug),
-  statusCheck: check('app_workspaces_status_check', sql`${table.status} in ('pending', 'active', 'suspended', 'rejected')`),
+  statusCheck: check('app_workspaces_status_check', sql`${table.status} in ('pending', 'active', 'suspended', 'rejected', 'deleted')`),
 }))
 
 export const memberships = pgTable('app_memberships', {
@@ -3335,3 +3335,56 @@ export const supportMessages = pgTable('app_support_messages', {
   ticketIndex: index('app_support_messages_ticket_idx').on(table.ticketId, table.createdAt),
   kindCheck: check('app_support_messages_kind_check', sql`${table.authorKind} in ('company', 'platform')`),
 }))
+
+// A company's own request for a copy of everything it has stored. The file is made in the background, kept for a few days for the owner to download, then removed.
+export const companyExports = pgTable('app_company_exports', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  requestedByUserId: text('requested_by_user_id').notNull(),
+  // working = being made; ready = can be downloaded; failed; expired = removed after its keep time.
+  status: text('status').default('working').notNull(),
+  fileName: text('file_name'),
+  // Size in bytes (a number that can exceed two gigabytes, so it is read back as text).
+  bytes: numeric('bytes', { precision: 16, scale: 0 }),
+  sha256: text('sha256'),
+  // How many rows of each kind and how many files went in, and what was left out and why.
+  summary: jsonb('summary').default({}).notNull(),
+  error: text('error'),
+  finishedAt: timestamp('finished_at', { withTimezone: true }),
+  expiresAt: timestamp('expires_at', { withTimezone: true }),
+  downloadedAt: timestamp('downloaded_at', { withTimezone: true }),
+  createdAt: timestamps.createdAt,
+}, (table) => ({
+  workspaceIndex: index('app_company_exports_workspace_idx').on(table.workspaceId, table.createdAt),
+  oneWorking: uniqueIndex('app_company_exports_one_working_idx').on(table.workspaceId).where(sql`${table.status} = 'working'`),
+  statusCheck: check('app_company_exports_status_check', sql`${table.status} in ('working', 'ready', 'failed', 'expired')`),
+}))
+
+// A company owner's request to have the company and all its data erased. It waits out a cooling-off period (the company keeps working and the owner can
+// cancel), the platform can put it on hold, and when it runs the company's data is removed. This row stays afterwards as the platform's record of it:
+// who asked, when, and how much was removed. It holds no company data beyond the company's name.
+export const companyDeletions = pgTable('app_company_deletions', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull(),
+  companyName: text('company_name').notNull(),
+  requestedByUserId: text('requested_by_user_id').notNull(),
+  requestedAt: timestamp('requested_at', { withTimezone: true }).defaultNow().notNull(),
+  scheduledFor: timestamp('scheduled_for', { withTimezone: true }).notNull(),
+  // pending = counting down; cancelled; executed = the data is gone; failed = it ran and stopped part-way (see error).
+  status: text('status').default('pending').notNull(),
+  reason: text('reason'),
+  onHold: boolean('on_hold').default(false).notNull(),
+  holdReason: text('hold_reason'),
+  holdByUserId: text('hold_by_user_id'),
+  reminderSentAt: timestamp('reminder_sent_at', { withTimezone: true }),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+  cancelledByUserId: text('cancelled_by_user_id'),
+  executedAt: timestamp('executed_at', { withTimezone: true }),
+  summary: jsonb('summary').default({}).notNull(),
+  error: text('error'),
+}, (table) => ({
+  workspaceIndex: index('app_company_deletions_workspace_idx').on(table.workspaceId, table.status),
+  onePending: uniqueIndex('app_company_deletions_one_pending_idx').on(table.workspaceId).where(sql`${table.status} = 'pending'`),
+  statusCheck: check('app_company_deletions_status_check', sql`${table.status} in ('pending', 'cancelled', 'executed', 'failed')`),
+}))
+

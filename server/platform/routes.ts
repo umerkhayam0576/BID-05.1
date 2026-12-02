@@ -12,13 +12,15 @@ import { companyDetail, listUsers, platformStats } from './overview'
 import { createPlan, listPlans, setSubscription, updatePlan } from './subscriptions'
 import { getProblems, retryProblems } from './problems'
 import { backupStatus, runBackup } from '../backups/backup'
+import { DataRightsError } from '../dataRights/export'
+import { listDeletions, setHold } from '../dataRights/deletion'
 import { getForPlatform, listForPlatform, platformCounts, platformReply, platformSetClosed, TicketError } from '../support/tickets'
 import { setLimitsEnforced, usageOverview } from './limits'
 import { createInvoice, getBilling, markPaid, sendInvoice, setAutoBilling, setPaymentInstructions, voidInvoice } from './billing'
 import { listAnnouncements, previewAnnouncement, sendAnnouncement } from './announcements'
 
 function fail(res: Response, error: unknown, fallback: string) {
-  if (error instanceof TicketError) return res.status(error.status).json({ error: error.message })
+  if (error instanceof TicketError || error instanceof DataRightsError) return res.status(error.status).json({ error: error.message })
   if (error instanceof PlatformActionError) return res.status(error.status).json({ error: error.message })
   return res.status(500).json({ error: fallback })
 }
@@ -268,4 +270,15 @@ platformRoutes.post('/support/:id/close', requirePlatform(), async (req, res) =>
 })
 platformRoutes.post('/support/:id/reopen', requirePlatform(), async (req, res) => {
   try { res.json(await platformSetClosed(req.platform!, req.params.id, false)) } catch (error) { fail(res, error, 'Could not reopen the request') }
+})
+
+// Companies that have asked to be deleted: when it will run, and a hold that stops it (administrators). A deletion cannot be started or hurried from here.
+platformRoutes.get('/deletions', requirePlatform(), async (_req, res) => {
+  try { res.json(await listDeletions()) } catch (error) { fail(res, error, 'Could not load the deletion requests') }
+})
+platformRoutes.post('/deletions/:id/hold', requirePlatform(['platform_admin']), async (req, res) => {
+  try { res.json(await setHold(req.platform!, req.params.id, true, req.body?.reason)) } catch (error) { fail(res, error, 'Could not hold the deletion') }
+})
+platformRoutes.post('/deletions/:id/release', requirePlatform(['platform_admin']), async (req, res) => {
+  try { res.json(await setHold(req.platform!, req.params.id, false, null)) } catch (error) { fail(res, error, 'Could not release the hold') }
 })

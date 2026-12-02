@@ -23,7 +23,7 @@ COPY scripts ./scripts
 COPY database ./database
 COPY tsconfig.json drizzle.config.ts ./
 # Files people upload live on volumes (see docker-compose.yml), never in the image.
-RUN mkdir -p /data/private-storage /backups uploads && chown -R node:node /app /data /backups
+RUN mkdir -p /data/private-storage /data/exports /backups uploads && chown -R node:node /app /data /backups
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \

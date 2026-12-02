@@ -1252,3 +1252,46 @@ describe('support requests', () => {
     await waitFor(() => expect(mockApi.calls.find((c) => c.path === '/api/support-requests' && c.method === 'POST')?.body).toMatchObject({ workspaceId: 'w1', subject: 'Help with invoices', category: 'question', body: 'I need help.' }))
   })
 })
+
+describe('your data', () => {
+  const YourData = require('../app/your-data').default
+  const state = { companyName: 'Acme Fab', canAct: true, graceDays: 14, keepDays: 7, exports: [{ id: 'e1', status: 'ready', bytes: 1000, createdAt: '2026-11-28T10:00:00Z', expiresAt: '2026-12-05T10:00:00Z' }], deletion: null }
+
+  it('asks for the password to make a copy', async () => {
+    const started = jest.fn(() => ({ id: 'e2' }))
+    mockApi = fakeApi({ 'GET /api/data-rights': () => state, 'POST /api/data-rights/exports': started })
+    await render(<YourData />)
+    expect(await screen.findByText('Take a copy of your data')).toBeTruthy()
+    expect(screen.getByText('Ready on the website')).toBeTruthy()
+    await fireEvent.press(screen.getByRole('button', { name: 'Make a copy' }))
+    expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled()
+    await fireEvent.changeText(screen.getByLabelText('Your password'), 'secret-pass')
+    await fireEvent.press(screen.getByRole('button', { name: 'Start' }))
+    await waitFor(() => expect(mockApi.calls.find((c) => c.path === '/api/data-rights/exports')?.body).toEqual({ workspaceId: 'w1', password: 'secret-pass' }))
+  })
+
+  it('will not schedule a deletion until the company name is typed and the password given', async () => {
+    mockApi = fakeApi({ 'GET /api/data-rights': () => state, 'POST /api/data-rights/deletion': () => ({ id: 'd1', scheduledFor: '2026-12-12T10:00:00Z' }) })
+    await render(<YourData />)
+    await fireEvent.press(await screen.findByRole('button', { name: 'Delete this company…' }))
+    expect(screen.getByRole('button', { name: 'Schedule the deletion' })).toBeDisabled()
+    await fireEvent.changeText(screen.getByLabelText('Type the company name: Acme Fab'), 'acme fab')
+    await fireEvent.changeText(screen.getByLabelText('Your password'), 'secret-pass')
+    await fireEvent.press(screen.getByRole('button', { name: 'Schedule the deletion' }))
+    await waitFor(() => expect(mockApi.calls.find((c) => c.path === '/api/data-rights/deletion')?.body).toEqual({ workspaceId: 'w1', password: 'secret-pass', confirmName: 'acme fab' }))
+  })
+
+  it('shows a scheduled deletion and lets the owner cancel it; others only read', async () => {
+    const scheduled = { ...state, deletion: { id: 'd1', scheduledFor: '2026-12-12T10:00:00Z', onHold: false } }
+    mockApi = fakeApi({ 'GET /api/data-rights': () => scheduled, 'POST /api/data-rights/deletion/cancel': () => ({ status: 'cancelled' }) })
+    await render(<YourData />)
+    expect(await screen.findByText(/will be permanently deleted on/)).toBeTruthy()
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel the deletion' }))
+    await fireEvent.changeText(screen.getByLabelText('Your password'), 'secret-pass')
+    await fireEvent.press(screen.getByRole('button', { name: 'Keep my company' }))
+    await waitFor(() => expect(mockApi.calls.find((c) => c.path === '/api/data-rights/deletion/cancel')?.body).toEqual({ workspaceId: 'w1', password: 'secret-pass' }))
+    mockApi = fakeApi({ 'GET /api/data-rights': () => ({ ...scheduled, canAct: false, exports: [] }) })
+    await render(<YourData />)
+    expect((await screen.findAllByText(/Only the owner of the company/)).length).toBeGreaterThan(0)
+  })
+})

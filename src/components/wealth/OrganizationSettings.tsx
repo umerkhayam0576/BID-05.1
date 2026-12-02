@@ -1,5 +1,6 @@
 import { PlanBillingPanel } from '../company/PlanBillingPanel';
 import { SupportPanel } from '../company/SupportPanel';
+import { YourDataPanel } from '../company/YourDataPanel';
 import React, { useEffect, useState } from 'react';
 import { EmployeePortalView } from '../views/EmployeePortalView';
 import { SalesEmployeePortal } from '../views/SalesEmployeePortal';
@@ -72,7 +73,7 @@ export const OrganizationSettings: React.FC<OrganizationSettingsProps> = ({
 
   const [form, setForm] = useState<DepartmentForm>(emptyForm);
 
-  const [activeSection, setActiveSection] = useState<'departments' | 'roles' | 'portal-simulator' | 'plan-billing' | 'support'>('departments');
+  const [activeSection, setActiveSection] = useState<'departments' | 'roles' | 'portal-simulator' | 'plan-billing' | 'support' | 'your-data'>('departments');
   const [roles, setRoles] = useState<Role[]>([]);
   const [rolesLoading, setRolesLoading] = useState(false);
   const [selectedRole, setSelectedRole] = useState<Role | null>(null);
@@ -490,6 +491,7 @@ export const OrganizationSettings: React.FC<OrganizationSettingsProps> = ({
           ['portal-simulator', 'Role Portal Simulator'],
           ['plan-billing', 'Plan & billing'],
           ['support', 'Help & support'],
+          ['your-data', 'Your data'],
         ] as const).map(([section, label]) => (
           <button key={section} type="button" onClick={() => setActiveSection(section)}
             className={`rounded-md border px-4 py-2 text-xs font-mono ${activeSection === section ? 'border-[#4edea3] bg-[#4edea3]/10 font-bold text-[#4edea3]' : 'border-[#222a3d] bg-[#131b2e] text-[#cbd5e1] hover:border-[#4edea3]/60'}`}>
@@ -736,6 +738,7 @@ export const OrganizationSettings: React.FC<OrganizationSettingsProps> = ({
 
       {activeSection === 'plan-billing' && <PlanBillingPanel workspaceId={workspaceId} />}
       {activeSection === 'support' && <SupportPanel workspaceId={workspaceId} />}
+      {activeSection === 'your-data' && <YourDataPanel workspaceId={workspaceId} />}
 
       {activeSection === 'portal-simulator' && (
         <section className="space-y-5 rounded-xl border border-[#222a3d] bg-[#0f172a] p-5">

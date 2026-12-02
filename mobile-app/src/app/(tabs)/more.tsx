@@ -39,6 +39,7 @@ export default function MoreScreen() {
     { title: 'Chat', text: 'Message your team.', path: '/chat', show: staff },
     { title: 'Reports', text: 'Cash, receivables, projects, RFIs and contracts.', path: '/reports', show: staff && ws.can('reports.view', 'finance.view', 'finance.manage', 'projects.manage') },
     { title: 'Support requests', text: 'Ask Refay Management for help and read the replies.', path: '/support-requests', show: staff },
+    { title: 'Your data', text: 'Take a copy of the data your company keeps, or have the company deleted. Owners only.', path: '/your-data', show: staff && ws.current?.role === 'owner' },
     { title: 'Plan and billing', text: 'Your plan with Refay Management, what you use, and your invoices.', path: '/plan-billing', show: staff && ['owner', 'admin'].includes(ws.current?.role ?? '') },
     { title: 'Monthly statements', text: 'A saved copy of each month, emailed to the owners.', path: '/statements', show: staff && ws.can('finance.view', 'finance.manage') },
     { title: 'Bank connections', text: 'Connect a bank so its transactions arrive as payment history.', path: '/bank-links', show: staff && ws.can('finance.manage') },

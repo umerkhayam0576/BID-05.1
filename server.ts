@@ -30,6 +30,7 @@ import { reserveRoutes } from './server/reserve/routes'
 import { statementRoutes } from './server/statements/routes'
 import { companyBillingRoutes } from './server/billing/routes'
 import { supportRequestRoutes } from './server/support/ticketRoutes'
+import { dataRightsRoutes } from './server/dataRights/routes'
 import { requestLog, requestLogEnabled } from './server/middleware/requestLog'
 import { personalStatementRoutes } from './server/statements/personal'
 import { financeOverviewRoutes } from './server/finance/overview'
@@ -142,6 +143,7 @@ export function createApp() {
   app.use('/api/statements', requireAuthentication, statementRoutes)
   app.use('/api/billing', requireAuthentication, companyBillingRoutes)
   app.use('/api/support-requests', requireAuthentication, supportRequestRoutes)
+  app.use('/api/data-rights', requireAuthentication, dataRightsRoutes)
   app.use('/api/finance-overview', requireAuthentication, financeOverviewRoutes)
   app.use('/api/home', requireAuthentication, homeRoutes)
   app.use('/api/reports', requireAuthentication, reportRoutes)
