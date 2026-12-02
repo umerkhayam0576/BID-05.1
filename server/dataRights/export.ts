@@ -197,7 +197,7 @@ export async function startExport(workspaceId: string, userId: string) {
 
 export async function generate(exportId: string, workspaceId: string) {
   mkdirSync(exportDir(), { recursive: true })
-  const fileName = `refay-data-${exportId.slice(0, 8)}.zip`
+  const fileName = `refay-data-${exportId}.zip`
   const target = path.join(exportDir(), fileName)
   try {
     const built = await buildExport(workspaceId, target)

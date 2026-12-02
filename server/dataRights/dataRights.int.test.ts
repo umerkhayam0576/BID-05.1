@@ -202,7 +202,7 @@ describe('a copy of the data', () => {
     expect((await mine('get', `/exports/${exportId}/download`, doomed.users.owner)).status).toBe(410)
     const { purgeExports, exportDir } = await import('./export')
     expect(await purgeExports()).toBeGreaterThanOrEqual(1)
-    expect(existsSync(path.join(exportDir(), `refay-data-${exportId.slice(0, 8)}.zip`))).toBe(false)
+    expect(existsSync(path.join(exportDir(), `refay-data-${exportId}.zip`))).toBe(false)
     expect((await mine('get', `/exports/${exportId}/download`, doomed.users.owner)).status).toBe(409)
   })
 })
@@ -279,7 +279,7 @@ describe('running the deletion', () => {
     // A copy it asked for earlier goes too.
     const exp = await mine('post', '/exports', doomed.users.owner, { password: PASSWORD })
     for (let i = 0; i < 60; i++) { const r = (await mine('get', '', doomed.users.owner)).body.exports.find((e: { id: string }) => e.id === exp.body.id); if (r?.status !== 'working') break; await sleep(500) }
-    const exportFile = path.join(process.env.EXPORT_DIR!, `refay-data-${String(exp.body.id).slice(0, 8)}.zip`)
+    const exportFile = path.join(process.env.EXPORT_DIR!, `refay-data-${String(exp.body.id)}.zip`)
     expect(existsSync(exportFile)).toBe(true)
 
     const survivorBefore = await counts(survivor.id)
