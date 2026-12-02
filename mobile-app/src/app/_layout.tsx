@@ -74,6 +74,11 @@ function Shell() {
           <Stack.Screen name="support-requests" />
           <Stack.Screen name="your-data" />
           <Stack.Screen name="personal-statements" />
+          <Stack.Screen name="invoices" />
+          <Stack.Screen name="ledger" />
+          <Stack.Screen name="companies" />
+          <Stack.Screen name="personal-finance" />
+          <Stack.Screen name="time-review" />
           <Stack.Screen name="bank-links" />
           <Stack.Screen name="chat/index" />
           <Stack.Screen name="chat/[id]" />
